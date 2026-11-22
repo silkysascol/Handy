@@ -595,6 +595,51 @@ test("cocina por módulos: se pide sobre un muro y sale acomodada al lavaplatos 
   for (const p of (await h.world()).rooms.find((r) => r.id === room.id).points ?? []) { await sel({ kind: "point", roomId: room.id, pointId: p.id }); await h.say("quítala"); }
 });
 
+test("electrodomésticos: se colocan por nombre, avisan de conexiones y espacio, y reemplazan un mueble", async ({ h }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("lavandería de 3 x 2 m"), /Lavandería/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Lavandería");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const warnings = () => h.page.evaluate(() => document.getElementById("props").textContent + document.getElementById("issues").textContent);
+
+  // La lavadora sale con sus medidas de costumbre y dice qué le falta.
+  await sel(north);
+  assert.match(await h.say("lavadora a 50 cm de la izquierda"), /^Lavadora de 600 x 850 x 600 mm en el muro norte, de 500 a 1100 mm\. Necesita al frente 700 mm libres y cerca: agua, desagüe, toma/);
+  const washer = await h.selection();
+  assert.equal((await mine())[0].kind, "appliance");
+  assert.match(await h.page.textContent("#props"), /Electrodoméstico\s*Lavadora/);
+  await h.page.waitForFunction(() => /no tiene un punto de agua ni un desagüe ni una toma eléctrica/.test(document.getElementById("props").textContent + document.getElementById("issues").textContent));
+
+  // Con sus puntos y una toma cerca, el aviso desaparece; que queden detrás del aparato no es problema.
+  await sel(north); await h.say("punto de lavadora a 80 cm de la izquierda");
+  await sel(north); await h.say("toma a 1 m de la izquierda a 1,2 m del piso");
+  await sel(washer);
+  await h.page.waitForFunction(() => !/a menos de un metro|tapa /.test(document.getElementById("props").textContent));
+  assert.doesNotMatch(await warnings(), /Lavadora no tiene|Lavadora tapa/);
+
+  // No se arma ni se le agregan partes; sí se le cambian las medidas.
+  await h.page.click("#export-assembly");
+  await h.page.waitForFunction(() => /es un electrodoméstico: viene armado/.test(document.getElementById("toast").textContent));
+  assert.equal(await h.page.locator("#asm").count(), 0);
+  assert.match(await h.say("agrega una repisa"), /es un electrodoméstico/);
+  assert.match(await h.say("ancho 68 cm"), /680/);
+
+  // Cambiar un mueble por un electrodoméstico conserva el sitio.
+  await sel(north);
+  assert.match(await h.say("gabinete de 80 x 90 x 60 con 2 puertas a 20 cm de la derecha"), /Gabinete de 800/);
+  assert.match(await h.say("cámbialo por una secadora"), /^Secadora de 600 x 850 x 600 mm donde estaba Gabinete\. Sobra un hueco de 200 mm/);
+  const items = await mine();
+  assert.deepEqual(items.map((i) => i.kind), ["appliance", "appliance"]);
+  // El precio no cuenta electrodomésticos: solo quedan los puntos de instalación de este cuarto.
+  assert.equal((await h.page.evaluate(() => window.__handy.getQuote().lines.filter((l) => /Lavandería/.test(l.description)).every((l) => /Llave|Sifón|Toma|Caja|Tubería|Cable/.test(l.description)))), true);
+
+  for (const i of items) { await sel({ kind: "item", itemId: i.id }); await h.say("quítalo"); }
+  for (const p of (await h.world()).rooms.find((r) => r.id === room.id).points ?? []) { await sel({ kind: "point", roomId: room.id, pointId: p.id }); await h.say("quítala"); }
+  assert.equal((await mine()).length, 0);
+});
+
 test("armado paso a paso en 3D: niveles de detalle, piezas que entran, puntos de herraje y manual imprimible", async ({ h }) => {
   // Con varios muebles y nada seleccionado, pide escoger uno.
   await h.page.keyboard.press("Escape");

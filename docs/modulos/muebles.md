@@ -175,3 +175,31 @@ Cómo decide:
 Queda seleccionado el primer módulo. Cada módulo es un mueble normal: se ensancha, se le cambian puertas por cajones, se mueve o se quita como cualquier otro, y un "deshacer" quita la cocina entera.
 
 Es un punto de partida, no un diseño cerrado. Límites: solo cocinas en línea sobre un muro, sin esquinas en L ni islas automáticas; no hay módulos para nevera, horno de torre ni lavavajillas; los calados del mesón para lavaplatos y estufa se anotan pero no se dibujan; el mesón se cotiza como tablero.
+
+## Electrodomésticos
+
+Son volúmenes de referencia: ocupan su sitio en la casa con las medidas de costumbre, pero no se fabrican, así que no entran al despiece, al armado ni al precio.
+
+Con un muro seleccionado: "nevera a 10 cm de la derecha", "lavadora", "estufa de 76 x 90 x 60", "lavavajillas", "horno", "microondas", "secadora". Con un mueble seleccionado: "cámbialo por un lavavajillas" o "pon una nevera aquí" lo reemplaza en el mismo sitio y dice cuánto hueco sobra o falta.
+
+| Aparato | Medidas (ancho x alto x fondo) | Necesita cerca | Libre al frente |
+| --- | --- | --- | --- |
+| Nevera | 700 x 1750 x 700 | toma | 900 |
+| Estufa de piso | 600 x 900 x 600 | gas | 800 |
+| Lavadora | 600 x 850 x 600 | agua, desagüe, toma | 700 |
+| Lavavajillas | 600 x 850 x 600 | agua, desagüe, toma | 900 |
+| Horno | 600 x 600 x 550 | toma | 800 |
+| Microondas | 500 x 300 x 400 | toma | — |
+| Secadora | 600 x 850 x 600 | toma | 700 |
+
+Las medidas se cambian por las del aparato real: "ancho 76 cm", "alto 180 cm".
+
+Avisos:
+
+- `missing-connection`: le falta alguna conexión a menos de un metro. Dice cuál y cómo pedirla.
+- `front-clearance`: frente al aparato queda menos espacio del que necesita para abrirse y usarse, sea por el muro de enfrente, una columna u otro mueble.
+- Que una toma o un punto de agua quede detrás de su propio aparato no es un aviso: es lo esperado.
+
+Diferencia de palabras: "lavadora" es el aparato, "punto de lavadora" son su agua y su desagüe, y "toma para la lavadora" es una toma eléctrica. Lo mismo con "estufa" y "punto de estufa".
+
+Límites: son cajas, sin puertas que abran ni modelos de marca. La cocina por módulos todavía no reserva sitio para ellos. No se revisa ventilación ni distancias a materiales combustibles.

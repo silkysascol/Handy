@@ -214,6 +214,16 @@ describe("Handy MCP server", () => {
     for (const id of kitchenPlaced.data.itemIds) await call("world_remove_item", { itemId: id });
     for (const id of ["agua-lavaplatos", "desague-lavaplatos"]) await call("world_command", { roomId: "bano", pointId: id, text: "quítala" });
 
+    // Electrodomésticos: la IA coloca una lavadora y recibe qué conexiones le faltan.
+    const washer = await call("world_place_appliance", { roomId: "dormitorio", wall: "south", offset: 2400, type: "washer", name: "Lavadora LG 19 kg", width: 680, height: 1000, depth: 700 });
+    expect(washer.text).toMatch(/Lavadora LG 19 kg \(id: lavadora-lg-19-kg\) de 680 x 1000 x 700 mm en el muro sur/);
+    expect(washer.text).toMatch(/no tiene un punto de agua ni un desagüe ni una toma eléctrica a menos de un metro/);
+    expect(washer.data.item.kind).toBe("appliance");
+    expect((await call("world_assembly", { itemId: washer.data.item.id })).isError).toBe(true);
+    const beforeAppliance = (await call("world_quote")).data.subtotal;
+    await call("world_remove_item", { itemId: washer.data.item.id });
+    expect((await call("world_quote")).data.subtotal).toBe(beforeAppliance);
+
     // Precios reales: la IA ve qué falta, anota lo que encontró y el presupuesto deja el catálogo de ejemplo.
     expect(withFloor.text).toContain("CATÁLOGO DE EJEMPLO");
     const needed = await call("prices_needed");

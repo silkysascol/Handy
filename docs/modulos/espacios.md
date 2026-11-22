@@ -195,7 +195,7 @@ Con un muro seleccionado, lo más cómodo es pedir el conjunto de un aparato:
 | "punto de sanitario" | agua a 200; el desagüe va en el piso y no se dibuja |
 | "ducha a 1 m de la derecha" | mezclador a 1100 y salida a 2000 |
 | "calentador" | agua y gas a 1300 |
-| "estufa" o "punto de gas" | gas a 700 |
+| "punto de estufa" o "punto de gas" | gas a 700 |
 
 "con agua caliente" agrega el segundo punto de agua. También hay puntos sueltos: "punto de agua", "desagüe a 1,2 m de la izquierda", "punto de gas a 1,3 m del piso". "toma para la lavadora" es una toma eléctrica; "punto de lavadora" es el agua y el desagüe.
 

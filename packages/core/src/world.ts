@@ -13,6 +13,7 @@ import { planFloor, type FloorSpec } from "./flooring.js";
  * En planta se usa X y Z. Todo en milímetros enteros.
  */
 import { describeElectrical, electricalIssues } from "./electrical.js";
+import { applianceIssues, applianceModel, APPLIANCES } from "./appliances.js";
 
 export type WallSide = "north" | "east" | "south" | "west";
 
@@ -92,10 +93,12 @@ export interface PlacedItem {
   id: string;
   name: string;
   roomId: string;
-  /** Mueble de tablero, o estructura de tubo (entonces `params` solo aporta ancho, alto y fondo, y `frame` el resto). */
-  kind: "cabinet" | "frame";
+  /** Mueble de tablero, estructura de tubo (entonces `params` solo aporta ancho, alto y fondo, y `frame` el resto) o electrodoméstico. */
+  kind: "cabinet" | "frame" | "appliance";
   params: CabinetParams;
   frame?: FrameOptions;
+  /** Qué electrodoméstico es, cuando `kind` es "appliance": fridge, range, washer, dishwasher, oven, microwave, dryer. */
+  appliance?: { type: string };
   /** Muro contra el que apoya la espalda del mueble. */
   wall: WallSide;
   /** Distancia desde el extremo izquierdo del muro, mirándolo desde dentro. */
@@ -405,7 +408,8 @@ export function wallBoxes(room: Room): Record<WallSide, AABB> {
   };
 }
 
-export function itemModel(item: Pick<PlacedItem, "kind" | "params" | "frame" | "name">): FurnitureModel {
+export function itemModel(item: Pick<PlacedItem, "kind" | "params" | "frame" | "name" | "appliance">): FurnitureModel {
+  if (item.kind === "appliance") return applianceModel(item);
   if (item.kind === "frame") {
     const { width, height, depth } = item.params;
     return generateFrame({ width, height, depth, type: "table", ...item.frame, name: item.name });
@@ -448,6 +452,8 @@ export interface PlaceInput {
   params: CabinetParams;
   /** Si viene, se coloca una estructura de tubo en vez de un mueble de tablero. */
   frame?: FrameOptions;
+  /** Si viene, se coloca un electrodoméstico: un volumen con sus medidas, que no se fabrica. */
+  appliance?: { type: string };
 }
 
 /** Coloca un mueble de tablero o, con `frame`, una estructura de tubo, con la espalda contra un muro. */
@@ -455,10 +461,10 @@ export function placeCabinet(world: World, input: PlaceInput): PlacedItem {
   const room = getRoom(world, input.roomId);
   const elevation = input.elevation ?? 0;
   assertFits(room, { wall: input.wall, offset: input.offset, elevation, gap: input.gap, params: input.params });
-  const kind = input.frame ? "frame" : "cabinet";
-  const name = input.name ?? (input.frame ? (input.frame.type === "shelving" ? "Estantería de tubo" : "Mesa de tubo") : `Gabinete ${input.params.width}`);
-  itemModel({ kind, params: input.params, frame: input.frame, name }); // valida medidas
-  const item: PlacedItem = { id: uniqueId(slug(name), world.items.map((i) => i.id)), name, roomId: room.id, kind, params: input.params, ...(input.frame ? { frame: input.frame } : {}), wall: input.wall, offset: input.offset, elevation, ...(input.gap ? { gap: input.gap } : {}) };
+  const kind = input.appliance ? "appliance" : input.frame ? "frame" : "cabinet";
+  const name = input.name ?? (input.appliance ? APPLIANCES[input.appliance.type]?.label ?? "Electrodoméstico" : input.frame ? (input.frame.type === "shelving" ? "Estantería de tubo" : "Mesa de tubo") : `Gabinete ${input.params.width}`);
+  itemModel({ kind, params: input.params, frame: input.frame, name, appliance: input.appliance }); // valida medidas
+  const item: PlacedItem = { id: uniqueId(slug(name), world.items.map((i) => i.id)), name, roomId: room.id, kind, params: input.params, ...(input.frame ? { frame: input.frame } : {}), ...(input.appliance ? { appliance: input.appliance } : {}), wall: input.wall, offset: input.offset, elevation, ...(input.gap ? { gap: input.gap } : {}) };
   world.items.push(item);
   return item;
 }
@@ -675,6 +681,7 @@ export function checkWorld(world: World): WorldIssue[] {
     }
 
     issues.push(...electricalIssues(world, room));
+    issues.push(...applianceIssues(world, room));
 
     for (const item of items) {
       const box = boxes.get(item.id)!;
@@ -731,7 +738,8 @@ export function checkWorld(world: World): WorldIssue[] {
       for (const c of checkMotionCollisions(model, obstacles) as Collision[]) {
         issues.push({ level: "warning", code: "motion-collision", itemId: item.id, roomId: room.id, message: `${item.name}: ${c.message}` });
       }
-      for (const i of validateFurniture(model) as Issue[]) {
+      // Un electrodoméstico no se fabrica: no aplican las reglas de carpintería.
+      for (const i of (item.kind === "appliance" ? [] : validateFurniture(model)) as Issue[]) {
         if (i.level === "tip") continue;
         issues.push({ level: i.level, code: i.code, itemId: item.id, roomId: room.id, message: `${item.name}: ${i.message}` });
       }
@@ -782,6 +790,10 @@ export function describeWorld(world: World): string {
     if (items.length) lines.push("Muebles:");
     for (const i of items) {
       const p = i.params;
+      if (i.kind === "appliance") {
+        lines.push(`- ${i.name} (id: ${i.id}): electrodoméstico (${i.appliance?.type}) ${p.width} x ${p.height} x ${p.depth}, en ${WALL_NAMES[i.wall]} de ${i.offset} a ${i.offset + p.width}${i.gap ? `, separado ${i.gap} del muro` : ""}${i.elevation ? `, a ${i.elevation} del piso` : ""}`);
+        continue;
+      }
       if (i.kind === "frame") {
         const meta = itemModel(i).meta as { profile: string; steelKg: number; joint: string };
         lines.push(`- ${i.name} (id: ${i.id}): estructura de tubo ${p.width} x ${p.height} x ${p.depth}, en ${WALL_NAMES[i.wall]} de ${i.offset} a ${i.offset + p.width}${i.gap ? `, suelta, separada ${i.gap} del muro` : ""}; ${i.frame?.type === "shelving" ? `estantería de ${i.frame.levels ?? 4} niveles` : "mesa"}, perfil ${meta.profile}, ${meta.steelKg} kg de acero, ${meta.joint === "weld" ? "soldada" : "atornillada"}${i.frame?.top === false ? ", sin tablero" : ", con tablero"}`);

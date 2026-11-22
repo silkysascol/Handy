@@ -99,7 +99,8 @@ export interface FurnitureModel {
 export interface Fixture {
   id: string;
   name: string;
-  kind: "rod";
+  /** "rod" es una barra de colgar; "volume" es el cuerpo de un electrodoméstico, que no se fabrica. */
+  kind: "rod" | "volume";
   box: { min: [Millimeters, Millimeters, Millimeters]; max: [Millimeters, Millimeters, Millimeters] };
 }
 

@@ -156,7 +156,8 @@ export function electricalIssues(world: World, room: Room): WorldIssue[] {
     const near = points.find((p) => (p.kind === "outlet" || p.kind === "switch") && p.wall === g.wall && Math.abs(p.offset - g.offset) < 500 && Math.abs(p.height - g.height) < 500);
     if (near) issues.push({ level: "warning", code: "gas-near-electric", roomId: room.id, message: `${near.name} queda a menos de 50 cm de ${g.name.toLowerCase()} en el ${WALL_NAMES[g.wall]} de ${room.name}. Sepáralos: una chispa junto a una fuga de gas es el riesgo que se evita.` });
   }
-  for (const item of world.items.filter((i) => i.roomId === room.id)) {
+  // Un electrodoméstico delante de su propia toma o de su punto de agua es lo esperado: no se avisa.
+  for (const item of world.items.filter((i) => i.roomId === room.id && i.kind !== "appliance")) {
     const box = itemBox(room, item);
     for (const wall of ["north", "east", "south", "west"] as WallSide[]) {
       if (distanceToWall(room, wall, box) > 50) continue;

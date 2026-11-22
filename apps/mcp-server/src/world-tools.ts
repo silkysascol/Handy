@@ -8,6 +8,7 @@ import {
   addRoom,
   activeProviders,
   addBlock,
+  APPLIANCES,
   buildKitchen,
   describeKitchen,
   planKitchen,
@@ -275,6 +276,31 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
         [`${item.name} (id: ${item.id}) colocada ${gap ? `suelta, a ${gap} mm del` : "en el"} ${WALL_NAMES[item.wall]}, de ${offset} a ${offset + width} mm.`, ...plan.totals.map((t) => `${t.bars} barra(s) de 6 m de ${t.profileName}: ${t.meters} m, ${t.kg} kg, sobra ${t.wastePct} %.`), ...issues.map((i) => `[${i.level}] ${i.message}`)].join("\n"),
         { item, issues, bars: plan.totals },
       );
+    },
+  );
+
+  server.registerTool(
+    "world_place_appliance",
+    {
+      title: "Colocar electrodoméstico",
+      description: "Coloca un electrodoméstico como volumen de referencia contra un muro: fridge (nevera 700x1750x700), range (estufa de piso 600x900x600), washer (lavadora 600x850x600), dishwasher (lavavajillas 600x850x600), oven (horno 600x600x550), microwave (microondas 500x300x400), dryer (secadora 600x850x600). Pasa width, height y depth con las medidas del modelo real si el usuario las tiene. No entra al despiece ni al precio. Devuelve los avisos: conexiones que le faltan a menos de un metro (toma, agua, desagüe, gas) y poco espacio al frente para abrirlo.",
+      inputSchema: {
+        roomId: z.string(), wall,
+        offset: z.number().int().min(0).describe("mm desde el extremo izquierdo del muro, mirándolo desde dentro"),
+        type: z.enum(["fridge", "range", "washer", "dishwasher", "oven", "microwave", "dryer"]),
+        width: z.number().int().min(200).max(2000).optional(), height: z.number().int().min(200).max(2400).optional(), depth: z.number().int().min(200).max(1200).optional(),
+        elevation: z.number().int().min(0).default(0).describe("mm sobre el piso; por ejemplo 800 para un horno de torre"),
+        gap: z.number().int().min(0).default(0).describe("Separación del muro en mm"),
+        name: z.string().optional().describe("Por ejemplo la marca y el modelo"),
+      },
+    },
+    async ({ roomId, wall: w, offset, type, width, height, depth, elevation, gap, name }) => {
+      const world = store.load();
+      const spec = APPLIANCES[type];
+      const item = placeCabinet(world, { roomId, wall: w, offset, elevation, gap, name, params: { width: width ?? spec.width, height: height ?? spec.height, depth: depth ?? spec.depth }, appliance: { type } });
+      store.save(world);
+      const issues = checkWorld(world).filter((i) => i.itemId === item.id);
+      return text([`${item.name} (id: ${item.id}) de ${item.params.width} x ${item.params.height} x ${item.params.depth} mm en el ${WALL_NAMES[item.wall]}, de ${offset} a ${offset + item.params.width} mm. Necesita ${spec.clearance} mm libres al frente${spec.needs.length ? ` y cerca: ${spec.needs.join(", ")}` : ""}.`, ...issues.map((i) => `[${i.level}] ${i.message}`)].join("\n"), { item, issues });
     },
   );
 
@@ -660,6 +686,7 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
       const world = store.load();
       const item = world.items.find((i) => i.id === itemId);
       if (!item) throw new Error(`No hay ningún mueble con id "${itemId}". Muebles: ${world.items.map((i) => i.id).join(", ") || "ninguno"}.`);
+      if (item.kind === "appliance") throw new Error(`${item.name} es un electrodoméstico: viene armado y no tiene instrucciones de armado.`);
       const model = itemModel(item);
       const plan = buildAssemblyPlan(model, level);
       const base = store.path.replace(/(\.world)?\.json$/, "");
@@ -684,6 +711,7 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
       const world = store.load();
       const item = world.items.find((i) => i.id === itemId);
       if (!item) throw new Error(`No hay ningún mueble con id "${itemId}". Muebles: ${world.items.map((i) => i.id).join(", ") || "ninguno"}.`);
+      if (item.kind === "appliance") throw new Error(`${item.name} es un electrodoméstico: no lleva plano de perforación.`);
       const model = itemModel(item);
       if (model.bars?.length) throw new Error(`${item.name} es una estructura de tubo: no lleva plano de perforación de tableros.`);
       const sheets = drillSheets(model);

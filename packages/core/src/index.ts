@@ -22,3 +22,4 @@ export * from "./electrical.js";
 export * from "./sun.js";
 export * from "./rounding.js";
 export * from "./kitchen.js";
+export * from "./appliances.js";

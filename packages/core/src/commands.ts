@@ -4,6 +4,7 @@ import type { FrameOptions } from "./generators/frame.js";
 import { profileBySide } from "./profiles.js";
 import { compassName, setSite } from "./sun.js";
 import { buildKitchen, describeKitchen } from "./kitchen.js";
+import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
   addBlock, addOpening, addRoom, attachRoom, frontDepth, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, updateItem, updateOpening, updateRoom,
@@ -195,6 +196,9 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
   const dims = parseDims(t);
   // "toma para la lavadora" es eléctrica; "punto de lavadora" o "toma de agua" son de servicio.
   const electricWord = ELECTRIC.test(t) && !/toma de (agua|gas)/.test(t);
+  // "lavadora" es el aparato; "punto de lavadora" son su agua y su desagüe.
+  const appliance = applianceIn(t);
+  if (appliance && !electricWord && !/\bpuntos? de\b|toma de (agua|gas)|\bcocina\b/.test(t) && !DELETE.test(t) && !FURNITURE.test(t) && !(METAL.test(t) && FRAME_WORD.test(t))) return createAppliance(world, sel, t, appliance);
   if (SERVICE.test(t) && !electricWord && !DELETE.test(t) && !FURNITURE.test(t) && !/\bcocina\b/.test(t)) return createServicePoints(world, sel, t);
   if (ELECTRIC.test(t) && !DELETE.test(t) && !/\bcocina\b/.test(t)) return createWallPoints(world, sel, t);
   const gapWanted = parseGap(t);
@@ -278,6 +282,24 @@ function itemCommand(world: World, sel: Extract<Selection, { kind: "item" }>, t:
     removeItem(world, item.id);
     return { ok: true, understood: true, select: null, message: `${item.name} quitado.` };
   }
+
+  // Cambiarlo por un electrodoméstico: "cámbialo por un lavavajillas", "pon una nevera aquí"
+  const swap = /cambial[oa] por|reemplazal[oa] por|en su lugar|\baqui\b|en este (sitio|lugar|espacio)/.test(t) ? applianceIn(t) : undefined;
+  if (swap) {
+    const spec = APPLIANCES[swap];
+    const snapshot = JSON.stringify(world.items);
+    try {
+      removeItem(world, item.id);
+      const next = placeCabinet(world, { roomId: room.id, wall: item.wall, offset: Math.min(item.offset, len - spec.width), gap: item.gap, params: { width: spec.width, height: spec.height, depth: spec.depth }, appliance: { type: swap } });
+      const diff = p.width - spec.width;
+      return { ok: true, understood: true, select: { kind: "item", itemId: next.id }, message: `${next.name} de ${spec.width} x ${spec.height} x ${spec.depth} mm donde estaba ${item.name}.${diff > 0 ? ` Sobra un hueco de ${diff} mm a su derecha.` : diff < 0 ? ` Es ${-diff} mm más ancho que lo que había: revisa que no pise al vecino.` : ""}` };
+    } catch (e) {
+      world.items.splice(0, world.items.length, ...(JSON.parse(snapshot) as typeof world.items));
+      throw e;
+    }
+  }
+  // Un electrodoméstico solo se mueve, se mide y se quita: no tiene partes.
+  if (item.kind === "appliance" && /puerta|cajon|gaveta|division|divisor|barra|zocalo|repisa|entrepano|minifix|confirmat|tarugo|cubierta|redond|tubo|nivel|tablero/.test(t)) return fail(`${item.name} es un electrodoméstico: no lleva puertas, cajones ni repisas propias. Puedes moverlo, cambiarle las medidas ("ancho 76 cm") o quitarlo.`);
 
   // Estructuras de tubo: perfil, niveles, tablero y tipo de unión. Lo de tablero (puertas, cajones) no aplica.
   if (item.kind === "frame") {
@@ -495,6 +517,23 @@ function createWallPoints(world: World, sel: Extract<Selection, { kind: "wall" }
   }
 }
 
+/** Electrodomésticos por su nombre de todos los días. */
+const APPLIANCE_WORD: [RegExp, string][] = [[/nevera|refrigerador|nevecon|frigorifico/, "fridge"], [/lavavajillas|lavaplatos electrico/, "dishwasher"], [/lavadora/, "washer"], [/secadora/, "dryer"], [/microondas/, "microwave"], [/horno/, "oven"], [/estufa|fogon/, "range"]];
+const applianceIn = (t: string): string | undefined => APPLIANCE_WORD.find(([re]) => re.test(t))?.[1];
+
+/** Coloca un electrodoméstico con sus medidas de costumbre, o las que se digan: "nevera de 70 x 180 x 70 a 10 cm de la derecha". */
+function createAppliance(world: World, sel: Extract<Selection, { kind: "wall" }>, t: string, type: string): CommandResult {
+  const room = getRoom(world, sel.roomId);
+  const spec = APPLIANCES[type];
+  const dims = parseDims(t);
+  const [width, height, depth] = [dims?.[0] ?? spec.width, dims?.[1] ?? spec.height, dims?.[2] ?? spec.depth];
+  const offset = offsetFor(parseAnchor(t), wallLength(room, sel.wall), width);
+  const elevation = fromFloor(t) ?? (type === "microwave" ? 1000 : type === "oven" && /torre|empotrad|alto/.test(t) ? 800 : 0);
+  const gap = parseGap(t);
+  const item = placeCabinet(world, { roomId: room.id, wall: sel.wall, offset, elevation, gap: typeof gap === "number" ? gap : undefined, params: { width, height, depth }, appliance: { type } });
+  return { ok: true, understood: true, select: { kind: "item", itemId: item.id }, message: `${item.name} de ${width} x ${height} x ${depth} mm en el ${WALL_NAMES[sel.wall]}, de ${offset} a ${offset + width} mm${elevation ? `, a ${elevation} mm del piso` : ""}. Necesita al frente ${spec.clearance} mm libres${spec.needs.length ? ` y cerca: ${spec.needs.map((k) => ({ outlet: "toma", water: "agua", drain: "desagüe", gas: "gas" } as Record<string, string>)[k]).join(", ")}` : ""}. Es un volumen de referencia: no entra al despiece ni al precio.` };
+}
+
 const SERVICE = /\b(agua|desague|desagues|sifon|gas|lavaplatos|lavamanos|lavadora|lavadero|sanitario|inodoro|ducha|regadera|calentador|estufa|fogon)\b/;
 const FIXTURE_WORD: [RegExp, string][] = [[/lavaplatos|fregadero/, "lavaplatos"], [/lavamanos/, "lavamanos"], [/lavadora/, "lavadora"], [/lavadero/, "lavadero"], [/sanitario|inodoro/, "sanitario"], [/ducha|regadera/, "ducha"], [/calentador/, "calentador"], [/estufa|fogon/, "estufa"]];
 
@@ -680,6 +719,7 @@ function roomCommand(world: World, sel: Extract<Selection, { kind: "room" }>, t:
     if (!made.length) return fail(`No encontré tramos de muro libres en ${room.name} donde haga falta otra toma.`);
     return done(`${made.length} toma(s) repartidas en ${room.name} a ${POINT_HEIGHT.outlet} mm del piso: ${made.map((m) => `${WALL_NAMES[m.wall!]} a ${m.offset}`).join("; ")}. Así ningún punto de muro libre queda a más de 1,8 m de una toma.${isWetRoom(room) ? " Es zona húmeda: salen con protección GFCI." : ""}`);
   }
+  if (applianceIn(t) && !/\bpuntos? de\b/.test(t) && !ELECTRIC.test(t) && !DELETE.test(t) && !FURNITURE.test(t) && !(METAL.test(t) && FRAME_WORD.test(t))) return fail('Los electrodomésticos van contra un muro: haz clic en el muro y escribe "nevera a 10 cm de la derecha", "lavadora" o "estufa de 76 x 90 x 60".');
   if (SERVICE.test(t) && !ELECTRIC.test(t) && !DELETE.test(t) && !FURNITURE.test(t) && !/\b(piso|baldosa|ceramica|porcelanato)\b/.test(t) && !(METAL.test(t) && FRAME_WORD.test(t))) return fail('Los puntos de agua, desagüe y gas van en un muro: haz clic en el muro y escribe "punto de lavaplatos a 1 m de la izquierda", "punto de lavadora", "punto de gas" o "desagüe a 50 cm de la derecha".');
   if (ELECTRIC.test(t) && !DELETE.test(t)) return fail('Las tomas y los interruptores van en un muro: haz clic en el muro y escribe "toma a 1 m de la izquierda" o "interruptor". Para repartirlas solas: "reparte las tomas".');
   if (LIGHT.test(t) && !DELETE.test(t) && !/\bluz de \d/.test(t)) return createLights(world, room.id, t);
