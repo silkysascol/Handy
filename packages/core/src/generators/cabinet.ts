@@ -23,6 +23,8 @@ export interface CabinetParams {
   shelves?: number;
   /** Puertas batientes con bisagra cazoleta 35 mm. Más de 2 exige 2 por cuerpo. */
   doors?: number;
+  /** Con una sola puerta, de qué lado van las bisagras. Por defecto, a la izquierda. */
+  hingeSide?: "left" | "right";
   /** Divisiones verticales: el mueble queda con `dividers + 1` cuerpos de igual ancho. */
   dividers?: number;
   /** Cajones con corredera telescópica, apilados abajo en el primer cuerpo. */
@@ -276,7 +278,7 @@ export function generateCabinet(params: CabinetParams): FurnitureModel {
   if (doors > 0) {
     const doorH = H - plinth - 2 * R.doorGap;
     const doorW = Math.floor((W - R.doorGap * (doors + 1)) / doors);
-    const hinge = (i: number) => ({ kind: "hinge" as const, axis: (i % 2 === 0 ? "left" : "right") as "left" | "right", maxAngleDeg: 110, softClose: false });
+    const hinge = (i: number) => ({ kind: "hinge" as const, axis: (doors === 1 && params.hingeSide ? params.hingeSide : i % 2 === 0 ? "left" : "right") as "left" | "right", maxAngleDeg: 110, softClose: false });
     panels.push({
       id: "door", name: doors === 1 ? "Puerta" : doors === 2 ? "Puerta (par)" : "Puerta", height: doorH, width: doorW, thickness: t, materialId, qty: doors, grain: "along-height",
       edgeBanding: { top: true, bottom: true, left: true, right: true }, edgeMaterialId,

@@ -26,7 +26,7 @@ El centro de Handy es el duplicado virtual de los espacios del autor, sobre el q
 - [x] Herramientas MCP `world_*` para que la IA cree, consulte, coloque, revise, cotice y exporte.
 - [x] Intérprete de órdenes en español acotado a la selección (`runCommand`) y funciones para modificar habitaciones, aberturas y muebles con validación.
 - [x] Visor web: clic para seleccionar muro, abertura, mueble o habitación; barra de órdenes; precio en la esquina; avisos; deshacer; importar y exportar; tema claro y oscuro; actualización en vivo cuando la IA cambia el mundo.
-- [x] Pruebas de navegador en el repo (`pnpm e2e`): 30 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
+- [x] Pruebas de navegador en el repo (`pnpm e2e`): 31 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
 - [x] Plano de corte real: piezas acomodadas en tableros con ancho de disco, refilado y veta; despiece imprimible y CSV para la tienda (botón Despiece, `world_cutplan`). La cotización usa esos tableros, no un porcentaje.
 - [x] Pisos: baldosas dibujadas en la habitación, piezas enteras y cortes, cajas según la tienda, pega por formato y material, boquilla, guardaescobas; sumado al precio del mundo (`world_floor_plan`).
 - [x] Más muebles con el mismo generador: divisiones verticales (cuerpos iguales), cajones con correderas (frente visible o interiores tras puertas), barra de colgar con maletero, puertas de 2 por cuerpo. Con eso salen closets, cajoneras y bibliotecas con divisiones. Reglas nuevas: barra larga, closet poco profundo, cajón ancho.
@@ -76,7 +76,9 @@ Ver `docs/modulos/metal.md`.
 
 - [x] Cocina lineal por módulos sobre un muro: bajos con mesón corrido y altos, acomodados al punto de lavaplatos y al de gas, respetando ventanas y campana (`world_kitchen`, orden "cocina").
 - [x] Electrodomésticos como volúmenes de referencia (nevera, estufa de piso, lavadora, lavavajillas, horno, microondas, secadora): se colocan por nombre, reemplazan un mueble, y avisan de conexiones que faltan y de poco espacio al frente (`world_place_appliance`).
-- [ ] Cocina: esquinas en L, isla automática, sitio reservado para nevera, horno y lavavajillas, calados dibujados y mesón por metro en otro material.
+- [x] Cocina con electrodomésticos: sitio reservado para nevera (en una punta), lavavajillas (junto al lavaplatos, bajo el mesón), horno (en su mueble, junto a la estufa) y estufa de piso (sobre el punto de gas). Respeta los aparatos que ya estén en el muro, parte el mesón por tramos y dice por qué no coloca lo que no cabe (`world_kitchen` con `appliances`, orden "cocina con nevera y lavavajillas").
+- [ ] Cocina: esquinas en L, isla automática, calados dibujados y mesón por metro en otro material.
+- [ ] Cocina con electrodomésticos, lo que falta: costado de remate para que el lavavajillas pueda ir en la punta, horno de torre y horno sin punto de gas, mueble puente sobre la nevera, y que la cocina cree sus tomas.
 - [ ] Asistente de decisiones: cajón vs tapa con pistón, 15 vs 18 mm, telescópica vs oculta, con precio y movimiento de cada opción.
 
 - [ ] Menú de tres secciones: Espacios, Muebles, Objetos.

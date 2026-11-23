@@ -162,25 +162,112 @@ Límites: el radio va de 10 mm a la mitad del lado corto. Solo se redondean cubi
 
 ## Cocina por módulos
 
-Con un muro seleccionado, "cocina" arma de una vez una cocina lineal sobre el tramo libre: bajos de 90 x 60 con un mesón corrido y zócalo, y altos de 70 x 35 a 1,5 m del piso. Variantes: "cocina de 2,4 m", "cocina a 20 cm de la izquierda", "cocina sin altos".
+Con un muro seleccionado, "cocina" arma de una vez una cocina lineal sobre el tramo libre: bajos de 90 x 60 con mesón y zócalo, y altos de 70 x 35 a 1,5 m del piso. Si le dices con qué electrodomésticos, les guarda el sitio.
+
+| Escribes | Sale |
+| --- | --- |
+| "cocina" | La cocina en el tramo libre más largo del muro, hasta 4 m |
+| "cocina de 2,4 m" | Con ese largo total. Los electrodomésticos cuentan dentro del largo |
+| "cocina a 20 cm de la izquierda" | Arranca a esa distancia de la esquina izquierda |
+| "cocina sin altos" | Solo bajos y mesón. También vale "cocina sin muebles altos" o "cocina sin alacenas" |
+| "cocina con nevera y lavavajillas" | Con sitio para esos dos aparatos |
+| "cocina con electrodomésticos" | Con nevera, lavavajillas y horno |
+
+Se pueden juntar: "cocina de 2,4 m con nevera a la derecha sin altos".
 
 Cómo decide:
 
-1. **Usa lo que ya hay en el muro.** El módulo del lavaplatos (80 cm, de puertas y sin repisa) se centra sobre su desagüe. El de la estufa (60 cm, abierto para que la válvula quede a la mano) se centra sobre el punto de gas. Por eso conviene poner primero "punto de lavaplatos" y "punto de gas".
-2. **Llena el resto** con módulos iguales de hasta 80 cm: más ancho, la repisa se pandea. Junto a la estufa va una cajonera para ollas y cubiertos; lo demás, puertas.
-3. **Un solo mesón.** Lo lleva el primer módulo y cubre toda la fila; los demás van debajo, con el cuerpo 18 mm más bajo. Si mide más de 2,44 m, avisa: no sale de un tablero, y se hace en dos tramos o se compra postformado o en piedra.
-4. **Altos** donde el muro está libre a esa altura: saltan las ventanas y dejan libre sobre la estufa para la campana.
-5. **Remates.** Un hueco de menos de 30 cm se deja para una regleta, y lo dice.
+1. **Usa lo que ya hay en el muro.** El módulo del lavaplatos (80 cm, de puertas y sin repisa) se centra sobre su desagüe. El de la estufa (60 cm, abierto para que la válvula quede a la mano) se centra sobre el punto de gas. Por eso conviene poner primero "punto de lavaplatos" y "punto de gas". Un electrodoméstico que ya esté apoyado en ese muro se queda donde está: la cocina lo rodea, no lo mueve ni lo repite.
+2. **Electrodomésticos**, si los pides:
+   - La **nevera** va en una punta de la cocina, con 25 mm de aire a cada lado. No lleva mesón ni altos encima.
+   - El **lavavajillas** va pegado al módulo del lavaplatos, bajo el mesón y con un mueble a cada lado.
+   - El **horno** va dentro de un mueble propio de 60 cm, "Bajo horno", junto al módulo de la estufa.
+   - La **estufa de piso** va sobre el punto de gas, en lugar del módulo de la estufa.
+   - Lo que no cabe no se coloca: la cocina sale sin ese aparato y la respuesta dice por qué.
+3. **Llena el resto** con módulos iguales de hasta 80 cm: más ancho, la repisa se pandea. Junto a la estufa o al horno va una cajonera para ollas y cubiertos, si queda un módulo de 40 cm o más; lo demás, puertas. Un mueble de puertas pegado a la nevera, o a otro aparato que sobresalga del frente de los muebles, mide 60 cm o menos y lleva una sola puerta que abre hacia el otro lado, para que no choque con él. El módulo del lavaplatos, que es de dos puertas, queda al menos a 15 cm de la nevera; el hueco que sobre se tapa con una regleta.
+4. **Mesón por tramos.** Si nada lo interrumpe es un solo mesón: lo lleva el primer módulo y cubre toda la fila; los demás van debajo, con el cuerpo 18 mm más bajo. El lavavajillas queda debajo y no lo corta. La nevera de la punta lo acorta. Una estufa de piso, o una nevera que ya estaba en medio del muro, lo parten: cada tramo lleva su mesón y la respuesta dice cuánto mide cada uno ("El mesón va en 2 tramos: 2000 y 650 mm."). Si un tramo mide más de 2,44 m, avisa: no sale de un tablero, y se hace con unión o se compra postformado o en piedra.
+5. **Altos** donde el muro está libre a esa altura: saltan las ventanas, dejan libre sobre la estufa para la campana y no van sobre la nevera. El alto vecino a la nevera también lleva una sola puerta que abre hacia el otro lado.
+6. **Remates.** Un hueco de menos de 30 cm se deja para una regleta, y lo dice.
 
-Queda seleccionado el primer módulo. Cada módulo es un mueble normal: se ensancha, se le cambian puertas por cajones, se mueve o se quita como cualquier otro, y un "deshacer" quita la cocina entera.
+Queda seleccionado el primer mueble de la fila. Cada módulo es un mueble normal: se ensancha, se le cambian puertas por cajones, se mueve o se quita como cualquier otro, y un "deshacer" quita la cocina entera, con los electrodomésticos que colocó.
 
-Es un punto de partida, no un diseño cerrado. Límites: solo cocinas en línea sobre un muro, sin esquinas en L ni islas automáticas; no hay módulos para nevera, horno de torre ni lavavajillas; los calados del mesón para lavaplatos y estufa se anotan pero no se dibujan; el mesón se cotiza como tablero.
+### Cocina con electrodomésticos
+
+Los aparatos se nombran después de la palabra "cocina": "cocina con nevera, lavavajillas y horno", "cocina con estufa de piso y nevera".
+
+| Se escribe | Aparato | Se le puede decir |
+| --- | --- | --- |
+| nevera, refrigerador, nevecón, frigorífico | Nevera | El ancho: "cocina con nevera de 90 cm". La punta: "cocina con nevera a la derecha", "cocina con nevera pegada a la izquierda" |
+| lavavajillas, lavaplatos eléctrico | Lavavajillas | El ancho: "cocina con nevecón de 91 y lavavajillas de 45" |
+| horno | Horno | Nada: va en un mueble de 60 cm |
+| estufa de piso, estufa con horno | Estufa de piso | El ancho: "cocina con estufa de piso de 76 cm" |
+| con electrodomésticos, con aparatos | Nevera, lavavajillas y horno | Dejar uno por fuera: "cocina con electrodomésticos sin horno" |
+
+- "estufa" y "lavaplatos" a secas no piden un aparato. Sus módulos salen de los puntos de gas y de lavaplatos, como siempre.
+- "cocina con nevera a 20 cm de la izquierda" hace dos cosas: la cocina arranca a 20 cm y la nevera va en esa punta.
+- La cocina toma un aparato de cada tipo.
+- Microondas, lavadora, secadora y horno de torre no entran en la orden. Con "cocina con horno y microondas" la cocina sale igual, y la respuesta termina recordando que lo demás se pone aparte: clic en el muro y su nombre.
+
+Medidas y sitio de cada uno:
+
+| Aparato | Ancho de costumbre | Ancho que acepta | Dónde queda | Para colocarlo hace falta |
+| --- | --- | --- | --- | --- |
+| Nevera | 700 | 500 a 1000 | En una punta, en un hueco 50 mm más ancho que ella | Nada más |
+| Lavavajillas | 600 | 450 a 600 | Junto a "Bajo lavaplatos", en el piso, bajo el mesón | Punto de lavaplatos |
+| Horno | 600, el de su mueble | No se le dice | Dentro de "Bajo horno", junto a "Bajo estufa". El aparato se dibuja entre los costados del mueble: 564 de ancho, a 118 mm del piso | Punto de gas: de ahí sale el módulo de la estufa |
+| Estufa de piso | 600 | 500 a 900 | Sobre el punto de gas. No sale "Bajo estufa" | Punto de gas |
+
+Un ancho fuera de esos límites detiene la orden y no coloca nada: "cocina con nevera de 2,4 m" responde "Nevera: el ancho va de 500 a 1000 mm; pediste 2400."
+
+**La punta de la nevera.** Va en la que pidas. Si no dices nada, la escoge Handy: del lado del lavaplatos y lejos de la estufa, para que queden en fila nevera, lavaplatos y estufa. Sin puntos en el muro va a la izquierda, salvo que solo a la derecha haya una toma a menos de un metro. Si la punta escogida no sirve, prueba la otra y lo cuenta: "Nevera: a la derecha, queda a menos de 30 cm de la estufa. Va a la izquierda."
+
+**Cuando algo no cabe.** El aparato se queda sin colocar, la cocina sale sin él y la respuesta trae el motivo con sus medidas. Por ejemplo, en un muro de 2,4 m con el punto de lavaplatos en el centro, "cocina con nevera y lavavajillas" coloca la nevera y dice: "Lavavajillas: sin colocar. Pide 600 mm junto al lavaplatos y un mueble de 300 al otro lado, para apoyar el mesón. Hay 125 mm a la izquierda del lavaplatos y 725 a la derecha."
+
+| Aparato | Se queda sin colocar si |
+| --- | --- |
+| Nevera | El cuarto mide menos de 1,75 m de alto. La cocina quedaría sin un mueble de 30 cm. O ninguna punta sirve: hay una ventana, una puerta, una columna u otro mueble; queda encima de un punto de agua o de gas; queda a menos de 15 cm del lavaplatos o a menos de 30 cm de la estufa; o le quita el sitio al módulo del lavaplatos o al de la estufa |
+| Lavavajillas | No hay punto de lavaplatos en el tramo. O no cabe junto al lavaplatos con un mueble al otro lado: por eso nunca queda en la punta de la cocina |
+| Horno | No hay módulo de estufa, que sale del punto de gas. No hay 60 cm libres a su lado. O se pidió junto con una estufa de piso, que ya trae horno |
+| Estufa de piso | No hay punto de gas en el tramo. No cabe sobre él: si la pediste más ancha de 60 cm, queda "Bajo estufa" en su lugar. O la cocina quedaría sin ningún mueble |
+
+**Qué va primero.** El orden es siempre el mismo. Primero se acomodan los módulos del lavaplatos y de la estufa sobre sus puntos. Después los aparatos: nevera, estufa de piso, lavavajillas y horno. La nevera, el lavavajillas y el horno no les quitan el sitio a esos módulos.
+
+**Un ejemplo completo.** En un muro de 4 m: "punto de lavaplatos a 1,2 m de la izquierda", "punto de gas a 1,1 m de la derecha" y "cocina con nevera y lavavajillas". Handy responde:
+
+> Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800.
+
+Después vienen los altos y las notas. Entre ellas: el remate de 125 mm junto a la nevera, los calados del mesón, la puerta única del alto vecino a la nevera y "Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica)." Es una respuesta larga: en el visor el aviso dura más cuanto más largo es, hasta un minuto, y se cierra con un clic.
+
+**Conexiones.** La cocina no crea tomas ni puntos de agua o de gas. La línea "Falta por conectar" dice a qué aparato le falta qué, y el aviso `missing-connection` sigue en pantalla hasta que haya una toma a menos de un metro del aparato. Se pide como cualquier toma: en el ejemplo, "toma a 40 cm de la izquierda" queda detrás de la nevera y le quita el aviso.
+
+**Aparatos que ya estaban en el muro.** En la respuesta salen marcados: "Nevera 700 (ya estaba)". Si pides uno que ya está, no lo repite: "Nevera: ya está en este muro. Queda en su sitio." Un lavavajillas o una lavadora que ya estaban quedan bajo el mesón si caben debajo y tienen mueble a los dos lados. Los puntos de agua o de gas que quedan detrás de un aparato son de ese aparato: el desagüe de una lavadora no se toma por el del lavaplatos. Y si un punto de gas o de agua queda en un tramo donde no cabe su módulo, el mueble que va delante se acomoda: abierto sobre el gas, sin repisa sobre el desagüe y nunca cajonera sobre el agua.
+
+**Cuándo "cocina" no es la orden.**
+
+- "nevera en la cocina" o "toma en la cocina": con "en la", "de la" o "para la", la palabra nombra el cuarto. Sale una nevera suelta o una toma, no una cocina.
+- "mueble de cocina" o "cajonera de cocina" piden un mueble suelto.
+- Con la habitación seleccionada en vez de un muro, "cocina con nevera y lavavajillas" responde: 'La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".'
+
+### Límites de la cocina
+
+Es un punto de partida, no un diseño cerrado.
+
+- Solo cocinas en línea sobre un muro, sin esquinas en L ni islas automáticas.
+- No hay horno de torre. El horno pide módulo de estufa, así que sin punto de gas no se coloca.
+- El lavavajillas pide un mueble a cada lado: no puede ir en la punta, y en un muro corto puede quedar sin colocar.
+- No hay mueble puente sobre la nevera.
+- La cocina no crea tomas.
+- La cocina no queda como un objeto: si después mueves o cambias un aparato, la fila no se reacomoda. Para agregarle un aparato a una cocina ya armada, deshaz y pídela otra vez, o cambia un módulo con "cámbialo por un lavavajillas".
+- Solo se ancla desde la izquierda: "cocina a 20 cm de la derecha" no la mueve.
+- Los calados del mesón para lavaplatos y estufa se anotan pero no se dibujan, y el mesón se cotiza como tablero.
 
 ## Electrodomésticos
 
 Son volúmenes de referencia: ocupan su sitio en la casa con las medidas de costumbre, pero no se fabrican, así que no entran al despiece, al armado ni al precio.
 
 Con un muro seleccionado: "nevera a 10 cm de la derecha", "lavadora", "estufa de 76 x 90 x 60", "lavavajillas", "horno", "microondas", "secadora". Con un mueble seleccionado: "cámbialo por un lavavajillas" o "pon una nevera aquí" lo reemplaza en el mismo sitio y dice cuánto hueco sobra o falta.
+
+Para que la cocina les guarde el sitio al armarse: "cocina con nevera y lavavajillas". Está explicado arriba, en "Cocina con electrodomésticos".
 
 | Aparato | Medidas (ancho x alto x fondo) | Necesita cerca | Libre al frente |
 | --- | --- | --- | --- |
@@ -202,4 +289,9 @@ Avisos:
 
 Diferencia de palabras: "lavadora" es el aparato, "punto de lavadora" son su agua y su desagüe, y "toma para la lavadora" es una toma eléctrica. Lo mismo con "estufa" y "punto de estufa".
 
-Límites: son cajas, sin puertas que abran ni modelos de marca. La cocina por módulos todavía no reserva sitio para ellos. No se revisa ventilación ni distancias a materiales combustibles.
+Dos reglas que nacieron con la cocina y valen para cualquier mueble:
+
+- **Lado de las bisagras.** Un mueble de una sola puerta lleva las bisagras a la izquierda; con `hingeSide: "right"` van a la derecha y la puerta abre hacia el otro lado. Lo pone la cocina sola, o la IA con `world_place_cabinet`. Todavía no hay una orden escrita para cambiarlo.
+- **Empotrado.** Un aparato metido en un mueble abierto y vacío (sin puertas, cajones, repisas ni divisiones), entre sus costados, su piso y su techo, no cuenta como solape (`items-overlap`). Así va el horno dentro de "Bajo horno".
+
+Límites: son cajas, sin puertas que abran ni modelos de marca. La cocina por módulos reserva sitio para nevera, lavavajillas, horno y estufa de piso; lavadora, secadora y microondas se ponen aparte. No se revisa ventilación ni distancias a materiales combustibles.

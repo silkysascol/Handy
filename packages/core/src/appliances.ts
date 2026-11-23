@@ -1,5 +1,6 @@
 import type { FurnitureModel } from "./model/index.js";
 import { pointPosition } from "./electrical.js";
+import type { AABB } from "./collision.js";
 import { distanceToWall, frontDepth, itemBox, roomSpan, spanOnWall, blockBox, WALL_NAMES, type PlacedItem, type PointKind, type Room, type World, type WorldIssue } from "./world.js";
 
 /**
@@ -30,7 +31,18 @@ export const APPLIANCES: Record<string, ApplianceSpec> = {
   dryer: { label: "Secadora", width: 600, height: 850, depth: 600, needs: ["outlet"], clearance: 700, hint: 'una toma en ese muro' },
 };
 
-const NEED_NAME: Record<string, string> = { outlet: "una toma eléctrica", water: "un punto de agua", drain: "un desagüe", gas: "un punto de gas" };
+export const NEED_NAME: Record<string, string> = { outlet: "una toma eléctrica", water: "un punto de agua", drain: "un desagüe", gas: "un punto de gas" };
+
+/** Conexiones que le faltan a un electrodoméstico de ese tipo: las que no tienen un punto a un metro o menos de su volumen visto en planta. */
+export function missingConnections(room: Room, type: string, box: AABB): PointKind[] {
+  const near = (kind: PointKind) => (room.points ?? []).some((p) => {
+    if (p.kind !== kind) return false;
+    const [x, , z] = pointPosition(room, p);
+    const dx = Math.max(box.min[0] - x, 0, x - box.max[0]), dz = Math.max(box.min[2] - z, 0, z - box.max[2]);
+    return Math.hypot(dx, dz) <= 1000;
+  });
+  return (APPLIANCES[type]?.needs ?? []).filter((k) => !near(k));
+}
 
 /** El "mueble" de un electrodoméstico: un solo volumen, sin piezas ni herrajes. */
 export function applianceModel(item: Pick<PlacedItem, "name" | "params" | "appliance">): FurnitureModel {
@@ -54,13 +66,7 @@ export function applianceIssues(world: World, room: Room): WorldIssue[] {
     if (!spec) continue;
     const box = itemBox(room, item);
     // Conexiones: un punto del tipo que necesita, a menos de un metro de su volumen visto en planta.
-    const near = (kind: PointKind) => (room.points ?? []).some((p) => {
-      if (p.kind !== kind) return false;
-      const [x, , z] = pointPosition(room, p);
-      const dx = Math.max(box.min[0] - x, 0, x - box.max[0]), dz = Math.max(box.min[2] - z, 0, z - box.max[2]);
-      return Math.hypot(dx, dz) <= 1000;
-    });
-    const missing = spec.needs.filter((k) => !near(k));
+    const missing = missingConnections(room, item.appliance!.type, box);
     if (missing.length) issues.push({ level: "warning", code: "missing-connection", itemId: item.id, roomId: room.id, message: `${item.name} no tiene ${missing.map((k) => NEED_NAME[k]).join(" ni ")} a menos de un metro en ${room.name}. Le hace falta ${spec.hint}.` });
 
     // Espacio al frente: hasta el muro de enfrente, una columna u otro mueble que tenga delante.

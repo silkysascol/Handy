@@ -47,7 +47,7 @@ button.issue{cursor:pointer}
 .issue.warning{background:var(--warn-bg);color:var(--warn-text)}
 .issue.error{background:var(--err-bg);color:var(--err-text)}
 .issue.ok{background:var(--ok-bg);color:var(--ok-text)}
-#toast{position:absolute;left:50%;transform:translateX(-50%);bottom:100px;z-index:4;max-width:60%;padding:8px 12px;border-radius:6px;background:var(--panel);border:1px solid var(--border);box-shadow:0 8px 24px var(--shadow);display:none}
+#toast{position:absolute;left:50%;transform:translateX(-50%);bottom:100px;z-index:4;max-width:60%;max-height:calc(100% - 110px);overflow-y:auto;cursor:pointer;padding:8px 12px;border-radius:6px;background:var(--panel);border:1px solid var(--border);box-shadow:0 8px 24px var(--shadow);display:none}
 #toast.show{display:block}
 #toast.bad{border-color:var(--err-text)}
 #toast .btn{margin-left:8px;height:24px}

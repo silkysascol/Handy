@@ -440,8 +440,11 @@ function updateGhostWalls() {
     if (!sides) return;
     const mesh = o as Pick;
     const ghost = sides.some((s) => facing.get(`${o.userData.roomId}:${s}`));
+    const transparent = ghost || (mesh.userData.baseOpacity as number) < 1;
+    // Un material que nació opaco se recompila para volverse transparente; si no, al girar la vista el muro sigue macizo y tapa los muebles.
+    if (mesh.material.transparent !== transparent) mesh.material.needsUpdate = true;
     mesh.userData.ghost = ghost;
-    mesh.material.transparent = ghost || (mesh.userData.baseOpacity as number) < 1;
+    mesh.material.transparent = transparent;
     mesh.material.opacity = ghost ? 0.08 : (mesh.userData.baseOpacity as number);
     mesh.material.depthWrite = !ghost;
     (mesh.children[0] as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> | undefined)?.material && ((mesh.children[0] as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>).material.opacity = ghost ? 0.12 : 0.55);
@@ -731,7 +734,7 @@ const EXAMPLES: Record<Selection["kind"], string[]> = {
   point: ["muévela 20 cm a la derecha", "a 1 m de la izquierda", "a 1,1 m del piso", "súbela 10 cm", "con protección", "quítala"],
   block: ["muévela 20 cm al este", "muévela 50 cm al sur", "a 1 m del muro norte", "céntrala", "40 x 60", "alto 1 m", "hasta el techo", "quítala"],
   room: ["mesa de tubo de 120 x 75 x 60", "isla de 180 x 90 x 60 con 4 cajones", "columna de 30 x 30 a 2 m del muro oeste y 1 m del muro norte", "recorta la esquina noreste 2 x 1,5 m", "buitrón de 60 x 40 en la esquina suroeste", "2 luces", "reparte las tomas", "piso de porcelanato 60 x 60", "piso de cerámica 45 x 45 trabado", "junta 3", "quita el piso", "alto 2,6 m", "ancho 4 m"],
-  wall: ["cocina", "cocina de 2,4 m sin altos", "nevera a 10 cm de la derecha", "lavadora", "estufa de 76 x 90 x 60", "toma a 1 m de la izquierda", "interruptor", "toma de mesón a 60 cm de la derecha", "punto de lavaplatos a 1 m de la izquierda", "punto de lavadora", "punto de gas a 50 cm de la derecha", "pon una puerta de 80 x 205 a 2 m de la izquierda", "ventana de 120 x 100 centrada, antepecho 110", "armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas", "closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones", "cajonera de 80 x 90 x 50", "mesa de tubo de 120 x 75 x 60", "estantería metálica de 100 x 200 x 40 con 5 niveles", "alacena de 900 x 700 x 350 a 1,5 m del piso con 2 puertas", "grosor 20 cm"],
+  wall: ["cocina", "cocina de 2,4 m sin altos", "cocina con nevera y lavavajillas", "nevera a 10 cm de la derecha", "lavadora", "estufa de 76 x 90 x 60", "toma a 1 m de la izquierda", "interruptor", "toma de mesón a 60 cm de la derecha", "punto de lavaplatos a 1 m de la izquierda", "punto de lavadora", "punto de gas a 50 cm de la derecha", "pon una puerta de 80 x 205 a 2 m de la izquierda", "ventana de 120 x 100 centrada, antepecho 110", "armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas", "closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones", "cajonera de 80 x 90 x 50", "mesa de tubo de 120 x 75 x 60", "estantería metálica de 100 x 200 x 40 con 5 niveles", "alacena de 900 x 700 x 350 a 1,5 m del piso con 2 puertas", "grosor 20 cm"],
   opening: ["muévela 20 cm a la derecha", "a 1 m de la izquierda", "90 x 210", "céntrala", "quítala"],
   item: ["cámbialo por un lavavajillas", "ponle cubierta", "esquinas redondeadas", "radio 8 cm", "ensancha 10 cm", "alto 1800", "muévelo 30 cm a la derecha", "sepáralo 60 cm", "en el centro del cuarto", "gíralo", "pásalo al muro sur", "agrega una repisa", "2 divisiones", "3 cajones", "con barra de colgar", "2 puertas", "sin tornillos a la vista", "quítalo"],
 };
@@ -929,12 +932,14 @@ async function applyPriceCommand(text: string): Promise<boolean> {
 
 function refresh() {
   $("world-name").textContent = world.name;
+  // Deshacer puede llevarse lo seleccionado (un mueble recién creado): se suelta antes de dibujar sus propiedades.
+  if (!selectionExists(selection)) selection = { kind: "world" };
   buildScene();
   renderIssues();
   renderTree();
   renderProps();
   void renderPrice();
-  select(selectionExists(selection) ? selection : { kind: "world" });
+  select(selection);
 }
 
 // ---------- Comandos ----------
@@ -945,8 +950,17 @@ function toast(message: string, bad = false, aiPrompt?: string) {
   el.className = `show${bad ? " bad" : ""}`;
   el.innerHTML = esc(message) + (aiPrompt ? `<button type="button" class="btn" id="copy-ai">Copiar para mi IA</button>` : "");
   if (aiPrompt) $("copy-ai").onclick = () => { void copyForAi(aiPrompt); };
+  el.scrollTop = 0;
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { el.className = ""; }, aiPrompt ? 12000 : 5000);
+  // Dura según su largo: el de una cocina con electrodomésticos pasa de 1.000 letras. Un clic lo cierra.
+  toastTimer = window.setTimeout(() => { el.className = ""; }, aiPrompt ? 12000 : Math.min(60000, Math.max(5000, message.length * 60)));
+  el.onclick = (e) => {
+    // No lo cierran el botón de copiar ni soltar el mouse después de marcar un trozo del texto para copiarlo.
+    const marked = window.getSelection();
+    if ((e.target as HTMLElement).closest("button") || (marked && !marked.isCollapsed && el.contains(marked.anchorNode))) return;
+    window.clearTimeout(toastTimer);
+    el.className = "";
+  };
 }
 
 /** Copia un texto para pegarlo en la IA; si el navegador no deja, lo muestra para copiarlo a mano. */

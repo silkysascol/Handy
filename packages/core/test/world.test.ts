@@ -56,6 +56,41 @@ describe("mundo", () => {
     expect(checkWorld(w).map((i) => i.code)).toContain("items-overlap");
   });
 
+  it("un electrodoméstico metido en un mueble abierto y vacío está empotrado, no solapado", () => {
+    const base = { width: 600, height: 900, depth: 600, plinthHeight: 100, underCountertop: true, doors: 0, shelves: 0 };
+    const oven = { width: 564, height: 600, depth: 550 };
+    const overlap = (cabinet: typeof base, at: { offset: number; elevation: number; params: typeof oven }, wall: "north" | "east" = "north") => {
+      const w = createWorld("Casa");
+      const room = addRoom(w, { name: "Cocina", width: 4000, depth: 3000, height: 2400 });
+      placeCabinet(w, { roomId: room.id, wall: "north", offset: 1000, name: "Bajo horno", params: cabinet });
+      placeCabinet(w, { roomId: room.id, wall, ...at, appliance: { type: "oven" } });
+      return checkWorld(w).filter((i) => i.code === "items-overlap").map((i) => i.message);
+    };
+    // Entre los costados, sobre el piso del mueble y bajo su techo.
+    expect(overlap(base, { offset: 1018, elevation: 118, params: oven })).toEqual([]);
+    // Sigue siendo un solape si pisa un costado, si el mueble tiene repisa o puertas, o si el volumen no cabe en el hueco.
+    const clash = ["Bajo horno y Horno se solapan en Cocina."];
+    expect(overlap(base, { offset: 1000, elevation: 118, params: { ...oven, width: 600 } })).toEqual(clash);
+    expect(overlap({ ...base, shelves: 1 }, { offset: 1018, elevation: 118, params: oven })).toEqual(clash);
+    expect(overlap({ ...base, doors: 2 }, { offset: 1018, elevation: 118, params: oven })).toEqual(clash);
+    expect(overlap(base, { offset: 1018, elevation: 0, params: { ...oven, height: 900 } })).toEqual(clash);
+    expect(overlap(base, { offset: 1018, elevation: 100, params: oven })).toEqual(clash);
+    expect(overlap(base, { offset: 1018, elevation: 118, params: { ...oven, height: 800 } })).toEqual(clash);
+    expect(overlap(base, { offset: 1018, elevation: 118, params: { ...oven, depth: 620 } })).toEqual(clash);
+  });
+
+  it("una sola puerta junto a un aparato que sobresale abre sin chocar si lleva la bisagra del otro lado", () => {
+    const hits = (hingeSide?: "left" | "right") => {
+      const w = createWorld("Casa");
+      const room = addRoom(w, { name: "Cocina", width: 4000, depth: 3000, height: 2400 });
+      placeCabinet(w, { roomId: room.id, wall: "north", offset: 1025, params: { width: 700, height: 1750, depth: 700 }, appliance: { type: "fridge" } });
+      placeCabinet(w, { roomId: room.id, wall: "north", offset: 1750, name: "Bajo", params: { width: 600, height: 900, depth: 600, doors: 1, hingeSide } });
+      return checkWorld(w).filter((i) => i.code === "motion-collision").map((i) => i.message);
+    };
+    expect(hits()).toEqual([expect.stringMatching(/^Bajo: Puerta choca con Nevera/)]);
+    expect(hits("right")).toEqual([]);
+  });
+
   it("un mueble bien ubicado no genera avisos", () => {
     const { w, room } = demo();
     placeCabinet(w, { roomId: room.id, wall: "east", offset: 1000, name: "Armario", params: { width: 800, height: 2000, depth: 500, doors: 2, shelves: 3, joinery: "minifix" } });

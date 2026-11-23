@@ -26,6 +26,23 @@ describe("generateCabinet", () => {
     expect(m.panels.find((p) => p.id === "shelf")?.motion).toBeUndefined();
   });
 
+  it("con una sola puerta, hingeSide escoge de qué lado van las bisagras", () => {
+    const params = { width: 600, height: 900, depth: 600, doors: 1 };
+    const left = generateCabinet(params), right = generateCabinet({ ...params, hingeSide: "right" });
+    const door = (m: typeof left) => m.panels.find((p) => p.id === "door")!;
+    expect(door(left).motion).toEqual({ kind: "hinge", axis: "left", maxAngleDeg: 110, softClose: false });
+    expect(door(right).motion).toEqual({ kind: "hinge", axis: "right", maxAngleDeg: 110, softClose: false });
+    expect(generateCabinet({ ...params, hingeSide: "left" }).panels).toEqual(left.panels);
+    // Las mismas piezas y los mismos herrajes: solo cambia el eje de la puerta.
+    const still = (m: typeof left) => m.panels.map((p) => ({ ...p, motion: undefined }));
+    expect(still(right)).toEqual(still(left));
+    expect(right.hardware).toEqual(left.hardware);
+    // Con dos puertas no aplica: siguen con los ejes alternados.
+    const pair = door(generateCabinet({ ...params, doors: 2, hingeSide: "right" }));
+    expect(pair.motion?.axis).toBe("left");
+    expect(pair.instances!.map((i) => i.motion?.axis)).toEqual(["left", "right"]);
+  });
+
   it("usa minifix cuando se pide unión oculta", () => {
     const m = generateCabinet({ width: 600, height: 700, depth: 350, joinery: "minifix" });
     expect(m.hardware.some((h) => h.category === "cam-lock")).toBe(true);

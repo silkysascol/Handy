@@ -30,7 +30,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_add_room` | Habitación rectangular, suelta o pegada a otra con `attachTo` y `side` (comparten muro). |
 | `world_add_opening` | Puerta, ventana o paso en un muro. |
 | `world_free_runs` | Tramos de muro donde cabe un mueble de cierta altura. |
-| `world_place_cabinet` | Coloca un gabinete contra un muro y devuelve los avisos que provoca. |
+| `world_place_cabinet` | Coloca un gabinete contra un muro y devuelve los avisos que provoca. Con una sola puerta, `hingeSide` dice de qué lado van las bisagras (`left` por defecto). |
 | `world_place_frame` | Coloca una mesa o estantería de tubo cuadrado; devuelve barras de 6 m, peso y avisos. |
 | `world_update_item` | Cambia medidas, posición o partes de un mueble; valida que quepa. |
 | `world_command` | Aplica una orden corta en español sobre una selección, igual que la barra del visor. |
@@ -44,7 +44,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_add_point` | Toma, interruptor o punto de datos en un muro, o luz en el techo, a la altura habitual de su tipo. Para mover o quitar: `world_command` con `roomId` y `pointId`. |
 | `world_electrical` | Puntos de una habitación, franjas donde no perforar, estimado de cajas, tubería y cable, y avisos. Con `spread: true` reparte tomas. |
 | `world_add_fixture` | Puntos de agua, desagüe y gas de un aparato (lavaplatos, lavamanos, lavadora, lavadero, sanitario, ducha, calentador, estufa) a sus alturas habituales. Los puntos sueltos van con `world_add_point` (`water`, `drain`, `gas`). |
-| `world_kitchen` | Propone una cocina lineal por módulos sobre un muro y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. |
+| `world_kitchen` | Propone una cocina lineal por módulos sobre un muro y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Lo que no cabe vuelve en `plan.skipped` con su motivo. Detalle abajo. |
 | `world_place_appliance` | Nevera, estufa, lavadora, lavavajillas, horno, microondas o secadora como volumen de referencia, con sus avisos de conexiones y espacio al frente. |
 | `world_set_site` | Ciudad o coordenadas de la casa y hacia dónde mira de verdad el muro norte del modelo. |
 | `world_sun` | Por ventana: horas de sol directo, horario, alcance y muebles asoleados, en una fecha o en solsticios y equinoccio. |
@@ -53,6 +53,36 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `price_list`, `price_remove` | Ver y borrar precios anotados. |
 | `world_floor_plan` | Cálculo del piso de una habitación: piezas, cajas, pega, boquilla, avisos. |
 | `world_export_gltf` | Escribe el `.gltf` para Blender. |
+
+### Cocina con electrodomésticos (`world_kitchen`)
+
+`appliances` es una lista de hasta 4 aparatos. La cocina usa uno de cada tipo: el primero de la lista.
+
+| Campo | Valores | Para qué |
+| --- | --- | --- |
+| `type` | `fridge`, `dishwasher`, `oven`, `range` | Nevera, lavavajillas, horno o estufa de piso |
+| `width` | mm, opcional | Ancho real del aparato: nevera 500 a 1000, lavavajillas 450 a 600, estufa de piso 500 a 900. El horno no lo usa |
+| `side` | `left`, `right`, opcional | Solo nevera: en qué punta de la cocina va. Por defecto la escoge Handy |
+
+Ejemplo: `{ "roomId": "cocina", "wall": "north", "appliances": [{ "type": "fridge", "side": "left" }, { "type": "dishwasher", "width": 450 }] }`. Sin `apply` solo propone; con `apply: true` coloca.
+
+Qué vuelve en `plan`:
+
+| Campo | Qué trae |
+| --- | --- |
+| `plan.modules` | Los muebles, como siempre. El del horno se llama "Bajo horno" |
+| `plan.appliances` | Los aparatos de la fila, de izquierda a derecha: los nuevos y los que ya estaban en el muro. Los que ya estaban llevan `existingId` y no se colocan otra vez |
+| `plan.skipped` | Lo que se pidió y no se colocó: `{ type, reason }`. El motivo viene en español, listo para repetirlo tal cual |
+| `plan.notes` | Las notas de siempre, más las de los aparatos. Termina con "Falta por conectar: …" si a un aparato nuevo le falta una conexión |
+
+Con `apply: true`, `itemIds` trae primero los muebles y después los aparatos nuevos.
+
+- Un ancho fuera de rango devuelve un error y no coloca nada: "Nevera: el ancho va de 500 a 1000 mm; pediste 450."
+- Un aparato que no cabe no es un error: la cocina sale sin él y queda en `plan.skipped`.
+- La cocina no crea tomas ni puntos. Para eso están `world_add_point` y `world_add_fixture`; conviene poner los puntos de lavaplatos y de gas antes de pedir la cocina.
+- Lavadora, secadora y microondas van aparte, con `world_place_appliance`.
+
+Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos".
 
 ## Previsto
 

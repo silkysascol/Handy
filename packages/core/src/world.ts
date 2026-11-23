@@ -660,6 +660,17 @@ export interface WorldIssue {
 /** Ancho mínimo para pasar junto a un mueble, y hueco tan angosto que ya no cuenta como paso. */
 const MIN_PASSAGE = 600, DEAD_GAP = 150;
 
+/** Un electrodoméstico metido en un mueble abierto y vacío, entre sus costados, su piso y su techo, está empotrado: no es un solape. */
+function housed(a: PlacedItem, c: PlacedItem): boolean {
+  if (a.kind !== "appliance" || c.kind !== "cabinet" || a.wall !== c.wall || (a.gap ?? 0) !== (c.gap ?? 0)) return false;
+  const p = c.params;
+  if ((p.doors ?? 0) || (p.drawers ?? 0) || (p.shelves ?? 0) || (p.dividers ?? 0) || p.hangingBar) return false;
+  const t = p.boardThickness ?? 18, top = p.countertop || p.underCountertop ? t : 0;
+  return a.offset >= c.offset + t && a.offset + a.params.width <= c.offset + p.width - t
+    && a.elevation >= c.elevation + (p.plinthHeight ?? 0) + t && a.elevation + a.params.height <= c.elevation + p.height - top - t
+    && a.params.depth <= p.depth;
+}
+
 export function checkWorld(world: World): WorldIssue[] {
   const issues: WorldIssue[] = [];
   for (const room of world.rooms) {
@@ -675,7 +686,7 @@ export function checkWorld(world: World): WorldIssue[] {
     const solids = (room.blocks ?? []).map((b) => ({ block: b, box: blockBox(room, b) }));
 
     for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) {
-      if (overlaps(boxes.get(items[a].id)!, boxes.get(items[b].id)!, 1)) {
+      if (overlaps(boxes.get(items[a].id)!, boxes.get(items[b].id)!, 1) && !housed(items[a], items[b]) && !housed(items[b], items[a])) {
         issues.push({ level: "error", code: "items-overlap", itemId: items[a].id, roomId: room.id, message: `${items[a].name} y ${items[b].name} se solapan en ${room.name}.` });
       }
     }

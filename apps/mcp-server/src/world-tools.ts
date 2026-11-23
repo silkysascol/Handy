@@ -218,6 +218,7 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
         depth: z.number().int().min(100).max(1000),
         shelves: z.number().int().min(0).max(20).default(0),
         doors: z.number().int().min(0).max(8).default(0).describe("Más de 2 exige 2 por cuerpo"),
+        hingeSide: z.enum(["left", "right"]).optional().describe("Con una sola puerta, de qué lado van las bisagras. Por defecto, a la izquierda"),
         dividers: z.number().int().min(0).max(8).default(0).describe("Divisiones verticales: dividers + 1 cuerpos iguales"),
         drawers: z.number().int().min(0).max(10).default(0).describe("Cajones con corredera, abajo en el primer cuerpo"),
         drawerHeight: z.number().int().min(100).max(400).default(200),
@@ -441,22 +442,27 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
     "world_kitchen",
     {
       title: "Cocina lineal por módulos",
-      description: "Propone, y con apply coloca, una cocina sobre un muro: bajos de 90 x 60 con un mesón corrido, y altos de 70 x 35 a 1,5 m. Centra el módulo del lavaplatos sobre su desagüe y el de la estufa sobre su punto de gas (ponlos antes con world_add_fixture), pone la cajonera junto a la estufa, respeta ventanas y deja libre para la campana. Sin apply solo devuelve la propuesta, para mostrársela al usuario antes de colocar nada. Es un punto de partida: cada módulo se ajusta después con world_update_item o world_command.",
+      description: "Propone, y con apply coloca, una cocina sobre un muro: bajos de 90 x 60 con un mesón corrido, y altos de 70 x 35 a 1,5 m. Centra el módulo del lavaplatos sobre su desagüe y el de la estufa sobre su punto de gas (ponlos antes con world_add_fixture), pone la cajonera junto a la estufa, respeta ventanas y deja libre para la campana. Sin apply solo devuelve la propuesta, para mostrársela al usuario antes de colocar nada. Es un punto de partida: cada módulo se ajusta después con world_update_item o world_command. Con appliances reserva sitio y coloca como volúmenes de referencia: fridge en una punta, dishwasher junto al lavaplatos bajo el mesón, oven en un mueble junto a la estufa y range (estufa de piso) sobre el punto de gas. Respeta y no repite los aparatos que ya estén en ese muro. Lo que no cabe vuelve en plan.skipped con su motivo. No crea tomas: los avisos dicen cuáles faltan.",
       inputSchema: {
         roomId: z.string(), wall,
         from: z.number().int().min(0).optional().describe("Dónde arranca, en mm desde la izquierda del muro. Por defecto, el tramo libre más largo"),
         length: z.number().int().min(300).optional().describe("Largo en mm. Por defecto todo el tramo libre, hasta 4000"),
         uppers: z.boolean().default(true).describe("Con muebles altos"),
+        appliances: z.array(z.object({
+          type: z.enum(["fridge", "dishwasher", "oven", "range"]),
+          width: z.number().int().min(450).max(1000).optional().describe("Ancho real en mm, si el usuario lo sabe: nevera 500 a 1000, lavavajillas 450 a 600, estufa de piso 500 a 900"),
+          side: z.enum(["left", "right"]).optional().describe("Solo fridge: punta de la cocina. Por defecto la escoge Handy"),
+        })).max(4).default([]).describe("Electrodomésticos a los que la cocina les reserva sitio"),
         apply: z.boolean().default(false).describe("true = colocar los módulos en el mundo; false = solo proponer"),
       },
     },
-    async ({ roomId, wall: w, from, length, uppers, apply }) => {
+    async ({ roomId, wall: w, from, length, uppers, appliances, apply }) => {
       const world = store.load();
       if (!apply) {
-        const plan = planKitchen(world, { roomId, wall: w, from, length, uppers });
+        const plan = planKitchen(world, { roomId, wall: w, from, length, uppers, appliances });
         return text([...describeKitchen(plan), "Propuesta sin colocar. Para colocarla, repite con apply: true."].join("\n"), { plan, applied: false });
       }
-      const { plan, items } = buildKitchen(world, { roomId, wall: w, from, length, uppers });
+      const { plan, items } = buildKitchen(world, { roomId, wall: w, from, length, uppers, appliances });
       store.save(world);
       const issues = checkWorld(world).filter((i) => items.some((it) => it.id === i.itemId));
       return text([...describeKitchen(plan), `Colocados: ${items.map((i) => i.id).join(", ")}.`, ...issues.map((i) => `[${i.level}] ${i.message}`)].join("\n"), { plan, applied: true, itemIds: items.map((i) => i.id), issues });

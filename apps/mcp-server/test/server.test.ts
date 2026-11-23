@@ -61,6 +61,11 @@ describe("Handy MCP server", () => {
     const placed = await call("world_place_cabinet", { roomId: "dormitorio", wall: "east", offset: 0, name: "Armario", width: 600, height: 2000, depth: 500, doors: 1 });
     expect(placed.text).toContain("choca con muro norte");
     await call("world_remove_item", { itemId: "armario" });
+    // Con las bisagras al otro lado, esa misma puerta ya no pega contra el muro.
+    const hinged = await call("world_place_cabinet", { roomId: "dormitorio", wall: "east", offset: 0, name: "Armario", width: 600, height: 2000, depth: 500, doors: 1, hingeSide: "right" });
+    expect(hinged.data.item.params.hingeSide).toBe("right");
+    expect(hinged.text).not.toContain("choca con");
+    await call("world_remove_item", { itemId: hinged.data.item.id });
     const ok = await call("world_place_cabinet", { roomId: "dormitorio", wall: "east", offset: 1000, name: "Armario", width: 800, height: 2000, depth: 500, doors: 2, shelves: 3 });
     expect(ok.data.issues).toEqual([]);
 
@@ -213,6 +218,39 @@ describe("Handy MCP server", () => {
     expect((await call("world_describe")).data.world.items.length).toBe(itemsBefore + kitchenPlaced.data.itemIds.length);
     for (const id of kitchenPlaced.data.itemIds) await call("world_remove_item", { itemId: id });
     for (const id of ["agua-lavaplatos", "desague-lavaplatos"]) await call("world_command", { roomId: "bano", pointId: id, text: "quítala" });
+
+    // Cocina con electrodomésticos: reserva sitio para la nevera, respeta el lavavajillas que ya estaba y dice lo que no coloca.
+    expect(proposal.data.plan).toMatchObject({ appliances: [], skipped: [] });
+    const dishwasher = await call("world_place_appliance", { roomId: "dormitorio", wall: "west", offset: 1600, type: "dishwasher" });
+    const fridgeKitchen = { roomId: "dormitorio", wall: "west", appliances: [{ type: "fridge" }, { type: "dishwasher" }] };
+    const fridgeProposal = await call("world_kitchen", fridgeKitchen);
+    expect(fridgeProposal.isError, fridgeProposal.text).toBeFalsy();
+    expect(fridgeProposal.data.applied).toBe(false);
+    expect(fridgeProposal.data.plan.appliances).toMatchObject([{ type: "fridge", name: "Nevera", offset: 25 }, { type: "dishwasher", offset: 1600, existingId: dishwasher.data.item.id }]);
+    expect(fridgeProposal.data.plan.appliances[0].existingId).toBeUndefined();
+    expect(fridgeProposal.data.plan.skipped).toEqual([{ type: "dishwasher", reason: "Lavavajillas: ya está en este muro. Queda en su sitio." }]);
+    expect(fridgeProposal.data.plan.modules[0].params).toMatchObject({ doors: 1, hingeSide: "right" });
+    expect(fridgeProposal.text).toMatch(/2 electrodoméstico\(s\).*\nDe izquierda a derecha: Nevera 700 · .* · Lavavajillas 600 \(ya estaba\) · /);
+    expect(fridgeProposal.text).toContain("Lavavajillas: ya está en este muro. Queda en su sitio.");
+    const itemsBeforeFridge = (await call("world_describe")).data.world.items.length;
+    const narrowFridge = await call("world_kitchen", { roomId: "dormitorio", wall: "west", apply: true, appliances: [{ type: "fridge", width: 450 }] });
+    expect(narrowFridge.isError).toBe(true);
+    expect(narrowFridge.text).toBe("Nevera: el ancho va de 500 a 1000 mm; pediste 450.");
+    expect((await call("world_kitchen", { roomId: "dormitorio", wall: "west", apply: true, appliances: [{ type: "washer" }] })).isError).toBe(true);
+    expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge);
+    const fridgePlaced = await call("world_kitchen", { ...fridgeKitchen, apply: true });
+    const newAppliances = fridgePlaced.data.plan.appliances.filter((a: { existingId?: string }) => !a.existingId);
+    expect(newAppliances).toHaveLength(1);
+    expect(fridgePlaced.data.itemIds.length).toBe(fridgePlaced.data.plan.modules.length + newAppliances.length);
+    expect(fridgePlaced.data.itemIds[0]).toBe("bajo-1");
+    expect(fridgePlaced.data.itemIds).toContain("nevera");
+    expect(fridgePlaced.data.itemIds).not.toContain(dishwasher.data.item.id);
+    expect(fridgePlaced.text).toMatch(/Nevera no tiene una toma eléctrica a menos de un metro/);
+    const kitchenItems = (await call("world_describe")).data.world.items;
+    expect(kitchenItems.length).toBe(itemsBeforeFridge + fridgePlaced.data.itemIds.length);
+    expect(kitchenItems.filter((i: { kind: string }) => i.kind === "appliance").map((i: { appliance: { type: string } }) => i.appliance.type).sort()).toEqual(["dishwasher", "fridge"]);
+    for (const id of [...fridgePlaced.data.itemIds, dishwasher.data.item.id]) await call("world_remove_item", { itemId: id });
+    expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge - 1);
 
     // Electrodomésticos: la IA coloca una lavadora y recibe qué conexiones le faltan.
     const washer = await call("world_place_appliance", { roomId: "dormitorio", wall: "south", offset: 2400, type: "washer", name: "Lavadora LG 19 kg", width: 680, height: 1000, depth: 700 });

@@ -595,6 +595,92 @@ test("cocina por módulos: se pide sobre un muro y sale acomodada al lavaplatos 
   for (const p of (await h.world()).rooms.find((r) => r.id === room.id).points ?? []) { await sel({ kind: "point", roomId: room.id, pointId: p.id }); await h.say("quítala"); }
 });
 
+test("cocina con electrodomésticos: reserva sitio para nevera, lavavajillas y horno, el mensaje largo se queda hasta cerrarlo y Deshacer quita todo", async ({ h }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  // Al oeste de la casa: así el muro que comparte con la vecina no tapa la nevera en el encuadre inicial.
+  assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const shown = () => h.page.evaluate(() => document.getElementById("toast").classList.contains("show"));
+  // Cierra el aviso anterior, para que la respuesta que se lea sea la de la orden siguiente.
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  await sel(north); await h.say("punto de lavaplatos a 1,2 m de la izquierda");
+  await sel(north); await h.say("punto de gas a 1,1 m de la derecha");
+
+  // La orden está entre los ejemplos del muro.
+  await sel(north); await hush();
+  assert.equal(await h.page.locator(".ex", { hasText: "cocina con nevera y lavavajillas" }).count(), 1);
+  const said = await h.say("cocina con nevera y lavavajillas");
+  const since = Date.now();
+  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
+  assert.match(said, /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\.$/);
+  let items = await mine();
+  assert.equal(items.length, 10);
+  assert.deepEqual(items.filter((i) => i.kind === "appliance").map((a) => [a.name, a.appliance.type, a.offset, a.params.width]), [["Nevera", "fridge", 25, 700], ["Lavavajillas", "dishwasher", 1675, 600]]);
+  // Queda seleccionado el primer mueble, no un aparato; los aparatos salen en la lista bajo su muro.
+  const first = await h.selection();
+  assert.equal(items.find((i) => i.id === first.itemId)?.name, "Bajo lavaplatos");
+  assert.equal(await h.page.locator(".node", { hasText: "Nevera" }).count(), 1);
+  assert.equal(await h.page.locator(".node", { hasText: "Lavavajillas" }).count(), 1);
+  // Avisos: faltan las tomas, y nada se solapa ni abre contra un aparato.
+  await sel({ kind: "room", roomId: room.id });
+  await h.page.waitForFunction(() => /Nevera no tiene una toma eléctrica/.test(document.getElementById("props").textContent));
+  assert.doesNotMatch(await h.page.textContent("#props"), /se solapan|choca con (Nevera|Lavavajillas|Bajo|Cajonera|Alto)|sifón|queda dentro de/);
+
+  // El mensaje pasa de mil letras: sigue a la vista pasados los 5 segundos de un aviso corto, y un clic lo cierra.
+  assert.ok(said.length > 800, `el mensaje debía ser largo y mide ${said.length}`);
+  await h.page.waitForTimeout(Math.max(0, since + 5400 - Date.now()));
+  assert.equal(await shown(), true, "el mensaje largo se borró a los 5 segundos");
+  await h.page.click("#toast");
+  assert.equal(await shown(), false);
+
+  // Deshacer con el mueble recién creado seleccionado: se van muebles y aparatos de un golpe y no queda nada seleccionado.
+  await sel(first);
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  await h.page.waitForFunction(() => /Deshecho/.test(document.getElementById("toast").textContent));
+  assert.deepEqual(await h.selection(), { kind: "world" });
+  assert.equal(await h.page.locator(".node", { hasText: "Nevera" }).count(), 0);
+
+  // Con horno: va en su propio mueble junto a la estufa. En la vista 3D cada aparato se selecciona con un clic, también el horno dentro de "Bajo horno".
+  await sel(north); await hush();
+  assert.match(await h.say("cocina con nevera, lavavajillas y horno"), /3 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Bajo horno 600 \(con Horno\)\./);
+  await h.page.click("#toast");
+  items = await mine();
+  assert.equal(items.length, 11);
+  const oven = items.find((i) => i.name === "Horno"), housing = items.find((i) => i.name === "Bajo horno");
+  assert.deepEqual([oven.kind, oven.offset - housing.offset, oven.elevation, oven.params.width, housing.params.doors], ["appliance", 18, 118, 564, 0]);
+  await h.page.click("#frame");
+  await h.page.waitForTimeout(400);
+  for (const name of ["Nevera", "Lavavajillas", "Horno"]) {
+    const target = { kind: "item", itemId: items.find((i) => i.name === name).id };
+    await sel(target);
+    const at = await h.page.evaluate(() => window.__handy.selectionScreen());
+    await sel({ kind: "world" });
+    await h.page.mouse.click(at.x, at.y);
+    assert.deepEqual(await h.selection(), target, `un clic sobre ${name} en la vista debía seleccionarlo`);
+  }
+  assert.match(await h.page.textContent("#props"), /Electrodoméstico\s*Horno/);
+
+  // Lo que no se entiende ofrece copiarlo para la IA: ese botón copia sin cerrar el aviso, y un clic en el texto sí lo cierra.
+  await h.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  assert.match(await h.say("píntalo de azul petróleo"), /No entendí/);
+  await h.page.evaluate(() => { const el = document.getElementById("toast"); window.__toastStates = []; new MutationObserver(() => window.__toastStates.push(el.className)).observe(el, { attributes: true, attributeFilter: ["class"] }); });
+  await h.page.click("#copy-ai");
+  await h.page.waitForFunction(() => /Copiado/.test(document.getElementById("toast").textContent));
+  assert.match(await h.page.evaluate(() => navigator.clipboard.readText()), /sobre Horno: píntalo de azul petróleo$/);
+  assert.equal((await h.page.evaluate(() => window.__toastStates)).includes(""), false, "el botón de copiar cerró el aviso");
+  await h.say("píntalo de azul petróleo");
+  await h.page.click("#toast", { position: { x: 10, y: 10 } });
+  assert.equal(await shown(), false);
+
+  // Deshacer se lleva también el horno y su mueble.
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+});
+
 test("electrodomésticos: se colocan por nombre, avisan de conexiones y espacio, y reemplazan un mueble", async ({ h }) => {
   await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
   assert.match(await h.say("lavandería de 3 x 2 m"), /Lavandería/);

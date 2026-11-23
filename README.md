@@ -58,7 +58,7 @@ Abre http://localhost:5174. Verás tu mundo en 3D. **Haz clic en un muro, un mue
 
 | Seleccionas | Escribes |
 | --- | --- |
-| un muro | `pon una puerta de 80 x 205 a 2 m de la pared izquierda` · `ventana de 120 x 100 centrada, antepecho 110` · `armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas` · `closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones` · `cajonera de 80 x 90 x 50` · `mesa de tubo de 120 x 75 x 60` · `estantería metálica de 100 x 200 x 40 con 5 niveles` · `grosor 20 cm` |
+| un muro | `pon una puerta de 80 x 205 a 2 m de la pared izquierda` · `ventana de 120 x 100 centrada, antepecho 110` · `armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas` · `closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones` · `cajonera de 80 x 90 x 50` · `mesa de tubo de 120 x 75 x 60` · `estantería metálica de 100 x 200 x 40 con 5 niveles` · `cocina con nevera y lavavajillas` · `grosor 20 cm` |
 | un mueble | `ensancha 10 cm` · `muévelo 30 cm a la derecha` · `agrega una repisa` · `2 divisiones` · `3 cajones` · `con barra de colgar` · `sin tornillos a la vista` · `quítalo` |
 | una puerta o ventana | `muévela 20 cm a la derecha` · `90 x 210` · `céntrala` · `quítala` |
 | una habitación | `piso de porcelanato 60 x 60` · `piso de cerámica 45 x 45 trabado` · `junta 3` · `alto 2,6 m` |
@@ -96,7 +96,9 @@ Y el agua y el gas: con un muro seleccionado, "punto de lavaplatos a 1,5 m de la
 
 Con los puntos puestos, una cocina sale de una palabra: selecciona el muro y escribe "cocina". Handy pone el módulo del lavaplatos sobre su desagüe, el de la estufa sobre el gas, la cajonera al lado, un mesón corrido encima y los altos donde no hay ventana. Cada módulo se ajusta después como cualquier mueble.
 
-Los electrodomésticos entran como volúmenes: "nevera a 10 cm de la derecha", "lavadora", o sobre un mueble, "cámbialo por un lavavajillas". No se cotizan ni se arman, pero Handy avisa si les falta la toma, el agua o el gas cerca, o si no queda espacio al frente para abrirlos.
+Si le dices con qué aparatos, les guarda el sitio: "cocina con nevera y lavavajillas" pone la nevera en una punta y el lavavajillas junto al lavaplatos, bajo el mesón. "cocina con nevera, lavavajillas y horno" suma un mueble para el horno junto a la estufa, y "cocina con estufa de piso" la pone sobre el punto de gas. Si ya hay una nevera o una lavadora en ese muro, la cocina la rodea. Lo que no cabe no se coloca, y Handy dice por qué.
+
+Los electrodomésticos también entran sueltos, como volúmenes: "nevera a 10 cm de la derecha", "lavadora", o sobre un mueble, "cámbialo por un lavavajillas". No se cotizan ni se arman, pero Handy avisa si les falta la toma, el agua o el gas cerca, o si no queda espacio al frente para abrirlos.
 
 Un mueble no tiene que ir pegado a un muro. Con la habitación seleccionada, "mesa de tubo de 120 x 75 x 60" o "isla de 180 x 90 x 60 con 4 cajones" lo pone en el centro. Con el mueble seleccionado: "sepáralo 60 cm", "en el centro del cuarto", "gíralo", "pásalo al muro sur", "pégalo al muro". Con el mouse, arrastrarlo hacia adentro lo despega; la tecla R lo gira. Handy avisa si queda un pasillo de menos de 60 cm o poco espacio frente a una puerta.
 
