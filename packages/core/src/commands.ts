@@ -220,13 +220,17 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
 
   // Cocina por módulos sobre este muro: "cocina", "cocina de 3 m a 20 cm de la izquierda", "cocina sin altos", "cocina con nevera y lavavajillas"
   if (isKitchenOrder(t)) {
-    // Las palabras de tomas se apartan primero: lo demás de la orden se lee igual con ellas que sin ellas.
-    const { outlets, counted, unread, rest } = kitchenOutlets(t);
+    // Las palabras del puente y las de tomas se apartan primero: lo demás de la orden se lee igual con ellas que sin ellas.
+    const span = kitchenBridge(t);
+    const { outlets, counted, unread, rest } = kitchenOutlets(span.rest);
     const ask = kitchenAsk(rest);
     // El arranque se lee sin los sitios de los aparatos: "nevera pegada a la izquierda" no ancla la cocina.
     const start = parseAnchor(ask.clean);
-    const { plan, items } = buildKitchen(world, { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets });
-    const said = describeKitchen(plan).join(" ") + (ask.others ? ` ${KITCHEN_OTHERS}` : "") + (counted ? ` ${OUTLET_COUNT_NOTE}` : "");
+    const { plan, items } = buildKitchen(world, { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets, bridge: span.bridge });
+    // Una estufa eléctrica nombrada sin el horno no marca dónde se cocina: si la cocina salió sin módulo de estufa ni estufa de piso, la respuesta dice cómo pedir la zona de cocción.
+    const cooks = plan.modules.some((m) => m.role === "stove") || plan.appliances.some((a) => a.type === "range");
+    const hint = !cooks && namesElectricStove(rest) && !ask.appliances.some((a) => a.type === "oven" || a.type === "range");
+    const said = describeKitchen(plan).join(" ") + (ask.others ? ` ${KITCHEN_OTHERS}` : "") + (counted ? ` ${OUTLET_COUNT_NOTE}` : "") + (hint ? ` ${COOK_HINT}` : "");
     // Los muebles van primero: queda seleccionado el primer módulo, como siempre. Si la orden nombró tomas y no se leyeron como pedido, la respuesta enseña cómo pedirlas.
     return { ok: true, understood: true, select: { kind: "item", itemId: items[0].id }, message: unread && !said.includes(KITCHEN_OUTLET_HINT) ? `${said} ${KITCHEN_OUTLET_HINT}` : said };
   }
@@ -547,10 +551,16 @@ const kitchenAt = (t: string) => t.replace(ROOM_KITCHEN, (m) => " ".repeat(m.len
 const kitchenWord = (t: string) => kitchenAt(t) >= 0;
 /** Lo que puede ir antes de "cocina" cuando la frase arranca pidiéndola: "pon una", "hazme la", "quiero armar una", "¿puedes armar una". */
 const KITCHEN_LEAD = /^(?:[¿¡]?(?:por favor|quiero|quisiera|necesito|me gustaria|me|puedes|podrias|pon|ponme|pones|poner|haz|hazme|haces|hacer|arma|armame|armas|armar|crea|crear|agrega|agregar|anade|anadir|dibuja|dibujar|disena|disenar|genera|generar|instala|instalar|monta|montar|coloca|colocar|una?|la|mi|otra|nueva|aqui|y)[,.]? |, )*$/;
+/** El mueble puente de la nevera: "puente", "mueble puente", "el puente sobre la nevera". */
+const BRIDGE_NOUN = String.raw`(?:(?:mueble|gabinete|modulo) )?puente\b(?: (?:sobre|encima de|arriba de|de|para) (?:la |el )?(?:nevera|refrigeradora?|nevecon|frigorifico)\b)?`;
+const BRIDGE_WORDS = new RegExp(BRIDGE_NOUN, "g");
 /** La frase pide armar la cocina: nombra "cocina" y no quita nada ni pide un mueble suelto ("mueble de cocina", "cocina con isla", "cocina con alacena de 80 x 200 x 40"). */
 function isKitchenOrder(t: string): boolean {
   const s = t.replace(NO_UPPERS, ""), at = kitchenAt(s);
-  return at >= 0 && !DELETE.test(t) && !FURNITURE.test(s.slice(0, at) + (parseDims(t) ? s.slice(at) : s.slice(at).replace(KITCHEN_PART, "")));
+  if (at < 0 || DELETE.test(t)) return false;
+  // Después de "cocina", "mueble puente" es el de la nevera, no un mueble suelto.
+  const tail = s.slice(at).replace(BRIDGE_WORDS, "");
+  return !FURNITURE.test(s.slice(0, at) + (parseDims(t) ? tail : tail.replace(KITCHEN_PART, "")));
 }
 /** La frase arranca pidiendo la cocina. Con un muro seleccionado no hace falta; con otra cosa seleccionada distingue la orden de una frase que solo nombra el cuarto ("tomas de cocina", "agranda la cocina"). */
 const asksForKitchen = (t: string) => isKitchenOrder(t) && KITCHEN_LEAD.test(t.slice(0, kitchenAt(t)));
@@ -591,11 +601,11 @@ const OUTLET_OWN_WORDS = /^ (?!(?:y|o|ni|con|sin|pero|mas)\b)[a-z0-9]/;
  * Si la orden de cocina pide sus tomas, y la frase sin esas palabras, para leer lo demás como siempre. Solo cuenta lo dicho después de "cocina".
  * `counted` dice si se pidió una cantidad, y `unread`, si nombra tomas que no se leyeron ni como pedido ni como negación.
  */
+/** Las palabras que se apartan de la orden se quitan. Si van después de un aparato y les sigue algo que las describe, queda un punto y coma en su lugar: así "y tomas a la derecha" o "y tomas de 90 cm" no le cambian la punta ni el ancho al aparato de antes. */
+const gone = (m: string, offset: number, whole: string) => (!KITCHEN_HEAD.test(whole.slice(0, offset)) && OUTLET_OWN_WORDS.test(whole.slice(offset + m.length)) ? ";" : "");
 function kitchenOutlets(t: string): { outlets: boolean; counted: boolean; unread: boolean; rest: string } {
   const at = kitchenAt(t), tail = t.slice(at);
   let denied = false, asked = false, counted = false;
-  // Las palabras se quitan. Si van después de un aparato y les sigue algo que las describe, queda un punto y coma en su lugar: así "y tomas a la derecha" o "y tomas de 90 cm" no le cambian la punta ni el ancho al aparato de antes.
-  const gone = (m: string, offset: number, whole: string) => (!KITCHEN_HEAD.test(whole.slice(0, offset)) && OUTLET_OWN_WORDS.test(whole.slice(offset + m.length)) ? ";" : "");
   const deny = (m: string, offset: number, whole: string) => { denied = true; return gone(m, offset, whole); };
   // Primero lo negado: "sin tomas" no debe leerse después como un "con tomas" al que le falta algo.
   const plain = tail.replace(KITCHEN_OUTLETS_LATER, deny).replace(KITCHEN_NO_OUTLETS, deny).replace(KITCHEN_OUTLETS, (m: string, offset: number, whole: string) => { asked = true; counted ||= new RegExp(String.raw`\b${OUTLET_COUNT} ${OUTLET_NOUN}`).test(m); return gone(m, offset, whole); });
@@ -603,10 +613,35 @@ function kitchenOutlets(t: string): { outlets: boolean; counted: boolean; unread
   return { outlets: asked && !denied, counted: counted && !denied, unread: false, rest: (t.slice(0, at) + plain).replace(/\s+/g, " ").trim() };
 }
 
+const BRIDGE_DET = String.raw`(?: (?:el|su|un|ese|ningun))?`;
+/** El puente negado: "sin puente", "sin mueble puente", "pero sin el puente", "ni puente", "no pongas puente", "nada de puente". */
+const KITCHEN_NO_BRIDGE = new RegExp(String.raw`(?:,? pero|,| y)? ?\b(?:sin(?: poner| incluir| nada de)?|ni(?: con)?|nada de|no(?: (?:me|le|les))?(?: (?:pongas|pongan|poner|quiero|incluyas|incluir|necesito|necesita|hace falta|agregues|instales|lleva|lleve))?)${BRIDGE_DET} ${BRIDGE_NOUN}`, "g");
+/** Negado con lo que va detrás: "y puente no", "el puente tampoco". */
+const KITCHEN_BRIDGE_NOT = new RegExp(String.raw`(?:,? ?\b(?:pero|y|con|mas)|,)?${BRIDGE_DET} ${BRIDGE_NOUN}(?: todavia| aun| por ahora)? (?:no|tampoco)(?= ?(?:$|[,.;]))`, "g");
+/** Y pedido, que es como sale sin decir nada: "y puente", "con mueble puente", "con su puente sobre la nevera". */
+const KITCHEN_BRIDGE = new RegExp(String.raw`(?:,? ?\b(?:y|mas|con|incluye|incluyendo|pon|ponle|ponme|agrega|agregale|que (?:tenga|lleve|incluya|traiga))(?: (?:tambien|ademas))?(?: con)?|,)?${BRIDGE_DET} ${BRIDGE_NOUN}`, "g");
+/** Si la orden de cocina quiere el mueble puente sobre la nevera (por defecto sí), y la frase sin esas palabras. Solo cuenta lo dicho después de "cocina". */
+function kitchenBridge(t: string): { bridge: boolean; rest: string } {
+  const at = kitchenAt(t), tail = t.slice(at);
+  if (at < 0 || !/\bpuente\b/.test(tail)) return { bridge: true, rest: t };
+  let denied = false;
+  const deny = (m: string, offset: number, whole: string) => { denied = true; return gone(m, offset, whole); };
+  const plain = tail.replace(KITCHEN_BRIDGE_NOT, deny).replace(KITCHEN_NO_BRIDGE, deny).replace(KITCHEN_BRIDGE, gone);
+  return { bridge: !denied, rest: (t.slice(0, at) + plain).replace(/\s+/g, " ").trim() };
+}
+
 const KITCHEN_APPLIANCE: [string, KitchenApplianceType][] = [["nevera|refrigeradora?|nevecon|frigorifico", "fridge"], ["lavavajillas?|lavaplatos electrico", "dishwasher"], ["estufa de piso", "range"], ["horno", "oven"]];
 /** Todo aparato que la frase puede nombrar: los que la cocina acomoda, los que no y "electrodomésticos" en general. */
 const KITCHEN_NAMES = `${KITCHEN_APPLIANCE.map(([words]) => words).join("|")}|lavadora|secadora|microondas|torre|electrodomesticos|aparatos`;
 const KITCHEN_NAMED = `(?: el| la| los| las| un| una)? (?:${KITCHEN_NAMES})\\b`;
+/** Una estufa eléctrica: "estufa eléctrica", "estufa de inducción", "placa de inducción", "vitrocerámica". No es un aparato de la orden: va sobre el mueble del horno, que es el que se pide. */
+const ELECTRIC_STOVE = String.raw`(?:(?:estufa|fogon|placa|cubierta|parrilla|anafe)(?: de| a)? (?:electric[ao]|induccion|vitroceramica)|vitroceramica|induccion)\b`;
+/** Negada, sola o al final de una lista de aparatos: "sin estufa eléctrica", "sin horno ni estufa de inducción", "nada de vitrocerámica". */
+const NO_ELECTRIC_STOVE = new RegExp(String.raw`\b(?:sin|ni|nada de|no(?: (?:quiero|pongas|necesito|lleva|hace falta))?)(?:${KITCHEN_NAMED}(?:,| y| o| ni))*(?: (?:la|una|el|un|con))?(?: de)? ${ELECTRIC_STOVE}`, "g");
+/** La orden nombra una estufa eléctrica después de "cocina", sin negarla. */
+const namesElectricStove = (t: string) => new RegExp(String.raw`\b${ELECTRIC_STOVE}`).test(t.slice(kitchenAt(t)).replace(NO_ELECTRIC_STOVE, ""));
+/** Cómo marcar la zona de cocción cuando se nombra la estufa eléctrica y no el horno. La cocina ya está armada cuando se lee: primero se deshace. */
+const COOK_HINT = 'Para marcar la zona de cocción de la estufa eléctrica, deshaz y pide la cocina otra vez con "y horno" al final: la estufa va sobre el mueble del horno.';
 /**
  * Aparatos que la frase niega o solo usa de referencia, con los que sigan en la misma lista: "sin nevera ni horno", "sin lavavajillas y horno", "no quiero horno", "no me pongas nevera", "nada de nevera", "junto a la nevera".
  * Después de "no" caben hasta dos palabras que no cambien de tema ("no altos, con nevera" no niega la nevera), y "no olvides el horno" o "que no falte la nevera" piden el aparato.
@@ -631,7 +666,8 @@ const WORD_ANCHOR = /(?:(?:pegad[ao] a|contra|desde) la|en la esquina) (?:izquie
 function kitchenAsk(t: string): { appliances: KitchenApplianceOption[]; others: boolean; clean: string } {
   const at = kitchenAt(t);
   // Los aparatos se leen solo después de "cocina". "horno microondas" es un microondas, "horno de torre" una torre, y "estufa de 4 puestos con horno" una estufa de piso.
-  const tail = t.slice(at).replace(/horno (?:de )?microondas/g, "microondas").replace(/torre (?:de|para) hornos?|hornos? (?:de |en )?torre/g, "torre").replace(/ (?:al|por lo) menos\b| no frost\b/g, "").replace(NOT_WIDTH, "")
+  const said = t.slice(at).replace(/horno (?:de )?microondas/g, "microondas").replace(/torre (?:de|para) hornos?|hornos? (?:de |en )?torre/g, "torre").replace(/ (?:al|por lo) menos\b| no frost\b/g, "");
+  const tail = said.replace(NOT_WIDTH, "")
     .replace(/\bestufa((?: (?!con |y |sin |ni )[a-z0-9.]+){0,5}?) con horno\b/g, (_, mid: string) => `estufa de piso${mid.replace(" de piso", "")}`);
   // Lo negado y lo que solo es referencia se tapa con espacios: así no cuenta como pedido ni se le lee ancho o punta. Solo lo negado veta al aparato.
   const off = [...(tail.match(KITCHEN_OFF) ?? []).filter((m) => KITCHEN_DENIED.test(m)), ...(tail.match(KITCHEN_POST_NO) ?? [])].join(" ");
@@ -649,6 +685,9 @@ function kitchenAsk(t: string): { appliances: KitchenApplianceOption[]; others: 
     const w = type !== "oven" && (asked.match(new RegExp(`\\b(?:${words})(?: de)? ${NUM}(?!\\.?\\d) ?${UNIT}\\b`)) ?? asked.match(new RegExp(`\\b(?:${words})${DESCRIBED} de ${NUM}(?!\\.?\\d) ?(mm|milimetros?|cm|centimetros?|metros?|mts?|m)\\b`)));
     if (w) ask.width = toMm(Number(w[1]), w[2]);
     if (type === "fridge") {
+      // El alto se lee antes de descartarlo como ancho, y solo si acompaña a la nevera: "nevera de 185 cm de alto", "nevera de 80 cm y 190 cm de alto".
+      const tall = said.match(new RegExp(`\\b(?:${words})${SAME_ITEM}(?:,| y|, y)?(?: de| con)? ${NUM}(?!\\.?\\d) ?${UNIT} de (?:alt[oa]|altura)\\b`));
+      if (tall) ask.height = toMm(Number(tall[1]), tall[2]);
       const far = asked.match(new RegExp(`\\b(?:${words})${SAME_ITEM} a ${NUM} ?${UNIT} (?:de|desde) (?:la |el )?(?:pared |muro |esquina |lado |borde |extremo )?(izquierd|derech)`));
       const near = asked.match(new RegExp(`\\b(?:${words})${SAME_ITEM}${SIDE_WORD}`));
       // Con las dos en la frase ("nevera a la derecha a 50 cm de la izquierda"), manda la que va junto al nombre.

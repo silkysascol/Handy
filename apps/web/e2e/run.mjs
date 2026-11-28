@@ -614,15 +614,18 @@ test("cocina con electrodomésticos: reserva sitio para nevera, lavavajillas y h
   assert.equal(await h.page.locator(".ex", { hasText: "cocina con nevera y lavavajillas" }).count(), 1);
   const said = await h.say("cocina con nevera y lavavajillas");
   const since = Date.now();
-  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
+  // Con nevera y altos sale además el mueble puente, que cuenta entre los altos.
+  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 5 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
   assert.match(said, /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final\.$/);
   let items = await mine();
-  assert.equal(items.length, 10);
+  assert.equal(items.length, 11);
   assert.deepEqual(items.filter((i) => i.kind === "appliance").map((a) => [a.name, a.appliance.type, a.offset, a.params.width]), [["Nevera", "fridge", 25, 700], ["Lavavajillas", "dishwasher", 1675, 600]]);
   // Queda seleccionado el primer mueble, no un aparato; los aparatos salen en la lista bajo su muro.
   const first = await h.selection();
   assert.equal(items.find((i) => i.id === first.itemId)?.name, "Bajo lavaplatos");
-  assert.equal(await h.page.locator(".node", { hasText: "Nevera" }).count(), 1);
+  // Con mayúscula: "Puente nevera" es otro renglón, el del mueble que va sobre ella.
+  assert.equal(await h.page.locator(".node", { hasText: /Nevera/ }).count(), 1);
+  assert.equal(await h.page.locator(".node", { hasText: "Puente nevera" }).count(), 1);
   assert.equal(await h.page.locator(".node", { hasText: "Lavavajillas" }).count(), 1);
   // Avisos: faltan las tomas, y nada se solapa ni abre contra un aparato.
   await sel({ kind: "room", roomId: room.id });
@@ -672,10 +675,10 @@ test("cocina con electrodomésticos: reserva sitio para nevera, lavavajillas y h
 
   // Con horno: va en su propio mueble junto a la estufa. En la vista 3D cada aparato se selecciona con un clic, también el horno dentro de "Bajo horno".
   await sel(north); await hush();
-  assert.match(await h.say("cocina con nevera, lavavajillas y horno"), /3 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Bajo horno 600 \(con Horno\)\./);
+  assert.match(await h.say("cocina con nevera, lavavajillas y horno"), /3 electrodoméstico\(s\) y 5 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Bajo horno 600 \(con Horno\)\./);
   await h.page.click("#toast");
   items = await mine();
-  assert.equal(items.length, 11);
+  assert.equal(items.length, 12);
   const oven = items.find((i) => i.name === "Horno"), housing = items.find((i) => i.name === "Bajo horno");
   assert.deepEqual([oven.kind, oven.offset - housing.offset, oven.elevation, oven.params.width, housing.params.doors], ["appliance", 18, 118, 564, 0]);
   await h.page.click("#frame");
@@ -731,7 +734,7 @@ test("cocina con tomas: pone las de los aparatos y las del mesón, suben el prec
   await sel(north); await hush();
   assert.match(await h.say("cocina con nevera y lavavajillas"), /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final\.$/);
   const plain = (await mine()).map((i) => [i.name, i.kind, i.offset, i.elevation, i.params.width]);
-  assert.equal(plain.length, 10);
+  assert.equal(plain.length, 11);
   assert.deepEqual(outlets(onFile()), []);
   const before = await priced();
   assert.equal(before.electrical, 0);
@@ -742,7 +745,7 @@ test("cocina con tomas: pone las de los aparatos y las del mesón, suben el prec
   await hush();
   assert.equal(await h.page.locator(".ex", { hasText: "cocina con nevera, lavavajillas y tomas" }).count(), 1);
   const said = await h.say("cocina con nevera, lavavajillas y tomas");
-  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
+  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 5 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
   assert.match(said, /Tomas nuevas, con protección GFCI: nevera a 375 mm de la izquierda y 1200 del piso; lavavajillas a 1975 y 300; 2 sobre el mesón a 1100 del piso, a 1975 y 3675 mm\./);
   assert.doesNotMatch(said, /Falta por conectar|pídela otra vez/);
   assert.deepEqual((await mine()).map((i) => [i.name, i.kind, i.offset, i.elevation, i.params.width]), plain);
@@ -809,6 +812,181 @@ test("cocina con tomas: pone las de los aparatos y las del mesón, suben el prec
   assert.match(await h.say("toma de cocina a 1 m de la izquierda"), /^Toma en el muro norte, a 1000 mm de la izquierda y 300 mm del piso\./);
   assert.equal((await mine()).length, 0);
   assert.deepEqual(outlets(onFile()).map((p) => p.slice(0, 4)), [["Toma", "north", 1000, 300]]);
+});
+
+test("mueble puente: la cocina con nevera lo pone sobre ella sin tocarla, entra al precio, \"sin puente\" no lo crea y Deshacer se lo lleva", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const onFile = () => app.readWorld().items.filter((i) => i.roomId === room.id);
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  const emptied = () => h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  const key = (i) => [i.name, i.kind, i.offset, i.elevation, i.params.width, i.params.height];
+  const isBridge = (i) => i.name === "Puente nevera";
+  /** Espera a que el precio de la esquina sea el del mundo de ahora, y lo devuelve con su grupo de muebles. */
+  const priced = async () => {
+    const n = (await h.world()).items.length;
+    await h.page.waitForFunction((items) => new RegExp(`(^|\\D)${items} mueble\\(s\\)`).test(document.getElementById("price-sub").textContent), n);
+    return h.page.evaluate(() => { const q = window.__handy.getQuote(); return { subtotal: q.subtotal, furniture: q.groups.furniture }; });
+  };
+  await sel(north); await h.say("punto de lavaplatos a 1,2 m de la izquierda");
+  await sel(north); await h.say("punto de gas a 1,1 m de la derecha");
+
+  // "sin puente" no lo crea: queda la cocina de siempre, con sus 4 altos y el muro libre sobre la nevera. Su precio sirve de comparación.
+  await sel(north); await hush();
+  const off = await h.say("cocina con nevera, lavavajillas y horno, sin puente");
+  assert.match(off, /3 electrodoméstico\(s\) y 4 alto\(s\)\. .*Altos: Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800\./);
+  assert.doesNotMatch(off, /[Pp]uente/);
+  const plain = (await mine()).map(key);
+  assert.equal(plain.length, 11);
+  assert.equal(onFile().some(isBridge), false);
+  assert.equal(await h.page.locator(".node", { hasText: "Puente nevera" }).count(), 0);
+  const before = await priced();
+  await h.page.click("#undo");
+  await emptied();
+
+  // Sin decir nada, la misma cocina sale con el puente: está en el mundo, entre los altos del mensaje y con su nota.
+  await hush();
+  const said = await h.say("cocina con nevera, lavavajillas y horno");
+  assert.match(said, /3 electrodoméstico\(s\) y 5 alto\(s\)\. .*Altos: Puente nevera 750 · Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800\./);
+  assert.match(said, /Puente nevera: queda a 1800 mm del piso, con 50 mm de aire sobre la nevera\. Mide la tuya antes de cortar: si es más alta, deshaz y pide la cocina con "nevera de 185 cm de alto" o "sin puente"\./);
+  await hush();
+  let items = await mine();
+  assert.equal(items.length, 12);
+  assert.deepEqual(items.filter((i) => !isBridge(i)).map(key), plain);
+  const bridge = items.find(isBridge), fridge = items.find((i) => i.name === "Nevera");
+  assert.deepEqual([bridge.kind, bridge.wall, bridge.offset, bridge.elevation, bridge.params.width, bridge.params.height, bridge.params.depth, bridge.params.doors, bridge.params.shelves], ["cabinet", "north", 0, 1800, 750, 400, 350, 2, 0]);
+  // Sobre la nevera y sin tocarla: la cubre de lado a lado, le deja 50 mm de aire y su tapa llega a la de los altos.
+  assert.deepEqual([fridge.offset, fridge.elevation, fridge.params.width, fridge.params.height], [25, 0, 700, 1750]);
+  assert.ok(bridge.offset <= fridge.offset && bridge.offset + bridge.params.width >= fridge.offset + fridge.params.width);
+  assert.equal(bridge.elevation - (fridge.elevation + fridge.params.height), 50);
+  const upper = items.find((i) => i.name === "Alto 1");
+  assert.equal(bridge.elevation + bridge.params.height, upper.elevation + upper.params.height);
+  assert.equal(bridge.offset + bridge.params.width, upper.offset);
+  assert.deepEqual(onFile().filter(isBridge).map(key), [key(bridge)]);
+  // Se ve como cualquier alto: en la lista bajo su muro, y un clic sobre él en la vista lo selecciona.
+  assert.equal(await h.page.locator(".node", { hasText: "Puente nevera" }).count(), 1);
+  await h.page.click("#frame");
+  await h.page.waitForTimeout(400);
+  const target = { kind: "item", itemId: bridge.id };
+  await sel(target);
+  const at = await h.page.evaluate(() => window.__handy.selectionScreen());
+  await sel({ kind: "world" });
+  await h.page.mouse.click(at.x, at.y);
+  assert.deepEqual(await h.selection(), target, "un clic sobre el puente en la vista debía seleccionarlo");
+  assert.match(await h.page.textContent("#props"), /Puente nevera/);
+  // No nace solapado con nada ni tapando nada.
+  await sel({ kind: "room", roomId: room.id });
+  await h.page.waitForFunction(() => /Nevera no tiene una toma eléctrica/.test(document.getElementById("props").textContent));
+  assert.doesNotMatch(await h.page.evaluate(() => document.getElementById("props").textContent + document.getElementById("issues").textContent), /se solapan|Puente nevera tapa|Puente nevera se mete|choca con (Nevera|Alto)/);
+  // Entra al precio: la cocina cuesta más que sin él, y lo que sube son los muebles.
+  const after = await priced();
+  assert.ok(after.furniture > before.furniture, `los muebles no subieron: ${before.furniture} → ${after.furniture}`);
+  assert.ok(Math.abs((after.subtotal - before.subtotal) - (after.furniture - before.furniture)) < 0.02, "la diferencia de precio no es la de los muebles");
+
+  // Deshacer se lo lleva con el resto de la cocina.
+  await sel(target);
+  await h.page.click("#undo");
+  await emptied();
+  assert.equal(onFile().length, 0);
+  assert.equal(await h.page.locator(".node", { hasText: "Puente nevera" }).count(), 0);
+  assert.deepEqual(await h.selection(), north);
+
+  // Con el alto de la nevera en la orden, el puente se acomoda: con 185 cm queda de 300, a 1900 del piso.
+  await hush();
+  assert.match(await h.say("cocina con nevera de 185 cm de alto"), /Puente nevera: queda a 1900 mm del piso, con 50 mm de aire sobre la nevera de 1850 mm\. Mide la tuya antes de cortar\./);
+  items = await mine();
+  assert.deepEqual(items.filter(isBridge).map((i) => [i.offset, i.elevation, i.params.height]), [[0, 1900, 300]]);
+  assert.equal(items.find((i) => i.name === "Nevera").params.height, 1850);
+  await h.page.click("#undo");
+  await emptied();
+  // Y con 190 cm ya no cabe: la cocina sale sin él y lo dice.
+  await hush();
+  assert.match(await h.say("cocina con nevera de 190 cm de alto"), /Puente nevera: sin poner\. La nevera llega a 1900 mm del piso y encima no quedan los 300 mm que pide el mueble\./);
+  items = await mine();
+  assert.equal(items.some(isBridge), false);
+  assert.equal(items.find((i) => i.name === "Nevera").params.height, 1900);
+  await h.page.click("#undo");
+  await emptied();
+});
+
+test("cocina con horno sin punto de gas: el horno va en su mueble con la estufa eléctrica encima, sin alto sobre él, y Deshacer se lleva todo", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const onFile = () => app.readWorld().items.filter((i) => i.roomId === room.id);
+  const points = async () => (await h.world()).rooms.find((r) => r.id === room.id).points ?? [];
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  const emptied = () => h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  // Solo el punto de lavaplatos: en este cuarto no hay punto de gas.
+  await sel(north); await h.say("punto de lavaplatos a 1,2 m de la izquierda");
+  assert.deepEqual((await points()).map((p) => p.kind), ["water", "drain"]);
+
+  // La orden está entre los ejemplos del muro.
+  await sel(north); await hush();
+  assert.equal(await h.page.locator(".ex", { hasText: "cocina con nevera y horno" }).count(), 1);
+  const said = await h.say("cocina con nevera y horno");
+  // El horno ya no queda sin colocar: sale en su mueble, con un mueble de 600 entre el lavaplatos y él.
+  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 5 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 6 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Cajonera de cocina 600 · Bajo horno 600 \(con Horno\) · Bajo 1 562 · Bajo 2 563\. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 462 · Alto 3 463 · Alto 4 562 · Alto 5 563\./);
+  assert.match(said, /Sobre la estufa dejé libre para la campana\./);
+  assert.match(said, /Bajo horno: en este tramo no hay punto de gas, así que la estufa va encima, eléctrica o de inducción, con su calado en el mesón y su propio circuito\. Si tu estufa es de gas, deshaz, pon "punto de gas a 1 m de la derecha" y pide la cocina otra vez\./);
+  assert.doesNotMatch(said, /Horno: sin colocar|Bajo estufa/);
+  await hush();
+  const items = await mine();
+  assert.equal(items.length, 13);
+  const housing = items.find((i) => i.name === "Bajo horno"), oven = items.find((i) => i.name === "Horno"), fridge = items.find((i) => i.name === "Nevera"), sink = items.find((i) => i.name === "Bajo lavaplatos");
+  assert.deepEqual([housing.kind, housing.wall, housing.offset, housing.elevation, housing.params.width, housing.params.doors, housing.params.shelves], ["cabinet", "north", 2275, 0, 600, 0, 0]);
+  assert.deepEqual([oven.kind, oven.appliance.type, oven.wall, oven.offset, oven.elevation, oven.params.width, oven.params.height, oven.params.depth], ["appliance", "oven", "north", 2293, 118, 564, 600, 550]);
+  // Lejos del agua y de la nevera: 600 mm hasta el módulo del lavaplatos y más de 300 hasta la nevera.
+  assert.equal(housing.offset - (sink.offset + sink.params.width), 600);
+  assert.ok(housing.offset - (fridge.offset + fridge.params.width) >= 300);
+  // Sin alto encima: ningún mueble colgado cruza el tramo del mueble del horno, y a sus dos lados sí hay.
+  const hung = items.filter((i) => i.kind === "cabinet" && i.elevation > 0);
+  assert.deepEqual(hung.filter((i) => i.offset < housing.offset + housing.params.width && i.offset + i.params.width > housing.offset).map((i) => i.name), []);
+  assert.deepEqual(hung.filter((i) => i.elevation === 1500).map((i) => [i.offset, i.params.width]).sort((a, b) => a[0] - b[0]), [[750, 600], [1350, 462], [1812, 463], [2875, 562], [3437, 563]]);
+  // Quedan guardados en el archivo y a la vista en la lista, cada uno en su renglón.
+  assert.deepEqual(onFile().filter((i) => i.name === "Bajo horno" || i.name === "Horno").map((i) => [i.name, i.offset]).sort(), [["Bajo horno", 2275], ["Horno", 2293]]);
+  assert.equal(await h.page.locator(".node", { hasText: "Bajo horno" }).count(), 1);
+  assert.equal(await h.page.locator(".node", { hasText: /Horno/ }).count(), 1);
+  // En la vista 3D el horno se selecciona con un clic, dentro de su mueble.
+  await h.page.click("#frame");
+  await h.page.waitForTimeout(400);
+  const target = { kind: "item", itemId: oven.id };
+  await sel(target);
+  const at = await h.page.evaluate(() => window.__handy.selectionScreen());
+  await sel({ kind: "world" });
+  await h.page.mouse.click(at.x, at.y);
+  assert.deepEqual(await h.selection(), target, "un clic sobre el horno en la vista debía seleccionarlo");
+  // Avisos: al horno le falta la toma, y nada se solapa ni queda con el gas encerrado.
+  await sel({ kind: "room", roomId: room.id });
+  await h.page.waitForFunction(() => /Horno no tiene una toma eléctrica/.test(document.getElementById("props").textContent));
+  assert.doesNotMatch(await h.page.evaluate(() => document.getElementById("props").textContent + document.getElementById("issues").textContent), /se solapan|queda dentro de|Bajo horno tapa/);
+
+  // Deshacer se lleva todo: muebles, nevera y horno. Los puntos del lavaplatos siguen ahí.
+  await sel(target);
+  await h.page.click("#undo");
+  await emptied();
+  assert.equal(onFile().length, 0);
+  assert.equal(await h.page.locator(".node", { hasText: "Bajo horno" }).count(), 0);
+  assert.equal(await h.page.locator(".node", { hasText: /Horno/ }).count(), 0);
+  assert.deepEqual(await h.selection(), north);
+  assert.deepEqual((await points()).map((p) => p.kind), ["water", "drain"]);
+
+  // Con sus tomas, la del horno va detrás de él y sobre su mueble no hay toma de mesón.
+  await hush();
+  assert.match(await h.say("cocina con nevera, horno y tomas"), /Tomas nuevas, con protección GFCI: nevera a 375 mm de la izquierda y 1200 del piso; horno a 2575 y 300; /);
+  const outlets = (await points()).filter((p) => p.kind === "outlet").map((p) => [p.name, p.offset, p.height]);
+  assert.deepEqual(outlets.filter(([name]) => name === "Toma · horno"), [["Toma · horno", 2575, 300]]);
+  assert.deepEqual(outlets.filter(([name, offset]) => name === "Toma · mesón" && offset >= 2275 && offset <= 2875), []);
+  await h.page.click("#undo");
+  await emptied();
+  await h.page.waitForFunction((id) => !(window.__handy.getWorld().rooms.find((r) => r.id === id).points ?? []).some((p) => p.kind === "outlet"), room.id);
 });
 
 test("electrodomésticos: se colocan por nombre, avisan de conexiones y espacio, y reemplazan un mueble", async ({ h }) => {

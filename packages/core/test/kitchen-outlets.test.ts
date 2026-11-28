@@ -69,7 +69,7 @@ describe("la cocina pone sus tomas", () => {
       { name: "Toma · mesón", offset: 3500, height: 1100 },
     ]);
     const said = describeKitchen(plan);
-    expect(said[2]).toBe("Altos: Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.");
+    expect(said[2]).toBe("Altos: Puente nevera 750 · Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.");
     expect(said[3]).toBe("Tomas nuevas, con protección GFCI: nevera a 375 mm de la izquierda y 1200 del piso; lavavajillas a 1975 y 300; horno a 3500 y 300; 2 sobre el mesón a 1100 del piso, a 1975 y 3500 mm.");
     expect(plan.notes.at(-1)).toBe(DONT_DRILL);
     // Sin altos que colgar, esa nota sobra.
@@ -598,6 +598,8 @@ describe("la toma de un aparato empotrado", () => {
     say("cocina con nevera, lavavajillas, horno y tomas");
     const drill = issues(w, /drill-band/).map((i) => [i.itemId, i.message.replace(/: por ahí.*$/, "")]);
     expect(drill).toEqual([
+      // El puente se cuelga sobre la vertical de la toma de la nevera: es el único aviso que suma.
+      ["puente-nevera", "Puente nevera se fija al muro norte sobre la vertical de toma · nevera (a 375 mm de la izquierda)"],
       // El agua y el desagüe del lavaplatos van en verticales distintas: cada una con su aviso, como siempre.
       ["alto-1", "Alto 1 se fija al muro norte sobre la vertical de agua · lavaplatos (a 1100 mm de la izquierda)"],
       ["alto-1", "Alto 1 se fija al muro norte sobre la vertical de desagüe · lavaplatos (a 1200 mm de la izquierda)"],
@@ -607,7 +609,7 @@ describe("la toma de un aparato empotrado", () => {
       ["alto-4", "Alto 4 se fija al muro norte sobre la vertical de toma · horno y toma · mesón (a 3500 mm de la izquierda)"],
     ]);
     // Con un solo punto, el texto de siempre, letra por letra.
-    expect(issues(w, /drill-band/)[0].message).toBe("Alto 1 se fija al muro norte sobre la vertical de agua · lavaplatos (a 1100 mm de la izquierda): por ahí suele pasar la tubería. No perfores en esa franja de 200 mm, o comprueba antes con un detector.");
+    expect(issues(w, /drill-band/)[1].message).toBe("Alto 1 se fija al muro norte sobre la vertical de agua · lavaplatos (a 1100 mm de la izquierda): por ahí suele pasar la tubería. No perfores en esa franja de 200 mm, o comprueba antes con un detector.");
     // Tres en la misma vertical se dicen en lista, y dos con el mismo nombre, una vez.
     const three = kitchen();
     placeCabinet(three.w, { roomId: three.room.id, wall: "north", offset: 1000, elevation: 1500, name: "Alto", params: { width: 600, height: 700, depth: 350 } });

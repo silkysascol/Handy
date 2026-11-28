@@ -44,7 +44,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_add_point` | Toma, interruptor o punto de datos en un muro, o luz en el techo, a la altura habitual de su tipo. Para mover o quitar: `world_command` con `roomId` y `pointId`. |
 | `world_electrical` | Puntos de una habitación, franjas donde no perforar, estimado de cajas, tubería y cable, y avisos. Con `spread: true` reparte tomas. |
 | `world_add_fixture` | Puntos de agua, desagüe y gas de un aparato (lavaplatos, lavamanos, lavadora, lavadero, sanitario, ducha, calentador, estufa) a sus alturas habituales. Los puntos sueltos van con `world_add_point` (`water`, `drain`, `gas`). |
-| `world_kitchen` | Propone una cocina lineal por módulos sobre un muro y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Detalle abajo. |
+| `world_kitchen` | Propone una cocina lineal por módulos sobre un muro y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Sin punto de gas en la fila, el horno va con la estufa eléctrica encima. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Si lleva altos, pone un mueble puente sobre cada nevera, salvo con `bridge: false`. Detalle abajo. |
 | `world_place_appliance` | Nevera, estufa, lavadora, lavavajillas, horno, microondas o secadora como volumen de referencia, con sus avisos de conexiones y espacio al frente. |
 | `world_set_site` | Ciudad o coordenadas de la casa y hacia dónde mira de verdad el muro norte del modelo. |
 | `world_sun` | Por ventana: horas de sol directo, horario, alcance y muebles asoleados, en una fecha o en solsticios y equinoccio. |
@@ -63,25 +63,32 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `type` | `fridge`, `dishwasher`, `oven`, `range` | Nevera, lavavajillas, horno o estufa de piso |
 | `width` | mm, opcional | Ancho real del aparato: nevera 500 a 1000, lavavajillas 450 a 600, estufa de piso 500 a 900. El horno no lo usa |
 | `side` | `left`, `right`, opcional | Solo nevera: en qué punta de la cocina va. Por defecto la escoge Handy |
+| `height` | mm, opcional | Solo nevera: su alto real, de 1400 a 2100. Por defecto 1750. De él sale la altura del mueble puente. En los demás aparatos no se usa |
 
-Ejemplo: `{ "roomId": "cocina", "wall": "north", "appliances": [{ "type": "fridge", "side": "left" }, { "type": "dishwasher", "width": 450 }] }`. Sin `apply` solo propone; con `apply: true` coloca.
+Ejemplo: `{ "roomId": "cocina", "wall": "north", "appliances": [{ "type": "fridge", "side": "left", "height": 1850 }, { "type": "dishwasher", "width": 450 }] }`. Sin `apply` solo propone; con `apply: true` coloca.
 
 `outlets` es `true` o `false`. Por defecto, `false`: la cocina no crea ninguna toma. Con `true` propone, y con `apply: true` coloca, una toma detrás de cada aparato nuevo que la pide y las del mesón, todas con protección GFCI. Los muebles y los aparatos salen iguales con `outlets` que sin él.
+
+`bridge` es `true` o `false`. Por defecto, `true`: si la cocina lleva altos, sobre cada nevera de la fila va un mueble puente, "Puente nevera". Va sobre la que coloca la cocina, a todo el ancho de su hueco, y sobre las que ya estaban en el muro, dentro de la fila o pegadas a una punta, al ancho de ellas. Deja 50 mm de aire sobre la nevera y llega hasta la tapa de los altos, a 2200 mm del piso. Con `false` no sale. Lo demás de la cocina es igual con `bridge` que sin él. Sin altos (`uppers: false`, o un cuarto de menos de 2200 mm de alto) no hay puente.
 
 Qué vuelve en `plan`:
 
 | Campo | Qué trae |
 | --- | --- |
-| `plan.modules` | Los muebles, como siempre. El del horno se llama "Bajo horno" |
+| `plan.modules` | Los muebles, como siempre. El del horno se llama "Bajo horno", con `role: "oven"`. El mueble puente se llama "Puente nevera": va entre los altos, de izquierda a derecha, con `role: "upper"` y sin número |
 | `plan.appliances` | Los aparatos de la fila, de izquierda a derecha: los nuevos y los que ya estaban en el muro. Los que ya estaban llevan `existingId` y no se colocan otra vez |
 | `plan.skipped` | Lo que se pidió y no se colocó: `{ type, reason }`. El motivo viene en español, listo para repetirlo tal cual |
 | `plan.points` | Las tomas nuevas: `{ name, offset, height, for }`. `for` es el nombre del aparato al que sirve; las del mesón no lo llevan. Sin `outlets` viene vacío |
-| `plan.notes` | Las notas de siempre, más las de los aparatos y las de las tomas. Trae "Falta por conectar: …" si a un aparato nuevo le falta una conexión, contando las tomas del plan |
+| `plan.notes` | Las notas de siempre, más las de los aparatos, las del puente y las de las tomas. Trae "Falta por conectar: …" si a un aparato nuevo le falta una conexión, contando las tomas del plan |
 
 Con `apply: true`, `itemIds` trae primero los muebles y después los aparatos nuevos, y `pointIds` trae los ids de las tomas creadas, en el orden de `plan.points`. Sin `outlets`, `pointIds` viene vacío.
 
-- Un ancho fuera de rango devuelve un error y no coloca nada: "Nevera: el ancho va de 500 a 1000 mm; pediste 450."
+- Un ancho fuera de rango devuelve un error y no coloca nada: "Nevera: el ancho va de 500 a 1000 mm; pediste 450." Con el alto de la nevera pasa igual: "Nevera: el alto va de 1400 a 2100 mm; pediste 2500."
+- Un puente que no cabe no es un error: la cocina sale sin él y una nota dice por qué. Pasa si sobre la nevera quedan menos de 300 mm, si en esa franja del muro hay una ventana, una puerta, una columna u otro mueble, o si taparía un punto del muro. Por ejemplo: "Puente nevera: sin poner. La nevera llega a 1900 mm del piso y encima no quedan los 300 mm que pide el mueble."
+- La nota del puente le dice al usuario que mida su nevera antes de cortar. Si el usuario da el alto, aquí es repetir la llamada con `height` en la nevera; si no quiere el mueble, con `bridge: false`.
 - Un aparato que no cabe no es un error: la cocina sale sin él y queda en `plan.skipped`.
+- Horno sin punto de gas: no hay parámetro nuevo. Si se pide `oven` y en la fila no hay punto de gas, ni estufa de piso, "Bajo horno" es la zona de cocción: va en un tramo libre, a 300 mm o más del módulo del lavaplatos y de cualquier nevera, y la estufa eléctrica o de inducción va encima. Sobre él no va alto ni toma de mesón, y `plan.notes` trae "Bajo horno: en este tramo no hay punto de gas, así que la estufa va encima, eléctrica o de inducción…". Si no cabe, queda en `plan.skipped`: "Horno: sin colocar. Pide 600 mm, a 300 o más del lavaplatos y de la nevera. Hay 125 mm libres a la izquierda del lavaplatos y 725 a la derecha."
+- Si la estufa del usuario es de gas, el punto va primero: `world_add_fixture` con `estufa`, o `world_add_point` con `gas`, y después la cocina. Con punto de gas en la fila el horno va junto al módulo de la estufa, como siempre.
 - La cocina no crea puntos de agua ni de gas: para eso está `world_add_fixture`, y conviene poner los puntos de lavaplatos y de gas antes de pedir la cocina.
 - Sin `outlets`, si a un aparato nuevo le falta una toma, la nota que sigue a "Falta por conectar" le dice al usuario que deshaga y pida la cocina otra vez con "y tomas". Para la IA eso es repetir la llamada con `outlets: true`: en una propuesta sin `apply` no hay nada que deshacer.
 - Una toma nueva no cae encima de otro punto del muro ni detrás de un mueble colgado que ya estaba: se corre a un lado y una nota lo dice, o ese tramo se salta.
@@ -89,7 +96,7 @@ Con `apply: true`, `itemIds` trae primero los muebles y después los aparatos nu
 - Las tomas solo salen al armar la cocina. Para una cocina ya armada, o para interruptores, luces y la toma de la campana, está `world_add_point`.
 - Lavadora, secadora y microondas van aparte, con `world_place_appliance`.
 
-Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", y las de las tomas en "Tomas de la cocina".
+Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", las del puente en "Mueble puente sobre la nevera" y las de las tomas en "Tomas de la cocina".
 
 ## Previsto
 

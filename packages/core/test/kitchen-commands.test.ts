@@ -31,6 +31,7 @@ const TYPICAL = { sink: 1200, stove: 2900 };
 const OTHERS = "La cocina solo acomoda nevera, lavavajillas, horno y estufa de piso. Lo demás se pone aparte: clic en el muro y escribe su nombre.";
 const ON_A_WALL = 'La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".';
 const FIVE = [["Bajo 1", 0, 800], ["Bajo 2", 800, 800], ["Bajo 3", 1600, 800], ["Bajo 4", 2400, 800], ["Bajo 5", 3200, 800]];
+const BRIDGE_NOTE = 'Puente nevera: queda a 1800 mm del piso, con 50 mm de aire sobre la nevera. Mide la tuya antes de cortar: si es más alta, deshaz y pide la cocina con "nevera de 185 cm de alto" o "sin puente".';
 
 describe("la orden cocina con electrodomésticos", () => {
   it("\"estufa\" y \"lavaplatos\" solos no son aparatos: la cocina sale como hoy", () => {
@@ -200,12 +201,12 @@ describe("la orden cocina con electrodomésticos", () => {
   });
 
   it("lo que la cocina no acomoda se dice al final, y la cocina sale igual", () => {
+    // Sin punto de gas el horno ahora sí se coloca, con la estufa eléctrica encima; el microondas sigue sin entrar.
     const { w, r } = order("cocina con horno y microondas");
     expect(r.ok, r.message).toBe(true);
-    expect(row(w)).toEqual(FIVE);
-    expect(appliances(w)).toEqual([]);
-    expect(r.message).toContain("Horno: sin colocar. Va junto al módulo de la estufa y aquí no hay.");
-    expect(r.message.endsWith(` ${OTHERS}`)).toBe(true);
+    expect(row(w)).toEqual([["Bajo 1", 0, 775], ["Bajo 2", 775, 775], ["Bajo 3", 1550, 775], ["Cajonera de cocina", 2325, 775], ["Bajo horno", 3100, 600], ["Horno", 3118, 564], ["Bajo 4", 3700, 300]]);
+    expect(appliances(w)).toEqual([["oven", 3118, 564]]);
+    expect(r.message).toBe(`${direct({ appliances: [{ type: "oven" }] }).message} ${OTHERS}`);
     // "horno microondas" es un microondas, no un horno.
     const micro = order("cocina con horno microondas", TYPICAL);
     expect(micro.r.message).toBe(`${direct({}, TYPICAL).message} ${OTHERS}`);
@@ -263,20 +264,22 @@ describe("la orden cocina con electrodomésticos", () => {
   it("escenario típico: el mensaje empieza con la fila de izquierda a derecha y queda seleccionado el primer mueble", () => {
     const two = order("cocina con nevera y lavavajillas", TYPICAL);
     expect(two.r.ok, two.r.message).toBe(true);
-    expect(two.r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800. Altos: Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
+    // Con nevera y altos sale además su puente: cuenta entre los altos y va primero, porque la nevera quedó a la izquierda.
+    expect(two.r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
+    expect(two.r.message).toContain(BRIDGE_NOTE);
     expect(two.r.message).toContain("Queda un remate de 125 mm a 750 mm de la izquierda");
     expect(two.r.message).toContain("Junto a un aparato que sobresale, el mueble lleva una sola puerta que abre hacia el otro lado.");
     // Después de lo que falta, la frase que enseña a pedir las tomas con la cocina.
     expect(two.r.message.endsWith('Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica). Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final.')).toBe(true);
-    expect(two.w.items).toHaveLength(10);
+    expect(two.w.items).toHaveLength(11);
     expect(two.w.items[0].name).toBe("Bajo lavaplatos");
     expect(two.r.select).toEqual({ kind: "item", itemId: two.w.items[0].id });
     expect(two.r.message).toBe(direct({ appliances: [{ type: "fridge" }, { type: "dishwasher" }] }, TYPICAL).message);
 
     const three = order("cocina con nevera, lavavajillas y horno", TYPICAL);
-    expect(three.r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 3 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Bajo horno 600 (con Horno). Altos: Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
+    expect(three.r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 3 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Bajo horno 600 (con Horno). Altos: Puente nevera 750 · Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
     expect(three.r.message).toContain("Bajo horno: al fondo se le hace un recorte para el enchufe y la ventilación del horno.");
-    expect(three.w.items).toHaveLength(11);
+    expect(three.w.items).toHaveLength(12);
     expect(three.r.select).toEqual({ kind: "item", itemId: "bajo-lavaplatos" });
     // "con electrodomésticos" son esos tres.
     for (const text of ["cocina con electrodomésticos", "cocina con aparatos", "cocina con espacio para los electrodomésticos"]) expect(order(text, TYPICAL).r.message, text).toBe(three.r.message);
@@ -286,7 +289,8 @@ describe("la orden cocina con electrodomésticos", () => {
   it("estufa de piso y nevera: el mensaje dice que el mesón va en 2 tramos", () => {
     const { w, r } = order("cocina con estufa de piso y nevera", { sink: 900, stove: 2300 });
     expect(r.ok, r.message).toBe(true);
-    expect(r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 5 bajo(s) con mesón en 2 tramos, 2 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Bajo 1 500 · Bajo lavaplatos 800 · Cajonera de cocina 700 · Estufa de piso 600 · Bajo 2 325 · Bajo 3 325 · Nevera 700.")).toBe(true);
+    // Los 5 altos de antes y el puente, al final de la lista porque la nevera quedó a la derecha.
+    expect(r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 5 bajo(s) con mesón en 2 tramos, 2 electrodoméstico(s) y 6 alto(s). De izquierda a derecha: Bajo 1 500 · Bajo lavaplatos 800 · Cajonera de cocina 700 · Estufa de piso 600 · Bajo 2 325 · Bajo 3 325 · Nevera 700. Altos: Alto 1 666 · Alto 2 666 · Alto 3 668 · Alto 4 325 · Alto 5 325 · Puente nevera 750.")).toBe(true);
     expect(r.message).toContain("Nevera: a la izquierda, queda muy cerca del lavaplatos. Va a la derecha.");
     expect(r.message).toContain("El mesón va en 2 tramos: 2000 y 650 mm.");
     expect(w.items.some((i) => i.name === "Bajo estufa")).toBe(false);
@@ -303,10 +307,12 @@ describe("la orden cocina con electrodomésticos", () => {
     placeCabinet(w, { roomId: room.id, wall: "north", offset: 1800, params: { width: 700, height: 1750, depth: 700 }, appliance: { type: "fridge" } });
     const r = say("cocina");
     expect(r.ok, r.message).toBe(true);
-    expect(r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 6 bajo(s) con mesón en 2 tramos, 1 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Bajo 1 400 · Bajo lavaplatos 800 · Bajo 2 600 · Nevera 700 (ya estaba) · Cajonera de cocina 500 · Bajo estufa 600 · Bajo 3 400.")).toBe(true);
+    // Los 5 altos de antes y el puente sobre la nevera que ya estaba, en su sitio entre ellos.
+    expect(r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 6 bajo(s) con mesón en 2 tramos, 1 electrodoméstico(s) y 6 alto(s). De izquierda a derecha: Bajo 1 400 · Bajo lavaplatos 800 · Bajo 2 600 · Nevera 700 (ya estaba) · Cajonera de cocina 500 · Bajo estufa 600 · Bajo 3 400. Altos: Alto 1 600 · Alto 2 600 · Alto 3 600 · Puente nevera 700 · Alto 4 500 · Alto 5 400.")).toBe(true);
+    expect(r.message).toContain("Puente nevera: queda a 1800 mm del piso, con 50 mm de aire sobre Nevera.");
     expect(r.message).toContain("El mesón va en 2 tramos: 1800 y 1500 mm.");
     expect(w.items.filter((i) => i.kind === "appliance")).toHaveLength(1);
-    expect(w.items).toHaveLength(12);
+    expect(w.items).toHaveLength(13);
     expect(r.select).toEqual({ kind: "item", itemId: "bajo-1" });
     expect(checkWorld(w).filter((i) => i.code === "items-overlap" || /choca con Nevera/.test(i.message))).toEqual([]);
     // Pedirla o nombrarla de referencia no pone otra.
@@ -361,7 +367,7 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(gas.message).toMatch(/^En el muro norte: punto de gas a 2900 mm de la izquierda/);
     expect(doc.room.points!.map((p) => [p.kind, p.offset])).toEqual([["water", 1100], ["drain", 1200], ["gas", 2900]]);
     const built = doc.say("cocina con nevera y lavavajillas", gas.select!);
-    expect(built.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800.")).toBe(true);
+    expect(built.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
     // Mover el punto seleccionado sigue igual, también nombrándolo.
     const gasSel: Selection = gas.select!;
     expect(doc.say("mueve el punto de gas 10 cm a la derecha", gasSel).message).toBe("Punto de gas: a 3000 mm de la izquierda y 700 mm del piso, en el muro norte.");
@@ -395,5 +401,272 @@ describe("la orden cocina con electrodomésticos", () => {
     const gone = order("quita la cocina");
     expect([gone.r.ok, gone.r.understood, gone.w.items.length]).toEqual([false, false, 0]);
     expect(order("quita la nevera de la cocina").w.items).toEqual([]);
+  });
+});
+
+describe("la orden cocina con mueble puente y alto de la nevera", () => {
+  const bridges = (w: World) => w.items.filter((i) => i.name === "Puente nevera").map((i) => [i.offset, i.params.width, i.elevation, i.params.height]);
+  const fridge = (w: World) => w.items.find((i) => i.appliance?.type === "fridge")!;
+  const ONE: KitchenOptions["appliances"] = [{ type: "fridge" }];
+
+  it("con nevera y altos sale con puente; \"sin puente\" y sus parientes lo quitan y no cambian nada más", () => {
+    const on = order("cocina con nevera", TYPICAL);
+    expect(on.r.message).toBe(direct({ appliances: ONE }, TYPICAL).message);
+    expect(bridges(on.w)).toEqual([[0, 750, 1800, 400]]);
+    expect(on.r.message).toContain(BRIDGE_NOTE);
+    const off = direct({ appliances: ONE, bridge: false }, TYPICAL);
+    for (const text of ["cocina con nevera sin puente", "cocina con nevera, sin mueble puente", "cocina con nevera pero sin el puente", "cocina con nevera, no pongas puente", "cocina con nevera y sin puente sobre la nevera", "cocina con nevera, sin el mueble puente", "cocina con nevera ni puente", "cocina con nevera, el puente no", "cocina sin puente con nevera"]) {
+      const { w, r } = order(text, TYPICAL);
+      expect(r.ok, `${text}: ${r.message}`).toBe(true);
+      expect(r.message, text).toBe(off.message);
+      expect(w.items, text).toEqual(off.w.items);
+      expect(r.message, text).not.toMatch(/[Pp]uente/);
+    }
+    // Lo que queda es la cocina de siempre, con sus 4 altos y sin nada sobre la nevera.
+    expect(off.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 5 bajo(s) con mesón corrido, 1 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Bajo 1 462 · Cajonera de cocina 463 · Bajo estufa 600 · Bajo 2 800. Altos: Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
+    expect(off.w.items).toEqual(on.w.items.filter((i) => i.name !== "Puente nevera"));
+    // "mueble puente" no es un mueble suelto.
+    expect(order("cocina con nevera, sin mueble puente", TYPICAL).w.items.some((i) => i.name === "Mueble")).toBe(false);
+  });
+
+  it("pedir el puente es lo mismo que no decir nada", () => {
+    const usual = order("cocina con nevera", TYPICAL);
+    for (const text of ["cocina con nevera y puente", "cocina con nevera y mueble puente", "cocina con nevera, con puente sobre la nevera", "cocina con nevera con su puente", "cocina con nevera más el mueble puente"]) {
+      const { w, r } = order(text, TYPICAL);
+      expect(r.message, text).toBe(usual.r.message);
+      expect(w.items, text).toEqual(usual.w.items);
+    }
+    // Lo que describe al puente no se le pega a la nevera: su tamaño sale de ella y no se escoge.
+    for (const text of ["cocina con nevera y puente de 40 cm", "cocina con nevera y puente de 60 cm de alto", "cocina con nevera sin puente de 80 cm"]) {
+      const { w, r } = order(text, TYPICAL);
+      expect(r.ok, `${text}: ${r.message}`).toBe(true);
+      expect(w.items.find((i) => i.name === "Nevera")!.params, text).toEqual({ width: 700, height: 1750, depth: 700 });
+    }
+    // Sin nevera no hay qué puentear, se pida o no.
+    const plain = direct({}, TYPICAL).message;
+    for (const text of ["cocina con puente", "cocina sin puente", "cocina con mueble puente"]) expect(order(text, TYPICAL).r.message, text).toBe(plain);
+  });
+
+  it("lee el alto de la nevera cuando la acompaña, y el puente se acomoda o dice que no cabe", () => {
+    const tall = direct({ appliances: [{ type: "fridge", height: 1850 }] });
+    for (const text of ["cocina con nevera de 185 cm de alto", "cocina con nevera de 1,85 m de alto", "cocina con nevera de 1850 mm de alto", "cocina con nevera de 185 de alto", "cocina con nevera de 1,85 m de altura"]) {
+      const { w, r } = order(text);
+      expect(r.message, text).toBe(tall.message);
+      expect(fridge(w).params, text).toEqual({ width: 700, height: 1850, depth: 700 });
+      expect(bridges(w), text).toEqual([[0, 750, 1900, 300]]);
+    }
+    expect(tall.message).toContain("Puente nevera: queda a 1900 mm del piso, con 50 mm de aire sobre la nevera de 1850 mm. Mide la tuya antes de cortar.");
+    // Con ancho y alto: 80 cm de ancho y 190 de alto. Con 190 ya no caben los 300 mm del puente, y lo dice.
+    const big = order("cocina con nevera de 80 cm y 190 cm de alto");
+    expect(big.r.message).toBe(direct({ appliances: [{ type: "fridge", width: 800, height: 1900 }] }).message);
+    expect(fridge(big.w).params).toEqual({ width: 800, height: 1900, depth: 700 });
+    expect(bridges(big.w)).toEqual([]);
+    expect(big.r.message).toContain("Puente nevera: sin poner. La nevera llega a 1900 mm del piso y encima no quedan los 300 mm que pide el mueble.");
+    const lower = order("cocina con nevera de 180 cm de altura");
+    expect(fridge(lower.w).params.height).toBe(1800);
+    expect(bridges(lower.w)).toEqual([[0, 750, 1850, 350]]);
+    // Las frases que ya traían el alto siguen sin leerlo como ancho, y ahora la nevera sale de ese alto.
+    expect(fridge(order("cocina con nevera de 1,80 de alto").w).params).toEqual({ width: 700, height: 1800, depth: 700 });
+    expect(fridge(order("cocina con nevera de 2 m de alta").w).params).toEqual({ width: 700, height: 2000, depth: 700 });
+    expect(fridge(order("cocina con nevera de 2 puertas de 90 cm, de 170 cm de alto").w).params).toEqual({ width: 900, height: 1700, depth: 700 });
+    // El alto de otro aparato, o un número que no es alto, no es el de la nevera.
+    for (const text of ["cocina con nevera y lavavajillas de 82 cm de alto", "cocina con nevera y horno de 60 cm de alto", "cocina con nevera y altos de 70 cm de alto", "cocina con nevera de 70 x 180 x 70", "cocina con nevera alta", "cocina con nevera y puente de 40 cm de alto"]) {
+      const { w, r } = order(text, TYPICAL);
+      expect(r.ok, `${text}: ${r.message}`).toBe(true);
+      expect(fridge(w).params.height, text).toBe(1750);
+    }
+    // Fuera de rango, el error del motor, sin colocar nada.
+    const bad = order("cocina con nevera de 250 cm de alto");
+    expect([bad.r.ok, bad.r.understood, bad.r.message]).toEqual([false, true, "Nevera: el alto va de 1400 a 2100 mm; pediste 2500."]);
+    expect(bad.w.items).toEqual([]);
+    expect(order("cocina con nevera de 1,2 m de alto").r.message).toBe("Nevera: el alto va de 1400 a 2100 mm; pediste 1200.");
+  });
+
+  it("las palabras del puente y del alto no cambian lo demás de la orden: aparatos, anchos, punta, arranque, largo, altos y tomas", () => {
+    const orders: [string, { sink?: number; stove?: number }][] = [
+      ["cocina con nevera, lavavajillas y horno", TYPICAL],
+      ["cocina de 3 m con nevera a la derecha", {}],
+      ["cocina con nevera de 90 cm pegada a la derecha y lavavajillas de 45 cm", { sink: 1200 }],
+      ["cocina con nevera a 20 cm de la izquierda", {}],
+      ["cocina con nevera y tomas", TYPICAL],
+      ["cocina de 2,4 m con nevera sin altos", TYPICAL],
+      ["cocina con estufa de piso y nevera", { sink: 900, stove: 2300 }],
+      ["pon una cocina con nevera de 80 cm, lavavajillas de 45 cm y tomas", TYPICAL],
+    ];
+    const seen: number[][][] = [];
+    for (const [text, points] of orders) {
+      const usual = order(text, points);
+      expect(usual.r.ok, `${text}: ${usual.r.message}`).toBe(true);
+      expect(fridge(usual.w), text).toBeDefined();
+      seen.push(bridges(usual.w));
+      const rest = (w: World) => w.items.filter((i) => i.name !== "Puente nevera");
+      // Negado: lo mismo sin el puente.
+      for (const neg of [" sin puente", ", sin mueble puente", " pero sin el puente", ", no pongas puente"]) {
+        const off = order(text + neg, points);
+        expect(off.r.ok, `${text}${neg}: ${off.r.message}`).toBe(true);
+        expect(off.w.items, text + neg).toEqual(rest(usual.w));
+        expect(off.room.points, text + neg).toEqual(usual.room.points);
+        expect(off.r.message, text + neg).not.toMatch(/[Pp]uente/);
+      }
+      // Pedido: lo mismo.
+      for (const pos of [" y puente", " y mueble puente"]) {
+        const same = order(text + pos, points);
+        expect(same.r.message, text + pos).toBe(usual.r.message);
+        expect(same.w.items, text + pos).toEqual(usual.w.items);
+      }
+      // Con alto: la misma cocina, con la nevera de ese alto y el puente acomodado a ella.
+      const tall = order(text.replace("nevera", "nevera de 185 cm de alto"), points);
+      expect(tall.r.ok, `${text} con alto: ${tall.r.message}`).toBe(true);
+      const flat = (w: World) => rest(w).map((i) => (i.appliance?.type === "fridge" ? { ...i, params: { ...i.params, height: 0 } } : i));
+      expect(flat(tall.w), `${text} con alto`).toEqual(flat(usual.w));
+      expect(fridge(tall.w).params.height, `${text} con alto`).toBe(1850);
+      expect(tall.room.points, `${text} con alto`).toEqual(usual.room.points);
+      expect(bridges(tall.w), `${text} con alto`).toEqual(bridges(usual.w).map(([at, width]) => [at, width, 1900, 300]));
+    }
+    // El puente siguió a la nevera en cada una: a la izquierda, a la derecha, a 20 cm del muro y con otros anchos. Sin altos no hay.
+    expect(seen).toEqual([[[0, 750, 1800, 400]], [[2250, 750, 1800, 400]], [[3050, 950, 1800, 400]], [[200, 750, 1800, 400]], [[0, 750, 1800, 400]], [], [[3250, 750, 1800, 400]], [[0, 850, 1800, 400]]]);
+    // "sin altos" quita también el puente, y no hace falta decirlo.
+    const low = order("cocina de 2,4 m con nevera sin altos", TYPICAL);
+    expect([bridges(low.w), low.w.items.some((i) => i.elevation > 0)]).toEqual([[], false]);
+    expect(low.r.message).not.toMatch(/[Pp]uente/);
+  });
+
+  it("\"puente\" fuera de una orden de cocina no significa nada nuevo, y con otra selección la orden pide un muro", () => {
+    // Un mueble suelto que se llama así sigue siendo un mueble, y "puente" a secas no se entiende.
+    const { w, room, say, whole } = setup(TYPICAL);
+    expect(say("mueble puente de 80 x 40 x 35 a 1,8 m del piso", { kind: "wall", roomId: room.id, wall: "south" }).message).toBe("Mueble de 800 x 400 x 350 mm en el muro sur, centrada, a 1600 mm de la izquierda, a 1800 mm del piso.");
+    expect([say("puente").ok, say("puente").understood]).toEqual([false, false]);
+    expect([say("sin puente").ok, say("sin puente").understood]).toEqual([false, false]);
+    expect(w.items.map((i) => i.name)).toEqual(["Mueble"]);
+    // Con la habitación o un mueble seleccionados, la orden con puente pide un muro, como cualquier orden de cocina.
+    const before = JSON.stringify(w);
+    for (const text of ["cocina con nevera, sin mueble puente", "cocina con nevera y mueble puente", "cocina con nevera de 185 cm de alto sin puente"]) {
+      expect(say(text, whole).message, text).toBe(ON_A_WALL);
+      expect(say(text, { kind: "item", itemId: w.items[0].id }).message, text).toBe("Eso va en el muro, no en Mueble: haz clic en el muro sur y escríbelo otra vez.");
+    }
+    expect(JSON.stringify(w)).toBe(before);
+    // Con un punto del muro seleccionado va a ese muro, como siempre.
+    const built = say("cocina con nevera, sin mueble puente", { kind: "point", roomId: room.id, pointId: room.points![0].id });
+    expect(built.ok, built.message).toBe(true);
+    expect(built.message).toBe(direct({ appliances: ONE, bridge: false }, TYPICAL).message);
+  });
+});
+
+describe("la orden cocina con horno sin punto de gas y con estufa eléctrica", () => {
+  const OVEN: KitchenOptions["appliances"] = [{ type: "oven" }];
+  const COOK_NOTE = 'Bajo horno: en este tramo no hay punto de gas, así que la estufa va encima, eléctrica o de inducción, con su calado en el mesón y su propio circuito. Si tu estufa es de gas, deshaz, pon "punto de gas a 1 m de la derecha" y pide la cocina otra vez.';
+  const COOK_HINT = 'Para marcar la zona de cocción de la estufa eléctrica, deshaz y pide la cocina otra vez con "y horno" al final: la estufa va sobre el mueble del horno.';
+  const OUTLET_HINT = 'Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final.';
+  const SINK = { sink: 1200 };
+
+  it("\"cocina con horno\" sin punto de gas ya lo coloca, y con punto de gas responde como siempre", () => {
+    const { w, r } = order("cocina con horno", SINK);
+    expect(r.ok, r.message).toBe(true);
+    expect(row(w)).toEqual([["Bajo 1", 0, 800], ["Bajo lavaplatos", 800, 800], ["Cajonera de cocina", 1600, 600], ["Bajo horno", 2200, 600], ["Horno", 2218, 564], ["Bajo 2", 2800, 600], ["Bajo 3", 3400, 600]]);
+    expect(appliances(w)).toEqual([["oven", 2218, 564]]);
+    // Sobre el mueble del horno no hay alto: ahí va la campana.
+    expect(uppers(w)).toEqual([["Alto 1", 0, 733], ["Alto 2", 733, 733], ["Alto 3", 1466, 734], ["Alto 4", 2800, 600], ["Alto 5", 3400, 600]]);
+    expect(r.message).toBe(direct({ appliances: OVEN }, SINK).message);
+    expect(r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 6 bajo(s) con mesón corrido, 1 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Bajo 1 800 · Bajo lavaplatos 800 · Cajonera de cocina 600 · Bajo horno 600 (con Horno) · Bajo 2 600 · Bajo 3 600.")).toBe(true);
+    expect(r.message).toContain(`Sobre la estufa dejé libre para la campana. ${COOK_NOTE} Bajo horno: al fondo se le hace un recorte para el enchufe y la ventilación del horno.`);
+    expect(r.message).not.toContain("Horno: sin colocar");
+    // Queda seleccionado el primer mueble, como siempre.
+    expect(r.select).toEqual({ kind: "item", itemId: "bajo-1" });
+    // "con electrodomésticos" trae el horno: el escenario de referencia sin punto de gas.
+    const all = order("cocina con electrodomésticos", SINK);
+    expect(all.r.message).toBe(order("cocina con nevera, lavavajillas y horno", SINK).r.message);
+    expect(row(all.w)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Lavavajillas", 1675, 600], ["Bajo horno", 2275, 600], ["Horno", 2293, 564], ["Cajonera de cocina", 2875, 562], ["Bajo 1", 3437, 563]]);
+    // Con punto de gas en la fila la respuesta es la de antes: el horno junto al módulo de la estufa y sin la nota de la estufa eléctrica.
+    const gas = order("cocina con horno", TYPICAL);
+    expect(gas.r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 6 bajo(s) con mesón corrido, 1 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Bajo 1 800 · Bajo lavaplatos 800 · Bajo 2 500 · Cajonera de cocina 500 · Bajo estufa 600 · Bajo horno 600 (con Horno). Altos: Alto 1 650 · Alto 2 650 · Alto 3 650 · Alto 4 650 · Alto 5 800.")).toBe(true);
+    expect(gas.r.message).not.toMatch(/eléctrica o de inducción/);
+    // Si no cabe, la cocina sale sin él y el motivo trae los números.
+    const short = setup(SINK, 2400);
+    const none = short.say("cocina con nevera y horno");
+    expect(none.message).toContain("Horno: sin colocar. Pide 600 mm, a 300 o más del lavaplatos y de la nevera. Hay 125 mm libres a la izquierda del lavaplatos y 725 a la derecha.");
+    expect(row(short.w)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Bajo 1", 1675, 725]]);
+  });
+
+  it("nombrar la estufa eléctrica junto al horno da lo mismo que pedir solo el horno", () => {
+    for (const points of [{}, SINK, TYPICAL]) {
+      const usual = order("cocina con horno", points);
+      for (const text of ["cocina con horno y estufa eléctrica", "cocina con horno y estufa de inducción", "cocina con horno eléctrico", "cocina con horno y vitrocerámica", "cocina con horno y placa de inducción", "cocina con estufa eléctrica y horno", "cocina con horno y estufa vitrocerámica", "Cocina con horno y estufa de inducción."]) {
+        const { w, room, r } = order(text, points);
+        expect(r.message, text).toBe(usual.r.message);
+        expect(w.items, text).toEqual(usual.w.items);
+        expect(room.points, text).toEqual(usual.room.points);
+        expect(r.select, text).toEqual(usual.r.select);
+      }
+    }
+    // Y no cambia lo demás que se lee de la orden: aparatos, anchos, punta, arranque, largo, altos, puente y tomas.
+    const twins: [string, string, { sink?: number; stove?: number }][] = [
+      ["cocina con nevera, lavavajillas, horno y estufa de inducción", "cocina con nevera, lavavajillas y horno", SINK],
+      ["cocina con nevera, lavavajillas, horno y estufa de inducción", "cocina con nevera, lavavajillas y horno", TYPICAL],
+      ["cocina de 3 m con horno y estufa eléctrica sin altos", "cocina de 3 m con horno sin altos", {}],
+      ["cocina con nevera a la derecha, horno eléctrico y tomas", "cocina con nevera a la derecha, horno y tomas", SINK],
+      ["cocina con horno y vitrocerámica a 20 cm de la izquierda", "cocina con horno a 20 cm de la izquierda", {}],
+      ["cocina con nevera de 80 cm, horno y estufa de inducción de 60 cm", "cocina con nevera de 80 cm y horno", {}],
+      ["cocina con nevera de 185 cm de alto, horno y estufa eléctrica, sin puente", "cocina con nevera de 185 cm de alto y horno, sin puente", SINK],
+      ["pon una cocina con lavavajillas de 45 cm, horno eléctrico y nevera pegada a la derecha", "pon una cocina con lavavajillas de 45 cm, horno y nevera pegada a la derecha", { sink: 2000 }],
+    ];
+    for (const [text, twin, points] of twins) {
+      const a = order(text, points), b = order(twin, points);
+      expect(a.r.ok, `${text}: ${a.r.message}`).toBe(true);
+      expect(a.r.message, text).toBe(b.r.message);
+      expect(a.w.items, text).toEqual(b.w.items);
+      expect(a.room.points, text).toEqual(b.room.points);
+    }
+  });
+
+  it("la estufa eléctrica sin horno no cambia la cocina, y la respuesta dice cómo marcar la zona de cocción", () => {
+    const plain = order("cocina");
+    for (const text of ["cocina con estufa de inducción", "cocina con estufa eléctrica", "cocina con vitrocerámica", "cocina con placa de inducción", "cocina con estufa vitrocerámica"]) {
+      const { w, r } = order(text);
+      expect(r.ok, `${text}: ${r.message}`).toBe(true);
+      expect(w.items, text).toEqual(plain.w.items);
+      expect(r.message, text).toBe(`${plain.r.message} ${COOK_HINT}`);
+    }
+    // Con otros aparatos, lo mismo: la cocina de siempre y la frase al final.
+    const fridge = order("cocina con nevera y estufa de inducción", SINK);
+    expect(fridge.r.message).toBe(`${direct({ appliances: [{ type: "fridge" }] }, SINK).message} ${COOK_HINT}`);
+    // Lo que dice la frase funciona: con "y horno" al final sale el mueble del horno y ya no hace falta.
+    const fixed = order("cocina con nevera y estufa de inducción y horno", SINK);
+    expect(fixed.r.message).toBe(order("cocina con nevera y horno", SINK).r.message);
+    expect(fixed.r.message).not.toContain(COOK_HINT);
+    // Con punto de gas la cocina ya trae su módulo de estufa: no se agrega nada.
+    expect(order("cocina con estufa de inducción", TYPICAL).r.message).toBe(direct({}, TYPICAL).message);
+    // Negada no pide nada, ni sola ni al final de una lista.
+    for (const text of ["cocina sin estufa eléctrica", "cocina sin horno ni estufa de inducción", "cocina, nada de vitrocerámica", "cocina sin nevera y estufa eléctrica"]) expect(order(text).r.message, text).toBe(plain.r.message);
+    // "estufa" a secas sigue como estaba, y la estufa de piso tiene su propio motivo.
+    expect(order("cocina con estufa").r.message).toBe(plain.r.message);
+    expect(order("cocina con estufa de piso eléctrica").r.message).not.toContain(COOK_HINT);
+    // Si el horno se pidió y no cupo, su motivo ya lo explica.
+    const short = setup(SINK, 2400);
+    const none = short.say("cocina con nevera, horno y estufa de inducción");
+    expect(none.message).toContain("Horno: sin colocar. Pide 600 mm");
+    expect(none.message).not.toContain(COOK_HINT);
+    // Con la frase de las tomas, cada una a lo suyo.
+    expect(order("cocina con estufa de inducción y su toma").r.message).toBe(`${plain.r.message} ${COOK_HINT} ${OUTLET_HINT}`);
+  });
+
+  it("con otra selección la orden pide un muro, y fuera de una orden de cocina nada cambia", () => {
+    const { w, room, say, whole } = setup();
+    say("mueble de 80 x 90 x 50", { kind: "wall", roomId: room.id, wall: "south" });
+    const item: Selection = { kind: "item", itemId: w.items[0].id };
+    const before = JSON.stringify(w);
+    for (const text of ["cocina con horno y estufa eléctrica", "cocina con horno y estufa de inducción", "cocina con horno eléctrico", "cocina con horno y vitrocerámica", "cocina con estufa de inducción"]) {
+      expect(say(text, whole).message, text).toBe(ON_A_WALL);
+      expect(say(text, item).message, text).toBe("Eso va en el muro, no en Mueble: haz clic en el muro sur y escríbelo otra vez.");
+    }
+    expect(JSON.stringify(w)).toBe(before);
+    // Sin "cocina", un horno o una estufa son el aparato suelto de siempre.
+    expect(say("horno eléctrico").message).toMatch(/^Horno de 600 x 600 x 550 mm en el muro norte, de 1700 a 2300 mm\./);
+    expect(say("estufa eléctrica a 20 cm de la izquierda").message).toMatch(/^Estufa de piso de 600 x 900 x 600 mm en el muro norte, de 200 a 800 mm\./);
+    expect(w.items.map((i) => i.name)).toEqual(["Mueble", "Horno", "Estufa de piso"]);
+    // Con un punto del muro seleccionado la cocina va a ese muro, como siempre.
+    const doc = setup();
+    const sink = doc.say("punto de lavaplatos a 1,2 m de la izquierda");
+    const built = doc.say("cocina con horno y estufa de inducción", sink.select!);
+    expect(built.message).toBe(direct({ appliances: OVEN }, SINK).message);
   });
 });

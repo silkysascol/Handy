@@ -232,6 +232,26 @@ describe("Handy MCP server", () => {
     expect(fridgeProposal.data.plan.modules[0].params).toMatchObject({ doors: 1, hingeSide: "right" });
     expect(fridgeProposal.text).toMatch(/2 electrodoméstico\(s\).*\nDe izquierda a derecha: Nevera 700 · .* · Lavavajillas 600 \(ya estaba\) · /);
     expect(fridgeProposal.text).toContain("Lavavajillas: ya está en este muro. Queda en su sitio.");
+    // Mueble puente: con altos sale sobre la nevera, entre los altos del plan; con bridge: false no sale y lo demás es igual.
+    type Module = { name: string; offset: number; elevation: number; params: { width: number; height: number } };
+    const bridgeOf = (plan: { modules: Module[] }) => plan.modules.filter((m) => m.name === "Puente nevera").map((m) => [m.offset, m.params.width, m.elevation, m.params.height]);
+    expect(bridgeOf(fridgeProposal.data.plan)).toEqual([[0, 750, 1800, 400]]);
+    expect(fridgeProposal.text).toMatch(/\nAltos: Puente nevera 750 · Alto 1 /);
+    expect(fridgeProposal.text).toContain("\nPuente nevera: queda a 1800 mm del piso, con 50 mm de aire sobre la nevera. Mide la tuya antes de cortar");
+    const noBridge = await call("world_kitchen", { ...fridgeKitchen, bridge: false });
+    expect(bridgeOf(noBridge.data.plan)).toEqual([]);
+    expect(noBridge.text).not.toMatch(/[Pp]uente/);
+    expect(noBridge.data.plan.modules).toEqual(fridgeProposal.data.plan.modules.filter((m: Module) => m.name !== "Puente nevera"));
+    expect(noBridge.data.plan.appliances).toEqual(fridgeProposal.data.plan.appliances);
+    // Con el alto real de la nevera el puente se acomoda; si no le quedan 300 mm, no se pone y lo dice; fuera de rango, error.
+    const tallFridge = await call("world_kitchen", { roomId: "dormitorio", wall: "west", appliances: [{ type: "fridge", height: 1850 }] });
+    expect(tallFridge.data.plan.appliances[0]).toMatchObject({ type: "fridge", params: { width: 700, height: 1850 } });
+    expect(bridgeOf(tallFridge.data.plan)).toEqual([[0, 750, 1900, 300]]);
+    const tooTall = await call("world_kitchen", { roomId: "dormitorio", wall: "west", appliances: [{ type: "fridge", height: 1900 }] });
+    expect(bridgeOf(tooTall.data.plan)).toEqual([]);
+    expect(tooTall.text).toContain("\nPuente nevera: sin poner. La nevera llega a 1900 mm del piso y encima no quedan los 300 mm que pide el mueble.");
+    const badHeight = await call("world_kitchen", { roomId: "dormitorio", wall: "west", apply: true, appliances: [{ type: "fridge", height: 2500 }] });
+    expect([badHeight.isError, badHeight.text]).toEqual([true, "Nevera: el alto va de 1400 a 2100 mm; pediste 2500."]);
     const itemsBeforeFridge = (await call("world_describe")).data.world.items.length;
     const narrowFridge = await call("world_kitchen", { roomId: "dormitorio", wall: "west", apply: true, appliances: [{ type: "fridge", width: 450 }] });
     expect(narrowFridge.isError).toBe(true);
@@ -244,12 +264,37 @@ describe("Handy MCP server", () => {
     expect(fridgePlaced.data.itemIds.length).toBe(fridgePlaced.data.plan.modules.length + newAppliances.length);
     expect(fridgePlaced.data.itemIds[0]).toBe("bajo-1");
     expect(fridgePlaced.data.itemIds).toContain("nevera");
+    expect(fridgePlaced.data.itemIds).toContain("puente-nevera");
     expect(fridgePlaced.data.itemIds).not.toContain(dishwasher.data.item.id);
     expect(fridgePlaced.text).toMatch(/Nevera no tiene una toma eléctrica a menos de un metro/);
     const kitchenItems = (await call("world_describe")).data.world.items;
     expect(kitchenItems.length).toBe(itemsBeforeFridge + fridgePlaced.data.itemIds.length);
     expect(kitchenItems.filter((i: { kind: string }) => i.kind === "appliance").map((i: { appliance: { type: string } }) => i.appliance.type).sort()).toEqual(["dishwasher", "fridge"]);
+    // El puente es un mueble como los demás: queda sobre la nevera, sin tocarla, y entra a la cotización.
+    expect(kitchenItems.find((i: { id: string }) => i.id === "puente-nevera")).toMatchObject({ kind: "cabinet", wall: "west", offset: 0, elevation: 1800, params: { width: 750, height: 400, depth: 350, doors: 2, shelves: 0 } });
+    expect(kitchenItems.find((i: { id: string }) => i.id === "nevera")).toMatchObject({ offset: 25, elevation: 0, params: { width: 700, height: 1750 } });
+    expect((await call("world_quote", { itemIds: ["puente-nevera"] })).data.groups.furniture).toBeGreaterThan(0);
+    expect(fridgePlaced.data.issues.filter((i: { code: string; itemId: string }) => i.itemId === "puente-nevera" && /point-covered|items-overlap|blocks-window|blocks-door|hits-block/.test(i.code))).toEqual([]);
     for (const id of [...fridgePlaced.data.itemIds, dishwasher.data.item.id]) await call("world_remove_item", { itemId: id });
+    expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge - 1);
+
+    // Horno sin punto de gas en la fila: va en su mueble, que es la zona de cocción, con la estufa eléctrica encima y sin alto sobre él.
+    const ovenProposal = await call("world_kitchen", { roomId: "dormitorio", wall: "west", appliances: [{ type: "oven" }] });
+    expect(ovenProposal.isError, ovenProposal.text).toBeFalsy();
+    expect(ovenProposal.data.plan.skipped).toEqual([]);
+    const housing = ovenProposal.data.plan.modules.find((m: Module) => m.name === "Bajo horno");
+    expect(housing).toMatchObject({ role: "oven", elevation: 0, params: { width: 600, doors: 0, shelves: 0 } });
+    expect(ovenProposal.data.plan.appliances).toEqual([{ type: "oven", name: "Horno", offset: housing.offset + 18, elevation: 118, params: { width: 564, height: 600, depth: 550 } }]);
+    expect(ovenProposal.data.plan.modules.filter((m: Module) => m.elevation === 1500 && m.offset < housing.offset + 600 && m.offset + m.params.width > housing.offset)).toEqual([]);
+    expect(ovenProposal.text).toContain("\nSobre la estufa dejé libre para la campana.");
+    expect(ovenProposal.text).toContain("\nBajo horno: en este tramo no hay punto de gas, así que la estufa va encima, eléctrica o de inducción, con su calado en el mesón y su propio circuito.");
+    expect(ovenProposal.text).not.toContain("Horno: sin colocar");
+    // Con un punto de gas en ese tramo vuelve junto al módulo de la estufa, como siempre.
+    const gasForOven = await call("world_add_point", { roomId: "dormitorio", kind: "gas", wall: "west", offset: 1500 });
+    const gasOven = await call("world_kitchen", { roomId: "dormitorio", wall: "west", appliances: [{ type: "oven" }] });
+    expect(gasOven.data.plan.modules.filter((m: Module) => /^Bajo (estufa|horno)$/.test(m.name)).map((m: Module) => m.name).sort()).toEqual(["Bajo estufa", "Bajo horno"]);
+    expect(gasOven.text).not.toMatch(/eléctrica o de inducción/);
+    await call("world_command", { roomId: "dormitorio", pointId: gasForOven.data.point.id, text: "quítala" });
     expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge - 1);
 
     // Cocina con sus tomas: sin pedirlas no hay ninguna; con outlets la propuesta las trae y, al colocar, vuelven sus ids.

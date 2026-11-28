@@ -158,15 +158,16 @@ describe("cocina con electrodomésticos", () => {
     expect(named(w, "Bajo lavaplatos").params).toMatchObject({ doors: 2, countertop: { span: 3125 } });
     expect(named(w, "Bajo 1").params.doors).toBe(1);
     expect(named(w, "Bajo estufa").params.doors).toBe(0);
-    // Sin altos sobre la nevera ni sobre la estufa; el que toca la nevera lleva una puerta que abre hacia el otro lado.
+    // Sin altos sobre la estufa, y sobre la nevera solo su puente; el alto que toca la nevera lleva una puerta que abre hacia el otro lado.
     expect(widths(w, 1500)).toEqual([["Alto 1", 750, 600], ["Alto 2", 1350, 625], ["Alto 3", 1975, 625], ["Alto 4", 3200, 800]]);
     expect(named(w, "Alto 1").params).toMatchObject({ doors: 1, hingeSide: "right" });
-    // Los muebles van primero: el primero sigue siendo el que se selecciona.
-    expect(items).toHaveLength(10);
-    expect(w.items).toHaveLength(10);
+    expect(w.items.filter((i) => i.elevation > 0 && i.elevation !== 1500).map((i) => [i.name, i.offset, i.params.width, i.elevation])).toEqual([["Puente nevera", 0, 750, 1800]]);
+    // Los muebles van primero: el primero sigue siendo el que se selecciona. Son los 10 de antes y el puente.
+    expect(items).toHaveLength(11);
+    expect(w.items).toHaveLength(11);
     expect(items[0].name).toBe("Bajo lavaplatos");
     const said = text(plan);
-    expect(said.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800. Altos: Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
+    expect(said.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
     expect(said).toContain("Queda un remate de 125 mm a 750 mm de la izquierda");
     expect(said).toContain(ONE_DOOR);
     expect(said).toContain("Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica).");
@@ -175,8 +176,15 @@ describe("cocina con electrodomésticos", () => {
     expect(missing).toHaveLength(2);
     for (const i of missing) expect(i.message).toMatch(/no tiene una toma eléctrica a menos de un metro/);
     expect(issues(w, /drill-band/).map((i) => i.itemId)).toEqual(["alto-1", "alto-1"]);
-    expect(issues(w, /motion-collision/).map((i) => i.message)).toEqual([expect.stringMatching(/^Alto 4: .* choca con muro este/)]);
+    // El puente llega hasta la esquina: su puerta de ese lado da el mismo aviso que la del alto de la otra punta.
+    expect(issues(w, /motion-collision/).map((i) => i.message)).toEqual([expect.stringMatching(/^Puente nevera: .* choca con muro oeste/), expect.stringMatching(/^Alto 4: .* choca con muro este/)]);
     expect(issues(w, /items-overlap|front-clearance|service-drawers|service-shelf|gas-enclosed|door-too-wide/)).toEqual([]);
+    // Sin puente, lo demás es idéntico: los mismos muebles y aparatos, en el mismo orden.
+    const plain = kitchen();
+    addFixture(plain.w, plain.room.id, "lavaplatos", "north", 1200);
+    addFixture(plain.w, plain.room.id, "estufa", "north", 2900);
+    buildKitchen(plain.w, { ...plain.o, appliances: T("fridge", "dishwasher"), bridge: false });
+    expect(plain.w.items).toEqual(w.items.filter((i) => i.name !== "Puente nevera"));
   });
 
   it("el horno va en su mueble junto a la estufa, y con las tomas puestas no queda aviso de conexión", () => {
@@ -190,10 +198,11 @@ describe("cocina con electrodomésticos", () => {
     expect(plan.modules.find((m) => m.name === "Bajo horno")).toMatchObject({ role: "oven", params: { doors: 0, shelves: 0 } });
     expect(named(w, "Horno")).toMatchObject({ kind: "appliance", appliance: { type: "oven" }, offset: 3218, elevation: 118, params: { width: 564, height: 600, depth: 550 } });
     expect(widths(w, 1500)).toEqual([["Alto 1", 750, 600], ["Alto 2", 1350, 625], ["Alto 3", 1975, 625], ["Alto 4", 3200, 800]]);
-    expect(items).toHaveLength(11);
-    expect([items.filter((i) => i.kind === "cabinet" && i.elevation === 0).length, items.filter((i) => i.elevation === 1500).length, items.filter((i) => i.kind === "appliance").length]).toEqual([4, 4, 3]);
+    // Los 11 de antes y el puente de la nevera.
+    expect(items).toHaveLength(12);
+    expect([items.filter((i) => i.kind === "cabinet" && i.elevation === 0).length, items.filter((i) => i.elevation === 1500).length, items.filter((i) => i.name === "Puente nevera").length, items.filter((i) => i.kind === "appliance").length]).toEqual([4, 4, 1, 3]);
     const said = text(plan);
-    expect(said).toContain("4 bajo(s) con mesón corrido, 3 electrodoméstico(s) y 4 alto(s)");
+    expect(said).toContain("4 bajo(s) con mesón corrido, 3 electrodoméstico(s) y 5 alto(s)");
     expect(said).toContain(" · Bajo estufa 600 · Bajo horno 600 (con Horno).");
     expect(said).toContain("Queda un remate de 200 mm a 3800 mm de la izquierda");
     expect(said).toContain("Bajo horno: al fondo se le hace un recorte para el enchufe y la ventilación del horno.");
@@ -213,8 +222,10 @@ describe("cocina con electrodomésticos", () => {
     expect(issues(w, /missing-connection|point-covered|outlet-near-water|gas-near-electric/)).toEqual([]);
     expect([lacks("Nevera"), lacks("Lavavajillas"), lacks("Horno")]).toEqual([[], [], []]);
     const left = checkWorld(w);
-    expect(left.filter((i) => i.code === "drill-band")).toHaveLength(5);
-    expect(left.filter((i) => i.code !== "drill-band").map((i) => i.message)).toEqual([expect.stringMatching(/^Alto 4: .* choca con muro este/)]);
+    // Los 5 de los altos y uno del puente, que se cuelga sobre la vertical de la toma de la nevera.
+    expect(left.filter((i) => i.code === "drill-band")).toHaveLength(6);
+    expect(left.filter((i) => i.code === "drill-band" && i.itemId === "puente-nevera").map((i) => i.message)).toEqual([expect.stringMatching(/^Puente nevera se fija al muro norte sobre la vertical de toma \(a 375 mm de la izquierda\)/)]);
+    expect(left.filter((i) => i.code !== "drill-band").map((i) => i.message)).toEqual([expect.stringMatching(/^Puente nevera: .* choca con muro oeste/), expect.stringMatching(/^Alto 4: .* choca con muro este/)]);
     // Los aparatos no entran al despiece; el mueble del horno sí.
     const panels = mergedModel(w).panels.map((p) => p.name);
     expect(panels.filter((p) => /^(Nevera|Lavavajillas|Horno) · /.test(p))).toEqual([]);
@@ -235,7 +246,7 @@ describe("cocina con electrodomésticos", () => {
     expect(plan.notes.indexOf(reason)).toBeGreaterThanOrEqual(0);
     expect(plan.notes.indexOf(reason)).toBeLessThan(plan.notes.findIndex((n) => n.startsWith("No hay punto de lavaplatos en este tramo")));
     expect(issues(w, /missing-connection/).map((i) => i.itemId)).toEqual(["nevera"]);
-    expect(issues(w, /motion-collision/).map((i) => i.message)).toEqual([expect.stringMatching(/^Bajo 5: .* choca con muro este/), expect.stringMatching(/^Alto 5: .* choca con muro este/)]);
+    expect(issues(w, /motion-collision/).map((i) => i.message)).toEqual([expect.stringMatching(/^Bajo 5: .* choca con muro este/), expect.stringMatching(/^Puente nevera: .* choca con muro oeste/), expect.stringMatching(/^Alto 5: .* choca con muro este/)]);
   });
 
   it("la estufa de piso toma el sitio del módulo de la estufa y parte el mesón en dos tramos", () => {
@@ -250,11 +261,13 @@ describe("cocina con electrodomésticos", () => {
     const bases = w.items.filter((i) => i.kind === "cabinet" && i.elevation === 0);
     expect(bases.filter((b) => b.params.countertop).map((b) => [b.name, b.params.countertop!.span])).toEqual([["Bajo 1", 2000], ["Bajo 2", 650]]);
     expect(bases.filter((b) => !b.params.countertop).every((b) => b.params.underCountertop)).toBe(true);
-    // Sobre la estufa de piso va la campana y sobre la nevera, nada.
+    // Sobre la estufa de piso va la campana y sobre la nevera, su puente, del ancho del hueco.
     expect(widths(w, 1500)).toEqual([["Alto 1", 0, 666], ["Alto 2", 666, 666], ["Alto 3", 1332, 668], ["Alto 4", 2600, 325], ["Alto 5", 2925, 325]]);
+    expect(widths(w, 1800)).toEqual([["Puente nevera", 3250, 750]]);
     expect(plan.notes).toEqual(expect.arrayContaining(["Nevera: a la izquierda, queda muy cerca del lavaplatos. Va a la derecha.", "El mesón va en 2 tramos: 2000 y 650 mm.", "Sobre la estufa dejé libre para la campana."]));
     expect(plan.notes.join(" ")).not.toMatch(/calado de la estufa/);
-    expect(text(plan)).toContain("5 bajo(s) con mesón en 2 tramos, 2 electrodoméstico(s) y 5 alto(s)");
+    expect(text(plan)).toContain("5 bajo(s) con mesón en 2 tramos, 2 electrodoméstico(s) y 6 alto(s)");
+    expect(text(plan)).toContain("Altos: Alto 1 666 · Alto 2 666 · Alto 3 668 · Alto 4 325 · Alto 5 325 · Puente nevera 750.");
     // La estufa de piso tiene su gas detrás: solo a la nevera le falta la toma.
     expect(issues(w, /missing-connection/).map((i) => i.itemId)).toEqual(["nevera"]);
     expect(issues(w, /gas-enclosed|items-overlap/)).toEqual([]);
@@ -312,12 +325,13 @@ describe("cocina con electrodomésticos", () => {
     expect(named(w, "Bajo 2").params.hingeSide).toBeUndefined();
     expect(named(w, "Alto 3").params).toMatchObject({ doors: 1 });
     expect(named(w, "Alto 4").params).toMatchObject({ doors: 1, hingeSide: "right" });
-    // No se coloca otra nevera: la que estaba vuelve en el plan con su id.
-    expect(items).toHaveLength(11);
+    // No se coloca otra nevera: la que estaba vuelve en el plan con su id. Los 11 muebles de antes y el puente, a su ancho.
+    expect(items).toHaveLength(12);
+    expect(widths(w, 1800)).toEqual([["Puente nevera", 1800, 700]]);
     expect(items.every((i) => i.kind === "cabinet")).toBe(true);
     expect(w.items.filter((i) => i.name === "Nevera")).toHaveLength(1);
     expect(plan.appliances).toEqual([expect.objectContaining({ type: "fridge", offset: 1800, existingId: "nevera" })]);
-    expect(text(plan)).toContain("6 bajo(s) con mesón en 2 tramos, 1 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Bajo 1 400 · Bajo lavaplatos 800 · Bajo 2 600 · Nevera 700 (ya estaba) · Cajonera de cocina 500 · Bajo estufa 600 · Bajo 3 400.");
+    expect(text(plan)).toContain("6 bajo(s) con mesón en 2 tramos, 1 electrodoméstico(s) y 6 alto(s). De izquierda a derecha: Bajo 1 400 · Bajo lavaplatos 800 · Bajo 2 600 · Nevera 700 (ya estaba) · Cajonera de cocina 500 · Bajo estufa 600 · Bajo 3 400. Altos: Alto 1 600 · Alto 2 600 · Alto 3 600 · Puente nevera 700 · Alto 4 500 · Alto 5 400.");
     expect(plan.notes).toContain("El mesón va en 2 tramos: 1800 y 1500 mm.");
     expect(issues(w, /items-overlap/)).toEqual([]);
     expect(issues(w, /motion-collision/).filter((i) => /choca con Nevera/.test(i.message))).toEqual([]);
@@ -403,7 +417,7 @@ describe("cocina con electrodomésticos", () => {
     expect(w.items).toHaveLength(0);
     // Primero los muebles, en el orden del plan, y luego los aparatos.
     const { items } = buildKitchen(w, all);
-    expect(items.map((i) => i.id)).toEqual(["bajo-lavaplatos", "bajo-1", "bajo-estufa", "bajo-horno", "alto-1", "alto-2", "alto-3", "alto-4", "nevera", "lavavajillas", "horno"]);
+    expect(items.map((i) => i.id)).toEqual(["bajo-lavaplatos", "bajo-1", "bajo-estufa", "bajo-horno", "puente-nevera", "alto-1", "alto-2", "alto-3", "alto-4", "nevera", "lavavajillas", "horno"]);
     // Repetir la orden con la cocina armada: el error de hoy, y no queda nada nuevo.
     const built = JSON.stringify(w);
     expect(() => buildKitchen(w, all)).toThrow("En el muro norte de Cocina no hay un tramo libre de al menos 300 mm. Mueve lo que estorba o escoge otro muro.");
@@ -436,10 +450,11 @@ describe("cocina con electrodomésticos", () => {
     expect(widths(w, 1500)).toEqual([["Alto 1", 0, 650], ["Alto 2", 650, 650], ["Alto 3", 1300, 650], ["Alto 4", 1950, 650], ["Alto 5", 3200, 800]]);
     expect(issues(w, /gas-enclosed|items-overlap/)).toEqual([]);
     expect(issues(w, /missing-connection/).map((i) => i.message)).toEqual([expect.stringMatching(/^Horno no tiene una toma eléctrica/)]);
-    // Sin módulo de estufa no se coloca: Handy no adivina dónde se cocina. Y con estufa de piso sobra.
+    // Sin punto de gas ya no queda sin colocar: su mueble es la zona de cocción, con la estufa eléctrica encima (ver kitchen-oven.test.ts). Con estufa de piso sobra.
     const bare = planKitchen(kitchen().w, { ...o, appliances: T("oven") });
-    expect(bare.skipped[0].reason).toBe('Horno: sin colocar. Va junto al módulo de la estufa y aquí no hay. Si la estufa es de gas, deshaz, pon "punto de gas a 1 m de la derecha" y pide la cocina otra vez. Si es eléctrica, pon el horno aparte: clic en el muro y escribe "horno".');
-    expect(bare.appliances).toEqual([]);
+    expect(bare.skipped).toEqual([]);
+    expect(bare.appliances).toEqual([{ type: "oven", name: "Horno", offset: 3118, elevation: 118, params: { width: 564, height: 600, depth: 550 } }]);
+    expect(bare.modules.find((m) => m.role === "oven")).toMatchObject({ name: "Bajo horno", offset: 3100 });
     const both = kitchen();
     addFixture(both.w, both.room.id, "estufa", "north", 2900);
     expect(planKitchen(both.w, { ...both.o, appliances: T("oven", "range") }).skipped).toEqual([{ type: "oven", reason: "Horno: sin colocar. La estufa de piso ya trae horno." }]);
