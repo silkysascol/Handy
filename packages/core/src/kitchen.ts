@@ -105,23 +105,26 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
   let from = opts.from ?? (wide.from + cap(wide.to - wide.from) >= run.from + cap(run.to - run.from) ? wide.from : run.from);
   // La fila empieza y termina en un mueble: un aparato en la punta queda fuera, como vecino.
   for (let s: Slot | undefined; (s = old.find((o) => o.b > from && o.a - from < KITCHEN.minModule));) from = s.b;
+  // Si el arranque pedido cae junto a un aparato y después de él ya no hay tramo, es el error de "no hay tramo", no una cocina de 0 mm.
+  if (opts.from !== undefined && from !== opts.from && wide.to - from < KITCHEN.minModule) throw new Error(`En el ${WALL_NAMES[opts.wall]} de ${room.name} no hay un tramo libre de al menos ${KITCHEN.minModule} mm a partir de ${opts.from} mm. Mueve lo que estorba o escoge otro muro.`);
   if (opts.from !== undefined && from !== opts.from) rest.push(`La cocina arranca a ${from} mm de la izquierda, después de un electrodoméstico que ya estaba.`);
   const avail = wide.to - from;
   let length = Math.min(opts.length ?? Math.min(avail, 4000), avail);
-  if (opts.length && opts.length > avail) head.push(`Pediste ${opts.length} mm y el tramo libre da ${avail}: la cocina quedó de ${length} mm.`);
   let to = from + length;
   for (let s: Slot | undefined; (s = old.find((o) => o.a < to && o.b > from && (o.b > to || to - o.b < KITCHEN.minModule)));) to = s.a;
   length = to - from;
+  // La nota va después del recorte: dice el largo que de verdad quedó, también cuando lo corta un aparato que ya estaba.
+  if (opts.length && opts.length > length) head.push(`Pediste ${opts.length} mm y el tramo libre da ${length}: la cocina quedó de ${length} mm.`);
   if (length < KITCHEN.minModule) throw new Error(`Una cocina de ${length} mm no da ni para un módulo de ${KITCHEN.minModule}.`);
   const inRow = old.filter((s) => s.a >= from && s.b <= to);
 
-  // Lo pedido que ya está en el muro no se repite, y la estufa de piso ya trae horno.
+  // Lo pedido que ya está en el muro no se repite, y la estufa de piso ya trae horno: la pedida, o una que ya estaba dentro de la fila o tocándola.
   for (const type of [...wanted.keys()]) {
     if (!through.some((i) => i.appliance?.type === type)) continue;
     pre.push({ type, reason: `${APPLIANCES[type].label}: ya está en este muro. Queda en su sitio.` });
     wanted.delete(type);
   }
-  if (wanted.has("oven") && (wanted.has("range") || inRow.some((s) => s.type === "range"))) { pre.push({ type: "oven", reason: "Horno: sin colocar. La estufa de piso ya trae horno." }); wanted.delete("oven"); }
+  if (wanted.has("oven") && (wanted.has("range") || old.some((s) => s.type === "range" && s.a <= to && s.b >= from))) { pre.push({ type: "oven", reason: "Horno: sin colocar. La estufa de piso ya trae horno." }); wanted.delete("oven"); }
 
   // Puntos del muro: los que quedan detrás de un aparato que ya estaba son de ese aparato.
   const behind = (p: WallPoint) => old.some((s) => p.offset >= s.a && p.offset <= s.b);
@@ -214,13 +217,15 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
           if (inRow.some((s) => cross(a, b, s.a, s.b))) return { why: "ya hay otro aparato" };
           if (!tall.some((r) => r.from <= a && r.to >= b)) return { why: "estorba una ventana, una puerta u otro mueble" };
           if (wallPoints.some((p) => (p.kind === "water" || p.kind === "drain" || p.kind === "gas") && p.offset >= a && p.offset <= b)) return { why: "quedaría encima de un punto de agua o de gas" };
+          if (wallPoints.some((p) => p.kind === "switch" && p.offset > a + KITCHEN.fridgeAir - COVER && p.offset < b - KITCHEN.fridgeAir + COVER && (p.height ?? 0) < spec.height + COVER_UP)) return { why: "taparía un interruptor" };
           const [l, h] = side === "left" ? [b, to] : [from, a];
           const fx = anchors(l, h, side).fixed;
           const sink = fx.find((f) => f.role === "sink"), stove = fx.find((f) => f.role === "stove");
           if (sink0 && !sink) return { why: "deja sin sitio el módulo del lavaplatos" };
           if (stove0 && !stove) return { why: "deja sin sitio el módulo de la estufa" };
-          if (sink && (gapBetween(a + KITCHEN.fridgeAir, b - KITCHEN.fridgeAir, sink.offset, sink.offset + sink.width) < KITCHEN.doorClear || (side === "left" ? drain!.offset - sink.offset : sink.offset + sink.width - drain!.offset) < 150)) return { why: "queda muy cerca del lavaplatos" };
-          const hot = [...(stove ? [[stove.offset, stove.offset + stove.width]] : []), ...inRow.filter((s) => s.type === "range").map((s) => [s.a, s.b])];
+          if (sink && gapBetween(a + KITCHEN.fridgeAir, b - KITCHEN.fridgeAir, sink.offset, sink.offset + sink.width) < KITCHEN.doorClear) return { why: "queda muy cerca del lavaplatos" };
+          // Cuenta toda estufa de piso que ya estaba en el muro: la de la punta queda fuera de la fila, pero pegada a ella.
+          const hot = [...(stove ? [[stove.offset, stove.offset + stove.width]] : []), ...old.filter((s) => s.type === "range").map((s) => [s.a, s.b])];
           if (hot.some(([h0, h1]) => gapBetween(a, b, h0, h1) < KITCHEN.heatGap)) return { why: "queda a menos de 30 cm de la estufa" };
           // Ensayo en una copia: la nevera sola, para ver si tapa una puerta, una ventana, una columna u otro mueble.
           const scratch: World = { ...world, items: [...world.items] };
@@ -380,7 +385,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       t.forEach((m, i) => { m.params = i === 0 ? { ...m.params, countertop: { span } } : { ...m.params, underCountertop: true }; });
       return span;
     });
-    if (spans.length > 1) notes.push(`El mesón va en ${spans.length} tramos: ${spans.join(" y ")} mm.`);
+    if (spans.length > 1) notes.push(`El mesón va en ${spans.length} tramos: ${spans.length > 2 ? `${spans.slice(0, -1).join(", ")} y ${spans[spans.length - 1]}` : spans.join(" y ")} mm.`);
     for (const span of spans) if (span > 2440) notes.push(spans.length > 1 ? `El tramo de ${span} mm no sale de un tablero de 2,44 m: se hace con unión, o se compra postformado o en piedra por metro.` : `El mesón mide ${span} mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.`);
     if (modules.some((m) => m.role === "sink")) notes.push("El mesón lleva el calado del lavaplatos: se marca con la plantilla del fabricante y se corta con caladora.");
     if (modules.some((m) => m.role === "stove")) notes.push("El mesón lleva el calado de la estufa si es de empotrar; si es de piso, quita ese módulo y deja el espacio.");
@@ -391,8 +396,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       else {
         let n = 0;
         const stoveM = modules.find((m) => m.role === "stove");
-        // Sin mueble: sobre la estufa va la campana, y los aparatos nuevos que llegan a esa altura ocupan su hueco entero.
-        const holes = [...(stoveM ? [[stoveM.offset, stoveM.offset + stoveM.params.width]] : []), ...slots.filter((s) => s.type === "range" || (s.kind === "new" && s.top > KITCHEN.upperElevation)).map((s) => [s.a, s.b])].sort((x, y) => x[0] - y[0]);
+        // Sin mueble: sobre la estufa va la campana, y los aparatos que llegan a menos de 30 cm de esa altura ocupan su hueco entero.
+        const holes = [...(stoveM ? [[stoveM.offset, stoveM.offset + stoveM.params.width]] : []), ...slots.filter((s) => s.type === "range" || s.top > KITCHEN.upperElevation - 300).map((s) => [s.a, s.b])].sort((x, y) => x[0] - y[0]);
         const pieces: [number, number][] = [];
         for (const r of high) {
           let a = Math.max(r.from, from);

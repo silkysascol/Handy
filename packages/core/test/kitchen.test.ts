@@ -581,4 +581,161 @@ describe("cocina con electrodomésticos", () => {
     expect(one.notes).toContain(ONE_DOOR);
     expect(one.notes).not.toContain(NO_DOORS);
   });
+
+  it("la nevera nueva no queda junto a una estufa de piso que ya estaba en la punta, fuera de la fila", () => {
+    // Estufa de piso de 0 a 600: la fila arranca en 600 y la punta izquierda quedaría a 25 mm de ella.
+    const { w, o } = kitchen();
+    put(w, "range", 0);
+    const { plan } = buildKitchen(w, { ...o, appliances: T("fridge") });
+    expect([plan.from, plan.length]).toEqual([600, 3400]);
+    expect(named(w, "Nevera").offset).toBe(3275);
+    expect(plan.notes).toContain("Nevera: a la izquierda, queda a menos de 30 cm de la estufa. Va a la derecha.");
+    // En la otra punta pasa igual, aunque la nevera se pida de ese lado.
+    const right = kitchen();
+    put(right.w, "range", 3400);
+    const b = buildKitchen(right.w, { ...right.o, appliances: [{ type: "fridge", side: "right" }] });
+    expect(named(right.w, "Nevera").offset).toBe(25);
+    expect(b.plan.notes).toContain("Nevera: a la derecha, queda a menos de 30 cm de la estufa. Va a la izquierda.");
+    // Con la estufa de piso a un metro de la esquina, dentro de la fila, la nevera sigue yendo lejos de ella.
+    const mid = kitchen();
+    put(mid.w, "range", 1000);
+    buildKitchen(mid.w, { ...mid.o, appliances: T("fridge") });
+    expect(named(mid.w, "Nevera").offset).toBe(3275);
+    // Y el horno sobra igual con la estufa de piso tocando la fila que con ella adentro.
+    for (const at of [0, 1000, 3400]) {
+      const oven = kitchen();
+      put(oven.w, "range", at);
+      expect(planKitchen(oven.w, { ...oven.o, appliances: T("oven") }).skipped, `estufa de piso en ${at}`).toEqual([{ type: "oven", reason: "Horno: sin colocar. La estufa de piso ya trae horno." }]);
+    }
+  });
+
+  it("la nevera nueva no tapa un interruptor: va a la otra punta y lo dice", () => {
+    const { w, room, o } = kitchen();
+    addPoint(w, room.id, { kind: "switch", wall: "north", offset: 300 });
+    const { plan } = buildKitchen(w, { ...o, appliances: T("fridge") });
+    expect(named(w, "Nevera").offset).toBe(3275);
+    expect(plan.notes).toContain("Nevera: a la izquierda, taparía un interruptor. Va a la derecha.");
+    expect(issues(w, /point-covered/)).toEqual([]);
+    // Con interruptor en las dos puntas no se coloca, y la cocina sale.
+    const none = kitchen();
+    for (const offset of [300, 3700]) addPoint(none.w, none.room.id, { kind: "switch", wall: "north", offset });
+    const c = planKitchen(none.w, { ...none.o, appliances: T("fridge") });
+    expect(c.appliances).toEqual([]);
+    expect(c.skipped).toEqual([{ type: "fridge", reason: 'Nevera: sin colocar. En las dos puntas, taparía un interruptor. Ponla en otro muro: clic en el muro y escribe "nevera". O deshaz, ponla primero en este muro y pide la cocina otra vez.' }]);
+    // Una toma detrás de la nevera no estorba: es la suya.
+    const outlet = kitchen();
+    addPoint(outlet.w, outlet.room.id, { kind: "outlet", wall: "north", offset: 300, height: 1100 });
+    const d = planKitchen(outlet.w, { ...outlet.o, appliances: T("fridge") });
+    expect(d.appliances.map((a) => a.offset)).toEqual([25]);
+    expect(d.notes.join(" ")).not.toMatch(/interruptor/);
+  });
+
+  it("con un aparato ya puesto que recorta la fila, la nota del largo dice el largo que quedó", () => {
+    // Lavadora de 2300 a 2900: la cocina de 3 m se queda en 2300.
+    const { w, o } = kitchen();
+    put(w, "washer", 2300);
+    const cut = planKitchen(w, { ...o, uppers: false, length: 3000 });
+    expect([cut.from, cut.length]).toEqual([0, 2300]);
+    expect(cut.notes[0]).toBe("Pediste 3000 mm y el tramo libre da 2300: la cocina quedó de 2300 mm.");
+    // Lavadora en la punta derecha: da igual que lo pedido pase o no del muro.
+    for (const length of [5000, 3800]) {
+      const end = kitchen();
+      put(end.w, "washer", 3400);
+      const plan = planKitchen(end.w, { ...end.o, uppers: false, length });
+      expect(plan.length, `largo ${length}`).toBe(3400);
+      expect(plan.notes[0], `largo ${length}`).toBe(`Pediste ${length} mm y el tramo libre da 3400: la cocina quedó de 3400 mm.`);
+    }
+    // Si el largo pedido cabe, no hay nota.
+    const fits = kitchen();
+    put(fits.w, "washer", 3400);
+    expect(planKitchen(fits.w, { ...fits.o, uppers: false, length: 3400 }).notes.join(" ")).not.toMatch(/Pediste/);
+  });
+
+  it("si el arranque pedido cae junto a un aparato y después no queda tramo, lo dice sin medidas absurdas", () => {
+    // Nevera de 3300 a 4000 y arranque en 3100: la fila saltaría la nevera y no queda muro.
+    const { w, o } = kitchen();
+    put(w, "fridge", 3300);
+    expect(() => planKitchen(w, { ...o, from: 3100 })).toThrow("En el muro norte de Cocina no hay un tramo libre de al menos 300 mm a partir de 3100 mm. Mueve lo que estorba o escoge otro muro.");
+    // Ventana baja de 2000 a 3200 con una lavadora delante: después de la lavadora tampoco hay tramo.
+    const win = kitchen();
+    addOpening(win.w, win.room.id, { wall: "north", type: "window", offset: 2000, width: 1200, height: 1000, sill: 850 });
+    put(win.w, "washer", 2100);
+    expect(() => planKitchen(win.w, { ...win.o, from: 1850 })).toThrow("En el muro norte de Cocina no hay un tramo libre de al menos 300 mm a partir de 1850 mm. Mueve lo que estorba o escoge otro muro.");
+    // Sin aparatos el error es el de siempre.
+    expect(() => planKitchen(kitchen().w, { ...o, from: 3800 })).toThrow("Una cocina de 200 mm no da ni para un módulo de 300.");
+  });
+
+  it("no pone altos pegados encima de una nevera baja que ya estaba", () => {
+    // Nevera de 1,5 m de alto: llega justo a la altura de los altos.
+    const { w, room, o } = kitchen();
+    addFixture(w, room.id, "lavaplatos", "north", 800);
+    addFixture(w, room.id, "estufa", "north", 3300);
+    placeCabinet(w, { roomId: room.id, wall: "north", offset: 1800, params: { width: 700, height: 1500, depth: 700 }, appliance: { type: "fridge" } });
+    buildKitchen(w, o);
+    expect(widths(w, 1500)).toEqual([["Alto 1", 0, 600], ["Alto 2", 600, 600], ["Alto 3", 1200, 600], ["Alto 4", 2500, 500], ["Alto 5", 3600, 400]]);
+    // Una nevera pequeña bajo el mesón no les quita el sitio.
+    const low = kitchen();
+    placeCabinet(low.w, { roomId: low.room.id, wall: "north", offset: 1800, params: { width: 600, height: 850, depth: 600 }, appliance: { type: "fridge" } });
+    buildKitchen(low.w, low.o);
+    expect(widths(low.w, 1500).map(([, at, width]) => [at, width])).toEqual([[0, 800], [800, 800], [1600, 800], [2400, 800], [3200, 800]]);
+  });
+
+  it("el mesón en tres tramos se dice con comas", () => {
+    const { w, o } = kitchen();
+    put(w, "fridge", 1200);
+    put(w, "range", 2600);
+    const plan = planKitchen(w, { ...o, uppers: false });
+    expect(plan.notes).toContain("El mesón va en 3 tramos: 1200, 700 y 800 mm.");
+  });
+
+  it("la nevera va en la punta del lavaplatos aunque el desagüe quede cerca de una lavadora que está en medio", () => {
+    // Lavadora de 900 a 1500 y desagüe en 1600: el módulo del lavaplatos queda a 775 mm de la nevera.
+    const { w, room, o } = kitchen();
+    put(w, "washer", 900);
+    addFixture(w, room.id, "lavaplatos", "north", 1600);
+    const { plan } = buildKitchen(w, { ...o, uppers: false, appliances: T("fridge") });
+    expect(widths(w, 0)[0]).toEqual(["Nevera", 25, 700]);
+    expect(named(w, "Bajo lavaplatos").offset).toBe(1500);
+    expect(plan.notes.join(" ")).not.toMatch(/muy cerca del lavaplatos/);
+    expect(issues(w, /items-overlap|service-/)).toEqual([]);
+    expect(issues(w, /motion-collision/).filter((i) => /choca con Nevera/.test(i.message))).toEqual([]);
+  });
+
+  it("el lavavajillas no se monta sobre el módulo de la estufa", () => {
+    // Lavaplatos de 800 a 1600 y estufa de 1700 a 2300: entre los dos solo hay 100 mm.
+    const { w, room, o } = kitchen();
+    addFixture(w, room.id, "lavaplatos", "north", 1200);
+    addFixture(w, room.id, "estufa", "north", 2000);
+    const { plan } = buildKitchen(w, { ...o, uppers: false, appliances: T("dishwasher") });
+    expect(issues(w, /items-overlap/)).toEqual([]);
+    expect(plan.skipped.map((s) => s.type)).toEqual(["dishwasher"]);
+    expect(plan.appliances).toEqual([]);
+  });
+
+  it("el punto detrás de una lavadora en medio de la fila no es el del lavaplatos", () => {
+    const { w, room, o } = kitchen();
+    put(w, "washer", 1500);
+    addFixture(w, room.id, "lavadora", "north", 1800);
+    addFixture(w, room.id, "lavaplatos", "north", 3000);
+    buildKitchen(w, { ...o, uppers: false });
+    expect(widths(w, 0)).toContainEqual(["Bajo lavaplatos", 2600, 800]);
+  });
+
+  it("un aparato ya puesto en la punta derecha queda fuera de la fila", () => {
+    const { w, o } = kitchen();
+    put(w, "fridge", 3300);
+    const plan = planKitchen(w, { ...o, uppers: false });
+    expect([plan.from, plan.length, plan.appliances]).toEqual([0, 3300, []]);
+  });
+
+  it("un aviso que ya estaba en otro cuarto no descarta la nevera", () => {
+    const { w, o } = kitchen();
+    const other = addRoom(w, { name: "Alcoba", width: 3000, depth: 3000, height: 2400, origin: [6000, 0] });
+    addOpening(w, other.id, { wall: "south", type: "door", offset: 100, width: 800, height: 2050 });
+    placeCabinet(w, { roomId: other.id, wall: "south", offset: 0, params: { width: 600, height: 900, depth: 300 } });
+    expect(checkWorld(w).map((i) => i.code)).toContain("blocks-door");
+    const { plan } = buildKitchen(w, { ...o, uppers: false, appliances: T("fridge") });
+    expect(plan.skipped).toEqual([]);
+    expect(widths(w, 0).filter(([name]) => name === "Nevera")).toEqual([["Nevera", 25, 700]]);
+  });
 });

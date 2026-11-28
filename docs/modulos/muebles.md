@@ -167,7 +167,7 @@ Con un muro seleccionado, "cocina" arma de una vez una cocina lineal sobre el tr
 | Escribes | Sale |
 | --- | --- |
 | "cocina" | La cocina en el tramo libre más largo del muro, hasta 4 m |
-| "cocina de 2,4 m" | Con ese largo total. Los electrodomésticos cuentan dentro del largo |
+| "cocina de 2,4 m" | Con ese largo total. Los electrodomésticos cuentan dentro del largo. También vale "cocina en 2,4 m", con la unidad |
 | "cocina a 20 cm de la izquierda" | Arranca a esa distancia de la esquina izquierda |
 | "cocina sin altos" | Solo bajos y mesón. También vale "cocina sin muebles altos" o "cocina sin alacenas" |
 | "cocina con nevera y lavavajillas" | Con sitio para esos dos aparatos |
@@ -186,10 +186,10 @@ Cómo decide:
    - Lo que no cabe no se coloca: la cocina sale sin ese aparato y la respuesta dice por qué.
 3. **Llena el resto** con módulos iguales de hasta 80 cm: más ancho, la repisa se pandea. Junto a la estufa o al horno va una cajonera para ollas y cubiertos, si queda un módulo de 40 cm o más; lo demás, puertas. Un mueble de puertas pegado a la nevera, o a otro aparato que sobresalga del frente de los muebles, mide 60 cm o menos y lleva una sola puerta que abre hacia el otro lado, para que no choque con él. El módulo del lavaplatos, que es de dos puertas, queda al menos a 15 cm de la nevera; el hueco que sobre se tapa con una regleta.
 4. **Mesón por tramos.** Si nada lo interrumpe es un solo mesón: lo lleva el primer módulo y cubre toda la fila; los demás van debajo, con el cuerpo 18 mm más bajo. El lavavajillas queda debajo y no lo corta. La nevera de la punta lo acorta. Una estufa de piso, o una nevera que ya estaba en medio del muro, lo parten: cada tramo lleva su mesón y la respuesta dice cuánto mide cada uno ("El mesón va en 2 tramos: 2000 y 650 mm."). Si un tramo mide más de 2,44 m, avisa: no sale de un tablero, y se hace con unión o se compra postformado o en piedra.
-5. **Altos** donde el muro está libre a esa altura: saltan las ventanas, dejan libre sobre la estufa para la campana y no van sobre la nevera. El alto vecino a la nevera también lleva una sola puerta que abre hacia el otro lado.
+5. **Altos** donde el muro está libre a esa altura: saltan las ventanas, dejan libre sobre la estufa para la campana y no van sobre la nevera, ni sobre otro aparato que pase de 1,2 m de alto. El alto vecino a la nevera también lleva una sola puerta que abre hacia el otro lado.
 6. **Remates.** Un hueco de menos de 30 cm se deja para una regleta, y lo dice.
 
-Queda seleccionado el primer mueble de la fila. Cada módulo es un mueble normal: se ensancha, se le cambian puertas por cajones, se mueve o se quita como cualquier otro, y un "deshacer" quita la cocina entera, con los electrodomésticos que colocó.
+Queda seleccionado el primer mueble de la fila. Cada módulo es un mueble normal: se ensancha, se le cambian puertas por cajones, se mueve o se quita como cualquier otro, y un "deshacer" quita la cocina entera, con los electrodomésticos que colocó. Después de deshacer queda seleccionado el muro, listo para escribir lo que siga.
 
 ### Cocina con electrodomésticos
 
@@ -206,6 +206,9 @@ Los aparatos se nombran después de la palabra "cocina": "cocina con nevera, lav
 - "estufa" y "lavaplatos" a secas no piden un aparato. Sus módulos salen de los puntos de gas y de lavaplatos, como siempre.
 - "cocina con nevera a 20 cm de la izquierda" hace dos cosas: la cocina arranca a 20 cm y la nevera va en esa punta.
 - La cocina toma un aparato de cada tipo.
+- El ancho se lee pegado al nombre ("nevera de 90 cm") o después de una o dos palabras, y entonces con la unidad: "nevera grande de 90 cm", "estufa de piso a gas de 76 cm". Lo que describe al aparato no es su ancho: "de 2 puertas", "de 300 litros", "de 4 fuegos", "de 2 niveles", "de 1,8 m de alto".
+- Entre el nombre de la nevera y su punta caben el ancho y pocas palabras más: "cocina con nevera de 90 cm de ancho a la derecha". "nevera que abra a la derecha" habla de la puerta, no de la punta.
+- Para dejar un aparato por fuera valen "sin", "no", "nada de" y el "no" después del nombre: "cocina con horno, no me pongas nevera", "cocina con horno pero nevera no", "cocina sin nada de electrodomésticos". "No olvides el horno" lo pide.
 - Microondas, lavadora, secadora y horno de torre no entran en la orden. Con "cocina con horno y microondas" la cocina sale igual, y la respuesta termina recordando que lo demás se pone aparte: clic en el muro y su nombre.
 
 Medidas y sitio de cada uno:
@@ -225,28 +228,29 @@ Un ancho fuera de esos límites detiene la orden y no coloca nada: "cocina con n
 
 | Aparato | Se queda sin colocar si |
 | --- | --- |
-| Nevera | El cuarto mide menos de 1,75 m de alto. La cocina quedaría sin un mueble de 30 cm. O ninguna punta sirve: hay una ventana, una puerta, una columna u otro mueble; queda encima de un punto de agua o de gas; queda a menos de 15 cm del lavaplatos o a menos de 30 cm de la estufa; o le quita el sitio al módulo del lavaplatos o al de la estufa |
+| Nevera | El cuarto mide menos de 1,75 m de alto. La cocina quedaría sin un mueble de 30 cm. O ninguna punta sirve: hay una ventana, una puerta, una columna u otro mueble; queda encima de un punto de agua o de gas; tapa un interruptor; queda a menos de 15 cm del lavaplatos o a menos de 30 cm de la estufa, también de una estufa de piso que ya estaba pegada a la cocina; o le quita el sitio al módulo del lavaplatos o al de la estufa |
 | Lavavajillas | No hay punto de lavaplatos en el tramo. O no cabe junto al lavaplatos con un mueble al otro lado: por eso nunca queda en la punta de la cocina |
-| Horno | No hay módulo de estufa, que sale del punto de gas. No hay 60 cm libres a su lado. O se pidió junto con una estufa de piso, que ya trae horno |
+| Horno | No hay módulo de estufa, que sale del punto de gas. No hay 60 cm libres a su lado. O hay una estufa de piso, que ya trae horno: la que pediste, o una que ya estaba en la fila o pegada a ella |
 | Estufa de piso | No hay punto de gas en el tramo. No cabe sobre él: si la pediste más ancha de 60 cm, queda "Bajo estufa" en su lugar. O la cocina quedaría sin ningún mueble |
 
 **Qué va primero.** El orden es siempre el mismo. Primero se acomodan los módulos del lavaplatos y de la estufa sobre sus puntos. Después los aparatos: nevera, estufa de piso, lavavajillas y horno. La nevera, el lavavajillas y el horno no les quitan el sitio a esos módulos.
 
-**Un ejemplo completo.** En un muro de 4 m: "punto de lavaplatos a 1,2 m de la izquierda", "punto de gas a 1,1 m de la derecha" y "cocina con nevera y lavavajillas". Handy responde:
+**Un ejemplo completo.** En un muro de 4 m, con un clic en el muro, se escriben una tras otra: "punto de lavaplatos a 1,2 m de la izquierda", "punto de gas a 1,1 m de la derecha" y "cocina con nevera y lavavajillas". Cada punto queda seleccionado al crearlo; otro punto de agua o de gas, o la cocina, escritos ahí van al mismo muro. Handy responde:
 
 > Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800.
 
 Después vienen los altos y las notas. Entre ellas: el remate de 125 mm junto a la nevera, los calados del mesón, la puerta única del alto vecino a la nevera y "Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica)." Es una respuesta larga: en el visor el aviso dura más cuanto más largo es, hasta un minuto, y se cierra con un clic.
 
-**Conexiones.** La cocina no crea tomas ni puntos de agua o de gas. La línea "Falta por conectar" dice a qué aparato le falta qué, y el aviso `missing-connection` sigue en pantalla hasta que haya una toma a menos de un metro del aparato. Se pide como cualquier toma: en el ejemplo, "toma a 40 cm de la izquierda" queda detrás de la nevera y le quita el aviso.
+**Conexiones.** La cocina no crea tomas ni puntos de agua o de gas. La línea "Falta por conectar" dice a qué aparato le falta qué, y el aviso `missing-connection` sigue en pantalla hasta que haya una toma a menos de un metro del aparato. Se pide como cualquier toma, en el muro. Después de la cocina queda seleccionado un mueble: haz clic otra vez en el muro y escribe, en el ejemplo, "toma a 40 cm de la izquierda". Queda detrás de la nevera y le quita el aviso. Si la escribes con el mueble todavía seleccionado, Handy no lo mueve: responde "Eso va en el muro, no en Bajo lavaplatos: haz clic en el muro norte y escríbelo otra vez."
 
-**Aparatos que ya estaban en el muro.** En la respuesta salen marcados: "Nevera 700 (ya estaba)". Si pides uno que ya está, no lo repite: "Nevera: ya está en este muro. Queda en su sitio." Un lavavajillas o una lavadora que ya estaban quedan bajo el mesón si caben debajo y tienen mueble a los dos lados. Los puntos de agua o de gas que quedan detrás de un aparato son de ese aparato: el desagüe de una lavadora no se toma por el del lavaplatos. Y si un punto de gas o de agua queda en un tramo donde no cabe su módulo, el mueble que va delante se acomoda: abierto sobre el gas, sin repisa sobre el desagüe y nunca cajonera sobre el agua.
+**Aparatos que ya estaban en el muro.** En la respuesta salen marcados: "Nevera 700 (ya estaba)". Si pides uno que ya está, no lo repite: "Nevera: ya está en este muro. Queda en su sitio." Un lavavajillas o una lavadora que ya estaban quedan bajo el mesón si caben debajo y tienen mueble a los dos lados. Los puntos de agua o de gas que quedan detrás de un aparato son de ese aparato: el desagüe de una lavadora no se toma por el del lavaplatos. Y en una fila con aparatos dentro, nuevos o que ya estaban, si un punto de gas o de agua queda en un tramo donde no cabe su módulo, el mueble que va delante se acomoda: abierto sobre el gas, sin repisa sobre el desagüe y nunca cajonera sobre el agua. Si el aparato quedó en la punta, fuera de la fila, no se acomoda: sale el aviso de siempre.
 
 **Cuándo "cocina" no es la orden.**
 
 - "nevera en la cocina" o "toma en la cocina": con "en la", "de la" o "para la", la palabra nombra el cuarto. Sale una nevera suelta o una toma, no una cocina.
 - "mueble de cocina" o "cajonera de cocina" piden un mueble suelto.
-- Con la habitación seleccionada en vez de un muro, "cocina con nevera y lavavajillas" responde: 'La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".'
+- Con la habitación seleccionada en vez de un muro, "cocina con nevera y lavavajillas" o "hazme una cocina" responden: 'La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".' Si la frase no arranca pidiendo la cocina, "cocina" es el nombre del cuarto: "tomas de cocina" o "agranda la cocina" siguen su camino de siempre.
+- Con un mueble seleccionado, "cocina", una toma o un punto de agua o de gas no lo tocan: Handy responde que eso va en el muro.
 
 ### Límites de la cocina
 

@@ -76,6 +76,11 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(order("cocina de 2 m desde la izquierda").r.message).toBe(direct({ from: 0, length: 2000 }).message);
     expect(order("cocina de 2 desde la izquierda sin altos").r.message).toBe(direct({ from: 0, length: 2000, uppers: false }).message);
     expect(order("cocina integral de 2,4 m.").r.message).toBe(direct({ length: 2400 }).message);
+    // También con "en", si trae unidad: "en 2 muros" no es un largo.
+    expect(order("cocina en 3 metros").r.message).toBe(direct({ length: 3000 }).message);
+    expect(order("hazme una cocina en 3 m").r.message).toBe(direct({ length: 3000 }).message);
+    expect(order("cocina en 2,4 m sin altos").r.message).toBe(direct({ length: 2400, uppers: false }).message);
+    for (const text of ["cocina en 2 muros", "cocina en 60 cm de fondo", "cocina en la cocina"]) expect(order(text).r.message, text).toBe(direct({}).message);
     // Una distancia a la derecha o un fondo no son el largo.
     expect(order("cocina a 1 m de la derecha").r.message).toBe(direct({}).message);
     expect(order("cocina de 60 cm de fondo").r.message).toBe(direct({}).message);
@@ -107,6 +112,16 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(row(order("cocina con nevera de 90 cm a la derecha y horno").w).at(-1)).toEqual(["Nevera", 3075, 900]);
     expect(row(order("cocina con nevera de 90 cm pegada a la derecha").w).at(-1)).toEqual(["Nevera", 3075, 900]);
     expect(row(order("cocina con nevera y horno a la derecha").w)[0]).toEqual(["Nevera", 25, 700]);
+    // Entre el nombre y la punta caben el ancho y "de ancho".
+    expect(row(order("cocina con nevera de 90 cm de ancho a la derecha").w).at(-1)).toEqual(["Nevera", 3075, 900]);
+    expect(row(order("cocina con nevera de 70 cm de ancho pegada a la derecha").w).at(-1)).toEqual(["Nevera", 3275, 700]);
+    expect(row(order("cocina de 3 m con nevera de 80 cm de ancho en el lado derecho sin altos").w).at(-1)).toEqual(["Nevera", 2175, 800]);
+    // La punta que se niega, o el lado hacia donde abre la puerta, no son la punta pedida.
+    for (const text of ["cocina con nevera que no quede a la derecha", "cocina con nevera lejos de la esquina derecha", "cocina con nevera que abra a la derecha"]) expect(row(order(text).w)[0], text).toEqual(["Nevera", 25, 700]);
+    // Con punta y arranque en la misma frase, cada cosa a lo suyo: la punta es la que va junto al nombre.
+    const both = order("cocina con nevera a la derecha a 50 cm de la izquierda");
+    expect(both.r.message).toMatch(/^Cocina de 3500 mm en el muro norte, desde 500 mm de la izquierda: /);
+    expect(row(both.w).at(-1)).toEqual(["Nevera", 3275, 700]);
   });
 
   it("un ancho fuera de rango detiene la orden antes de colocar nada", () => {
@@ -132,6 +147,24 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(row(order("cocina con nevera de 90.").w)[0]).toEqual(["Nevera", 25, 900]);
     expect(appliances(order("cocina con estufa de piso de 76 cm", TYPICAL).w)).toEqual([["range", 2520, 760]]);
     expect(appliances(order("cocina con nevecón de 91 y lavavajillas de 45", TYPICAL).w)).toEqual([["dishwasher", 350, 450]]);
+  });
+
+  it("lee el ancho aunque haya una palabra en medio, y lo que describe al aparato no tumba la orden", () => {
+    for (const text of ["cocina con nevera grande de 90 cm", "cocina con nevera de dos puertas de 90 cm", "cocina con nevera de al menos 90 cm", "cocina con nevera blanca nueva de 900 mm"]) expect(row(order(text).w)[0], text).toEqual(["Nevera", 25, 900]);
+    expect(appliances(order("cocina con lavavajillas angosto de 45 cm", TYPICAL).w)).toEqual([["dishwasher", 350, 450]]);
+    expect(appliances(order("cocina con estufa de piso a gas de 76 cm", TYPICAL).w)).toEqual([["range", 2520, 760]]);
+    // Fuegos, niveles, cajones y "de alta" describen al aparato: no son su ancho.
+    for (const text of ["cocina con nevera de 2 m de alta", "cocina con nevera de dos puertas", "cocina con nevera de 2 cajones", "cocina con nevera de 2 cuerpos"]) {
+      const { w, r } = order(text);
+      expect(r.ok, `${text}: ${r.message}`).toBe(true);
+      expect(row(w)[0], text).toEqual(["Nevera", 25, 700]);
+    }
+    for (const text of ["cocina con estufa de piso de 4 fuegos", "cocina con estufa de piso de cuatro boquillas", "cocina con estufa de piso de 5 parrillas"]) expect(appliances(order(text, TYPICAL).w), text).toEqual([["range", 2600, 600]]);
+    for (const text of ["cocina con lavavajillas de 2 niveles", "cocina con lavavajillas de 3 bandejas", "cocina con lavavajillas de dos canastas"]) expect(appliances(order(text, TYPICAL).w), text).toEqual([["dishwasher", 1600, 600]]);
+    // Con una palabra en medio solo vale un número con unidad: los años de la nevera no son su ancho.
+    expect(row(order("cocina con nevera vieja de 5 años").w)[0]).toEqual(["Nevera", 25, 700]);
+    // Y un ancho de verdad fuera de rango sigue deteniendo la orden.
+    expect(order("cocina con nevera grande de 2 m").r.message).toBe("Nevera: el ancho va de 500 a 1000 mm; pediste 2000.");
   });
 
   it("\"sin muebles altos\" y sus parientes son una cocina sin altos, no un mueble suelto", () => {
@@ -212,6 +245,19 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(say("pon una nevera", whole).message).toMatch(/^Los electrodomésticos van contra un muro/);
     expect(say("toma en la cocina", whole).message).toMatch(/^Las tomas y los interruptores van en un muro/);
     expect(say("quita la cocina", whole).understood).toBe(false);
+    const before = JSON.stringify(w);
+    // Solo responde cuando la frase arranca pidiendo la cocina.
+    for (const text of ["pon una cocina", "hazme una cocina con nevera", "quiero una cocina", "por favor, ármame la cocina con nevera", "¿puedes armar una cocina con nevera?"]) expect(say(text, whole).message, text).toBe(ON_A_WALL);
+    // Si "cocina" es el nombre del cuarto, cada cosa sigue con su mensaje propio.
+    expect(say("tomas de cocina", whole).message).toMatch(/^Las tomas y los interruptores van en un muro/);
+    expect(say("nevera de cocina", whole).message).toMatch(/^Los electrodomésticos van contra un muro/);
+    expect(say("punto de gas de cocina", whole).message).toMatch(/^Los puntos de agua, desagüe y gas van en un muro/);
+    // Y lo que el intérprete no sabe hacer con el cuarto se le pasa a la IA, como antes.
+    for (const text of ["agranda la cocina 50 cm", "pinta la cocina de blanco", "gira la cocina", "mueve la cocina 1 m al norte", "duplica la cocina", "cuánto cuesta la cocina", "llámala cocina", "ancho de cocina 3,5 m", "puerta para cocina"]) {
+      const r = say(text, whole);
+      expect([r.ok, r.understood], `${text}: ${r.message}`).toEqual([false, false]);
+    }
+    expect(JSON.stringify(w)).toBe(before);
   });
 
   it("escenario típico: el mensaje empieza con la fila de izquierda a derecha y queda seleccionado el primer mueble", () => {
@@ -274,10 +320,53 @@ describe("la orden cocina con electrodomésticos", () => {
     for (const text of ["cocina sin nevera", "cocina sin nevera ni horno", "cocina sin nevera y horno", "cocina sin espacio para la nevera", "cocina sin electrodomésticos", "cocina sin espacio para los electrodomésticos", "cocina, no quiero electrodomésticos", "cocina junto a la nevera", "cocina al lado del lavavajillas", "cocina frente a la nevera", "cocina hasta la lavadora"]) expect(order(text, TYPICAL).r.message, text).toBe(plain);
     for (const text of ["cocina con horno sin nevera", "cocina sin nevera, con horno", "cocina con horno, sin nevera ni lavavajillas", "cocina con horno, no quiero nevera", "cocina con horno junto a la nevera", "cocina con estufa y horno"]) expect(order(text, TYPICAL).r.message, text).toBe(oven);
     for (const text of ["cocina con nevera pero sin lavavajillas", "cocina con nevera y sin horno", "cocina con nevera pero no pongas horno", "cocina sin electrodomésticos pero con nevera", "cocina con espacio para la nevera", "cocina con al menos nevera", "cocina con nevera no frost", "cocina con refrigeradora", "Cocina con Nevera."]) expect(order(text, TYPICAL).r.message, text).toBe(fridge);
+    // Otras formas corrientes de negar: con pronombre, "nada de", "sin incluir", "ni con", y el "no" después del nombre.
+    for (const text of ["cocina con horno, no me pongas nevera", "cocina con horno pero nevera no", "cocina con horno sin incluir nevera", "cocina con horno, no hace falta nevera", "cocina con horno, nada de nevera", "cocina con horno pero ninguna nevera", "cocina con horno, la nevera no."]) expect(order(text, TYPICAL).r.message, text).toBe(oven);
+    for (const text of ["cocina ni con nevera ni con horno", "cocina sin nada de electrodomésticos", "cocina sin incluir electrodomésticos", "cocina sin ningún tipo de electrodomésticos", "cocina libre de electrodomésticos"]) expect(order(text, TYPICAL).r.message, text).toBe(plain);
+    // El "no" después del nombre también lo saca de "con electrodomésticos".
+    expect(appliances(order("cocina con electrodomésticos pero nevera no", TYPICAL).w).map(([type]) => type)).toEqual(["dishwasher", "oven"]);
+    // "no olvides" y "que no falte" piden el aparato, no lo niegan. Y un "no" que habla de otra cosa no niega al aparato que sigue.
+    const two = direct({ appliances: [{ type: "fridge" }, { type: "dishwasher" }] }, TYPICAL).message, three = direct({ appliances: [{ type: "fridge" }, { type: "dishwasher" }, { type: "oven" }] }, TYPICAL).message;
+    for (const text of ["cocina con nevera y lavavajillas, no olvides el horno", "cocina con nevera y lavavajillas, no te olvides del horno"]) expect(order(text, TYPICAL).r.message, text).toBe(three);
+    expect(order("cocina con lavavajillas y que no falte la nevera", TYPICAL).r.message).toBe(two);
+    for (const text of ["cocina no muy grande con nevera", "cocina con espacio libre para la nevera"]) expect(order(text, TYPICAL).r.message, text).toBe(fridge);
     // Nombrarlo de referencia tampoco lo quita si además se pide.
     expect(appliances(order("cocina con nevera y horno junto a la nevera", TYPICAL).w).map(([type]) => type)).toEqual(["fridge", "oven"]);
     expect(appliances(order("cocina con lavavajilla", TYPICAL).w)).toEqual([["dishwasher", 1600, 600]]);
     expect(appliances(order("cocina con lavaplatos eléctrico", TYPICAL).w)).toEqual([["dishwasher", 1600, 600]]);
+  });
+
+  it("lo que va en el muro no mueve el mueble ni el punto que quedó seleccionado", () => {
+    // Después de la cocina queda seleccionado un mueble: una toma escrita ahí lo movería.
+    const { w, room, r, say } = order("cocina con nevera y lavavajillas", TYPICAL);
+    const item: Selection = r.select!;
+    const before = JSON.stringify(w);
+    for (const text of ["toma a 40 cm de la izquierda", "toma a 1,2 m del piso", "interruptor", "punto de gas a 1 m de la derecha", "cocina con nevera", "pon una cocina"]) {
+      const res = say(text, item);
+      expect([res.ok, res.understood, res.message], text).toEqual([false, true, "Eso va en el muro, no en Bajo lavaplatos: haz clic en el muro norte y escríbelo otra vez."]);
+    }
+    expect(JSON.stringify(w)).toBe(before);
+    // Mover el mueble, medirlo o cambiarlo por un aparato sigue igual.
+    expect(say("céntralo entre las tomas", item).message).toBe("Bajo lavaplatos: ahora de 1600 a 2400 mm en el muro norte.");
+    expect(say("a 90 cm de la izquierda", item).message).toBe("Bajo lavaplatos: ahora de 900 a 1700 mm en el muro norte.");
+    expect(say("muévelo 10 cm a la izquierda", item).message).toBe("Bajo lavaplatos: ahora de 800 a 1600 mm en el muro norte.");
+    expect(say("ensancha el bajo de cocina 1 cm", item).message).toBe("Bajo lavaplatos: ancho 810 mm (antes 800).");
+    expect(say("cámbialo por una nevera de cocina", { kind: "item", itemId: "bajo-1" }).message).toMatch(/^Nevera de 700 x 1750 x 700 mm donde estaba Bajo 1\./);
+
+    // El ejemplo de la documentación, escrito seguido con un solo clic en el muro: cada punto queda seleccionado y el siguiente va al mismo muro.
+    const doc = setup();
+    const sink = doc.say("punto de lavaplatos a 1,2 m de la izquierda");
+    const gas = doc.say("punto de gas a 1,1 m de la derecha", sink.select!);
+    expect(gas.message).toMatch(/^En el muro norte: punto de gas a 2900 mm de la izquierda/);
+    expect(doc.room.points!.map((p) => [p.kind, p.offset])).toEqual([["water", 1100], ["drain", 1200], ["gas", 2900]]);
+    const built = doc.say("cocina con nevera y lavavajillas", gas.select!);
+    expect(built.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800.")).toBe(true);
+    // Mover el punto seleccionado sigue igual, también nombrándolo.
+    const gasSel: Selection = gas.select!;
+    expect(doc.say("mueve el punto de gas 10 cm a la derecha", gasSel).message).toBe("Punto de gas: a 3000 mm de la izquierda y 700 mm del piso, en el muro norte.");
+    expect(doc.say("a 1 m de la derecha", gasSel).message).toBe("Punto de gas: a 3000 mm de la izquierda y 700 mm del piso, en el muro norte.");
+    expect(doc.say("toma de cocina a 2 m de la izquierda", gasSel).message).toBe("Punto de gas: a 2000 mm de la izquierda y 700 mm del piso, en el muro norte.");
+    void room;
   });
 
   it("los muebles y los aparatos sueltos se piden como hoy", () => {

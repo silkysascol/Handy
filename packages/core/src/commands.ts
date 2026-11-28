@@ -288,6 +288,9 @@ function itemCommand(world: World, sel: Extract<Selection, { kind: "item" }>, t:
     return { ok: true, understood: true, select: null, message: `${item.name} quitado.` };
   }
 
+  // Una toma, un interruptor, un punto de agua o de gas y la cocina se piden en el muro: con un mueble seleccionado, "toma a 40 cm de la izquierda" lo movería.
+  if ((ELECTRIC.test(t) || /\bpuntos? de\b/.test(t) || asksForKitchen(t)) && !/\b(?:muev|corr[ea]|desplaza|ponl[oa]|ubical[oa]|pegal[oa]|central[oa])/.test(t)) return fail(`Eso va en el muro, no en ${item.name}: haz clic en el ${WALL_NAMES[item.wall]} y escríbelo otra vez.`);
+
   // Cambiarlo por un electrodoméstico: "cámbialo por un lavavajillas", "pon una nevera aquí"
   const swap = /cambial[oa] por|reemplazal[oa] por|en su lugar|\baqui\b|en este (sitio|lugar|espacio)/.test(t) ? applianceIn(t) : undefined;
   if (swap) {
@@ -537,14 +540,18 @@ const KITCHEN_PART = /\b(?:muebles|gabinetes|modulos|alacenas?|cajoneras?)\b/g;
 /** Dónde está "cocina" como orden; -1 si solo nombra el cuarto o no está. */
 const kitchenAt = (t: string) => t.replace(ROOM_KITCHEN, (m) => " ".repeat(m.length)).search(/\bcocina\b/);
 const kitchenWord = (t: string) => kitchenAt(t) >= 0;
+/** Lo que puede ir antes de "cocina" cuando la frase arranca pidiéndola: "pon una", "hazme la", "quiero armar una", "¿puedes armar una". */
+const KITCHEN_LEAD = /^(?:[¿¡]?(?:por favor|quiero|quisiera|necesito|me gustaria|me|puedes|podrias|pon|ponme|pones|poner|haz|hazme|haces|hacer|arma|armame|armas|armar|crea|crear|agrega|agregar|anade|anadir|dibuja|dibujar|disena|disenar|genera|generar|instala|instalar|monta|montar|coloca|colocar|una?|la|mi|otra|nueva|aqui|y)[,.]? |, )*$/;
 /** La frase pide armar la cocina: nombra "cocina" y no quita nada ni pide un mueble suelto ("mueble de cocina", "cocina con isla", "cocina con alacena de 80 x 200 x 40"). */
 function isKitchenOrder(t: string): boolean {
   const s = t.replace(NO_UPPERS, ""), at = kitchenAt(s);
   return at >= 0 && !DELETE.test(t) && !FURNITURE.test(s.slice(0, at) + (parseDims(t) ? s.slice(at) : s.slice(at).replace(KITCHEN_PART, "")));
 }
-/** Largo pedido: el número pegado a "cocina", con "de" o sin nada. En "cocina a 20 cm de la izquierda" el número es el arranque, y en "cocina de 60 cm de fondo" no es un largo. */
+/** La frase arranca pidiendo la cocina. Con un muro seleccionado no hace falta; con otra cosa seleccionada distingue la orden de una frase que solo nombra el cuarto ("tomas de cocina", "agranda la cocina"). */
+const asksForKitchen = (t: string) => isKitchenOrder(t) && KITCHEN_LEAD.test(t.slice(0, kitchenAt(t)));
+/** Largo pedido: el número pegado a "cocina", con "de", con "en" o sin nada. En "cocina a 20 cm de la izquierda" el número es el arranque, y en "cocina de 60 cm de fondo" no es un largo. Con "en" hace falta la unidad: "cocina en 3 metros" sí, "cocina en 2 muros" no. */
 function kitchenLength(t: string): number | undefined {
-  const m = t.match(new RegExp(String.raw`\bcocina(?: lineal| recta| integral)?(?: de)? ${NUM}(?!\.?\d) ?${UNIT}\b(.*)`));
+  const m = t.match(new RegExp(String.raw`\bcocina(?: lineal| recta| integral)?(?: de| en(?= [\d.]+ ?(?:mm|milimetros?|cm|centimetros?|metros?|mts?|m)\b))? ${NUM}(?!\.?\d) ?${UNIT}\b(.*)`));
   return m && !/^ ?de (?:fondo|profundidad|alto|altura)\b/.test(m[3]) ? toMm(Number(m[1]), m[2]) : undefined;
 }
 const KITCHEN_OTHERS = "La cocina solo acomoda nevera, lavavajillas, horno y estufa de piso. Lo demás se pone aparte: clic en el muro y escribe su nombre.";
@@ -553,12 +560,21 @@ const KITCHEN_APPLIANCE: [string, KitchenApplianceType][] = [["nevera|refrigerad
 /** Todo aparato que la frase puede nombrar: los que la cocina acomoda, los que no y "electrodomésticos" en general. */
 const KITCHEN_NAMES = `${KITCHEN_APPLIANCE.map(([words]) => words).join("|")}|lavadora|secadora|microondas|torre|electrodomesticos|aparatos`;
 const KITCHEN_NAMED = `(?: el| la| los| las| un| una)? (?:${KITCHEN_NAMES})\\b`;
-/** Aparatos que la frase niega o solo usa de referencia, con los que sigan en la misma lista: "sin nevera ni horno", "sin lavavajillas y horno", "no quiero horno", "junto a la nevera". */
-const KITCHEN_OFF = new RegExp(`\\b(?:sin|ni|no(?: [a-z]+)?|menos|excepto|salvo|junto al?|al lado del?|frente al?|enfrente del?|cerca del?|lejos del?|hasta|desde|entre|despues del?|antes del?)(?: dejar)?(?: espacio| hueco| sitio| lugar| campo)?(?: para| de)?${KITCHEN_NAMED}(?:(?:,| y| o| ni)${KITCHEN_NAMED})*`, "g");
-/** Lo que describe al aparato y no es su ancho: "de 2 puertas", "de 300 litros", "de 4 puestos", "de 1,8 m de alto". */
-const NOT_WIDTH = new RegExp(String.raw`(?: de)? ${NUM}(?!\.?\d) ?(?:(?:puertas?|puestos?|quemadores?|fogones|hornillas?|servicios?|cubiertos?|litros?|lts?|l|pies|pulgadas?|kilos?|kg)\b|${UNIT} de (?:alto|altura|fondo|profundidad)\b)`, "g");
-/** Lo que puede ir entre el nombre del aparato y su sitio sin pasar a otro aparato: "nevera de 90 cm", "nevera blanca". */
-const SAME_ITEM = String.raw`(?: (?!(?:y|o|con|sin|ni|pero)\b)[a-z0-9.]+){0,3}?`;
+/**
+ * Aparatos que la frase niega o solo usa de referencia, con los que sigan en la misma lista: "sin nevera ni horno", "sin lavavajillas y horno", "no quiero horno", "no me pongas nevera", "nada de nevera", "junto a la nevera".
+ * Después de "no" caben hasta dos palabras que no cambien de tema ("no altos, con nevera" no niega la nevera), y "no olvides el horno" o "que no falte la nevera" piden el aparato.
+ */
+const KITCHEN_OFF = new RegExp(`\\b(?:sin(?: incluir| poner| contar| nada| ningun tipo)?|ni(?: con)?|no(?! (?:(?:te|se|me|nos) )?(?:olvid|falt))(?: (?!(?:y|o|con|sin|ni|pero|sino|solo|si)\\b)[a-z]+){0,2}|nada|ningun|ninguna|libre(?= de\\b)|menos|excepto|salvo|junto al?|al lado del?|frente al?|enfrente del?|cerca del?|lejos del?|hasta|desde|entre|despues del?|antes del?)(?: dejar)?(?: espacio| hueco| sitio| lugar| campo)?(?: para| de)?${KITCHEN_NAMED}(?:(?:,| y| o| ni)${KITCHEN_NAMED})*`, "g");
+/** Lo que arranca una negación, entre todo lo que casa con `KITCHEN_OFF`: solo eso veta al aparato. */
+const KITCHEN_DENIED = /^(?:sin|ni|no|nada|ningun|ninguna|libre|menos|excepto|salvo)\b/;
+/** El "no" que va después del nombre y cierra la idea: "pero nevera no", "la nevera no, el horno sí". */
+const KITCHEN_POST_NO = new RegExp(`\\b(?:${KITCHEN_NAMES}) no(?= ?(?:$|[,.;]))`, "g");
+/** Lo que describe al aparato y no es su ancho: "de 2 puertas", "de dos puertas", "de 300 litros", "de 4 fuegos", "de 2 niveles", "de 1,8 m de alto", "de 2 m de alta". */
+const NOT_WIDTH = new RegExp(String.raw`(?: de)? (?:${NUM}(?!\.?\d)|dos|tres|cuatro|cinco|seis) ?(?:(?:puertas?|puestos?|quemadores?|fogones|hornillas?|fuegos?|boquillas?|parrillas?|niveles|nivel|cuerpos?|bandejas?|canastas?|cajones|cajon|servicios?|cubiertos?|litros?|lts?|l|pies|pulgadas?|kilos?|kg)\b|${UNIT} de (?:alt[oa]|altura|fondo|profundidad)\b)`, "g");
+/** Lo que puede ir entre el nombre del aparato y su sitio sin pasar a otro aparato: "nevera de 90 cm de ancho", "nevera blanca". No salta un "no", un "lejos" ni el lado hacia donde abre la puerta. */
+const SAME_ITEM = String.raw`(?: (?!(?:y|o|con|sin|ni|pero|no|lejos|abr[ae]n?|apertura|bisagras?|${KITCHEN_NAMES})\b)[a-z0-9.]+){0,6}?`;
+/** Una o dos palabras que describen al aparato antes de su ancho: "grande", "angosto", "a gas". */
+const DESCRIBED = String.raw`(?: (?:a|de) gas| (?!(?:y|o|con|sin|ni|pero|no|a|al|en|de|del|para|por|que|${KITCHEN_NAMES})\b)[a-z]+){1,2}`;
 /** Punta de la nevera: "a la derecha", "pegada a la izquierda", "en el extremo derecho", "del lado derecho", "contra la pared izquierda". */
 const SIDE_WORD = String.raw`(?: pegad[oa]| contra)?(?: a| al| en| del| de| hacia)?(?: la| el)?(?: lado| extremo| esquina| punta| pared| muro| costado| parte| mano)? (izquierd[oa]|derech[oa])\b`;
 /** Sitios sin número que `parseAnchor` lee como arranque. Dichos después de un aparato son de ese aparato, no de la cocina. */
@@ -568,10 +584,11 @@ const WORD_ANCHOR = /(?:(?:pegad[ao] a|contra|desde) la|en la esquina) (?:izquie
 function kitchenAsk(t: string): { appliances: KitchenApplianceOption[]; others: boolean; clean: string } {
   const at = kitchenAt(t);
   // Los aparatos se leen solo después de "cocina". "horno microondas" es un microondas, "horno de torre" una torre, y "estufa de 4 puestos con horno" una estufa de piso.
-  const tail = t.slice(at).replace(/horno (?:de )?microondas/g, "microondas").replace(/torre (?:de|para) hornos?|hornos? (?:de |en )?torre/g, "torre").replace(/\b(?:al|por lo) menos\b| no frost\b/g, "").replace(NOT_WIDTH, "")
+  const tail = t.slice(at).replace(/horno (?:de )?microondas/g, "microondas").replace(/torre (?:de|para) hornos?|hornos? (?:de |en )?torre/g, "torre").replace(/ (?:al|por lo) menos\b| no frost\b/g, "").replace(NOT_WIDTH, "")
     .replace(/\bestufa((?: (?!con |y |sin |ni )[a-z0-9.]+){0,5}?) con horno\b/g, (_, mid: string) => `estufa de piso${mid.replace(" de piso", "")}`);
   // Lo negado y lo que solo es referencia se tapa con espacios: así no cuenta como pedido ni se le lee ancho o punta. Solo lo negado veta al aparato.
-  const off = (tail.match(KITCHEN_OFF) ?? []).filter((m) => /^(?:sin|ni|no|menos|excepto|salvo)\b/.test(m)).join(" "), asked = tail.replace(KITCHEN_OFF, (m) => " ".repeat(m.length));
+  const off = [...(tail.match(KITCHEN_OFF) ?? []).filter((m) => KITCHEN_DENIED.test(m)), ...(tail.match(KITCHEN_POST_NO) ?? [])].join(" ");
+  const asked = tail.replace(KITCHEN_OFF, (m) => " ".repeat(m.length)).replace(KITCHEN_POST_NO, (m) => " ".repeat(m.length));
   const others = /lavadora|secadora|microondas|\btorre\b/.test(asked);
   const all = /\b(?:electrodomesticos|aparatos)\b/.test(asked);
   const appliances: KitchenApplianceOption[] = [];
@@ -581,12 +598,14 @@ function kitchenAsk(t: string): { appliances: KitchenApplianceOption[]; others: 
     const implied = all && type !== "range" && !(type === "oven" && appliances.some((a) => a.type === "range"));
     if (named.test(off) || !(named.test(asked) || implied)) continue;
     const ask: KitchenApplianceOption = { type };
-    const w = type !== "oven" && asked.match(new RegExp(`\\b(?:${words})(?: de)? ${NUM}(?!\\.?\\d) ?${UNIT}\\b`));
+    // El ancho va pegado al nombre ("nevera de 90 cm"), o después de una o dos palabras que lo describen, y entonces con unidad ("nevera grande de 90 cm", "estufa de piso a gas de 76 cm").
+    const w = type !== "oven" && (asked.match(new RegExp(`\\b(?:${words})(?: de)? ${NUM}(?!\\.?\\d) ?${UNIT}\\b`)) ?? asked.match(new RegExp(`\\b(?:${words})${DESCRIBED} de ${NUM}(?!\\.?\\d) ?(mm|milimetros?|cm|centimetros?|metros?|mts?|m)\\b`)));
     if (w) ask.width = toMm(Number(w[1]), w[2]);
     if (type === "fridge") {
       const far = asked.match(new RegExp(`\\b(?:${words})${SAME_ITEM} a ${NUM} ?${UNIT} (?:de|desde) (?:la |el )?(?:pared |muro |esquina |lado |borde |extremo )?(izquierd|derech)`));
       const near = asked.match(new RegExp(`\\b(?:${words})${SAME_ITEM}${SIDE_WORD}`));
-      if (far) ask.side = far[3] === "izquierd" ? "left" : "right";
+      // Con las dos en la frase ("nevera a la derecha a 50 cm de la izquierda"), manda la que va junto al nombre.
+      if (far && !(near && near[0].length < far[0].length)) ask.side = far[3] === "izquierd" ? "left" : "right";
       else if (near) ask.side = near[1].startsWith("izq") ? "left" : "right";
     }
     appliances.push(ask);
@@ -654,6 +673,8 @@ function pointCommand(world: World, sel: Extract<Selection, { kind: "point" }>, 
   if (!p) return fail(`No existe el punto "${sel.pointId}".`);
   const done = (message: string): CommandResult => ({ ok: true, understood: true, select: sel, message });
   if (DELETE.test(t)) { removePoint(world, room.id, p.id); return { ok: true, understood: true, select: { kind: "room", roomId: room.id }, message: `${p.name}: ya no está en ${room.name}.` }; }
+  // Otro punto de agua o de gas, o la cocina, pedidos con un punto de muro todavía seleccionado, van al muro de ese punto: así se escriben seguidos "punto de lavaplatos…", "punto de gas…" y "cocina…".
+  if (p.wall && (/\bpuntos? de\b/.test(t) || asksForKitchen(t)) && !/\b(?:muev|corr[ea]|desplaza|sub[ei]|baja|levanta|eleva)/.test(t)) return wallCommand(world, { kind: "wall", roomId: room.id, wall: p.wall }, t);
   const L = firstLength(t);
   if (p.kind === "light") {
     const dist = wallDistances(t);
@@ -794,8 +815,8 @@ function roomCommand(world: World, sel: Extract<Selection, { kind: "room" }>, t:
     if (!made.length) return fail(`No encontré tramos de muro libres en ${room.name} donde haga falta otra toma.`);
     return done(`${made.length} toma(s) repartidas en ${room.name} a ${POINT_HEIGHT.outlet} mm del piso: ${made.map((m) => `${WALL_NAMES[m.wall!]} a ${m.offset}`).join("; ")}. Así ningún punto de muro libre queda a más de 1,8 m de una toma.${isWetRoom(room) ? " Es zona húmeda: salen con protección GFCI." : ""}`);
   }
-  // La orden "cocina" pide un muro. Lo que solo nombra el cuarto sigue su camino: "luces de cocina", "mesa de tubo para cocina", "piso de cocina", "cocina alto 2,6 m".
-  if (isKitchenOrder(t) && !dims && !LIGHT.test(t) && !BLOCK.test(t) && !(METAL.test(t) && FRAME_WORD.test(t)) && !/\b(piso|enchape|baldosas?|ceramica|porcelanato|junta)\b/.test(t.replace(/estufa de piso/g, "")) && lengthAfter(t, "alto|altura|techo|ancho|largo|fondo|profundidad|grosor|espesor") === undefined) return fail('La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".');
+  // La orden "cocina" pide un muro. Lo que solo nombra el cuarto sigue su camino: "luces de cocina", "mesa de tubo para cocina", "piso de cocina", "cocina alto 2,6 m", "tomas de cocina", "agranda la cocina".
+  if (asksForKitchen(t) && !dims && !LIGHT.test(t) && !BLOCK.test(t) && !(METAL.test(t) && FRAME_WORD.test(t)) && !/\b(piso|enchape|baldosas?|ceramica|porcelanato|junta)\b/.test(t.replace(/estufa de piso/g, "")) && lengthAfter(t, "alto|altura|techo|ancho|largo|fondo|profundidad|grosor|espesor") === undefined) return fail('La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".');
   if (applianceIn(t) && !/\bpuntos? de\b/.test(t) && !ELECTRIC.test(t) && !DELETE.test(t) && !FURNITURE.test(t) && !(METAL.test(t) && FRAME_WORD.test(t))) return fail('Los electrodomésticos van contra un muro: haz clic en el muro y escribe "nevera a 10 cm de la derecha", "lavadora" o "estufa de 76 x 90 x 60".');
   if (SERVICE.test(t) && !ELECTRIC.test(t) && !DELETE.test(t) && !FURNITURE.test(t) && !/\b(piso|baldosa|ceramica|porcelanato)\b/.test(t) && !(METAL.test(t) && FRAME_WORD.test(t))) return fail('Los puntos de agua, desagüe y gas van en un muro: haz clic en el muro y escribe "punto de lavaplatos a 1 m de la izquierda", "punto de lavadora", "punto de gas" o "desagüe a 50 cm de la derecha".');
   if (ELECTRIC.test(t) && !DELETE.test(t)) return fail('Las tomas y los interruptores van en un muro: haz clic en el muro y escribe "toma a 1 m de la izquierda" o "interruptor". Para repartirlas solas: "reparte las tomas".');

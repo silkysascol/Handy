@@ -636,13 +636,39 @@ test("cocina con electrodomésticos: reserva sitio para nevera, lavavajillas y h
   await h.page.click("#toast");
   assert.equal(await shown(), false);
 
-  // Deshacer con el mueble recién creado seleccionado: se van muebles y aparatos de un golpe y no queda nada seleccionado.
+  // Con un mueble de la cocina seleccionado, una toma escrita ahí no lo mueve: dice que va en el muro.
+  await sel(first);
+  assert.match(await h.say("toma a 40 cm de la izquierda"), /^Eso va en el muro, no en Bajo lavaplatos: haz clic en el muro norte y escríbelo otra vez\.$/);
+  assert.deepEqual((await mine()).map((i) => [i.id, i.offset]), items.map((i) => [i.id, i.offset]));
+  assert.equal(((await h.world()).rooms.find((r) => r.id === room.id).points ?? []).filter((p) => p.kind === "outlet").length, 0);
+  await hush();
+
+  // Deshacer con el mueble recién creado seleccionado: se van muebles y aparatos de un golpe y queda seleccionado su muro.
+  const emptied = () => h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
   await sel(first);
   await h.page.click("#undo");
-  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  await emptied();
   await h.page.waitForFunction(() => /Deshecho/.test(document.getElementById("toast").textContent));
-  assert.deepEqual(await h.selection(), { kind: "world" });
+  assert.deepEqual(await h.selection(), north);
+  assert.equal(await h.page.textContent("#cmd-prefix"), "Cocineta · muro norte ›");
   assert.equal(await h.page.locator(".node", { hasText: "Nevera" }).count(), 0);
+
+  // Lo que piden los mensajes ("deshaz, pon el punto y pide la cocina otra vez") se escribe seguido, sin más clics.
+  await hush();
+  assert.match(await h.say("cocina con horno"), /^Cocina de 4000 mm/);
+  await h.page.click("#undo");
+  await emptied();
+  await hush();
+  assert.match(await h.say("punto de lavadora a 30 cm de la derecha"), /^Lavadora en el muro norte, con eje a 3700 mm de la izquierda/);
+  assert.equal((await h.selection()).kind, "point");
+  await hush();
+  assert.match(await h.say("cocina con nevera"), /^Cocina de 4000 mm en el muro norte.* Nevera 700 /);
+  assert.equal((await h.selection()).kind, "item");
+  // Se deja el muro como estaba: sin la cocina y sin los puntos de la lavadora.
+  await h.page.click("#undo");
+  await emptied();
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => !(window.__handy.getWorld().rooms.find((r) => r.id === id).points ?? []).some((p) => /lavadora/i.test(p.name)), room.id);
 
   // Con horno: va en su propio mueble junto a la estufa. En la vista 3D cada aparato se selecciona con un clic, también el horno dentro de "Bajo horno".
   await sel(north); await hush();
