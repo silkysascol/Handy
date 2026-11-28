@@ -220,10 +220,12 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
 
   // Cocina por módulos sobre este muro: "cocina", "cocina de 3 m a 20 cm de la izquierda", "cocina sin altos", "cocina con nevera y lavavajillas"
   if (isKitchenOrder(t)) {
-    const ask = kitchenAsk(t);
+    // Las palabras de tomas se apartan primero: lo demás de la orden se lee igual con ellas que sin ellas.
+    const { outlets, rest } = kitchenOutlets(t);
+    const ask = kitchenAsk(rest);
     // El arranque se lee sin los sitios de los aparatos: "nevera pegada a la izquierda" no ancla la cocina.
     const start = parseAnchor(ask.clean);
-    const { plan, items } = buildKitchen(world, { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: kitchenLength(t), uppers: !NO_UPPERS.test(t), appliances: ask.appliances });
+    const { plan, items } = buildKitchen(world, { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets });
     // Los muebles van primero: queda seleccionado el primer módulo, como siempre.
     return { ok: true, understood: true, select: { kind: "item", itemId: items[0].id }, message: describeKitchen(plan).join(" ") + (ask.others ? ` ${KITCHEN_OTHERS}` : "") };
   }
@@ -537,8 +539,10 @@ const ROOM_KITCHEN = /\b(?:en|de|para) (?:la|mi|esta|nuestra) cocina\b|\bcajoner
 const NO_UPPERS = /\b(?:sin|ni) (?:los |las )?(?:(?:muebles |gabinetes |modulos |alacenas )?(?:alt[oa]s|superiores|aere[oa]s|de arriba)|alacenas?)\b|\bsol(?:o|amente) (?:con )?(?:los )?(?:muebles |gabinetes |modulos )?(?:bajos|inferiores|de abajo)\b/;
 /** Después de "cocina", sus partes no son muebles sueltos: "cocina con gabinetes altos y bajos", "cocina por módulos", "cocina con alacenas". */
 const KITCHEN_PART = /\b(?:muebles|gabinetes|modulos|alacenas?|cajoneras?)\b/g;
-/** Dónde está "cocina" como orden; -1 si solo nombra el cuarto o no está. */
-const kitchenAt = (t: string) => t.replace(ROOM_KITCHEN, (m) => " ".repeat(m.length)).search(/\bcocina\b/);
+/** "toma de cocina", "2 tomas de cocina", "interruptor de cocina", "enchufe para cocina": el punto va antes y "cocina" solo dice de dónde es. */
+const POINT_OF_KITCHEN = new RegExp(String.raw`${ELECTRIC.source}(?: (?!(?:y|o|con|sin|ni|cocina)\b)[a-z0-9.]+){0,3}? (?:de|para) cocina\b`, "g");
+/** Dónde está "cocina" como orden; -1 si solo nombra el cuarto, si solo dice de dónde es un punto eléctrico o si no está. */
+const kitchenAt = (t: string) => t.replace(ROOM_KITCHEN, (m) => " ".repeat(m.length)).replace(POINT_OF_KITCHEN, (m) => " ".repeat(m.length)).search(/\bcocina\b/);
 const kitchenWord = (t: string) => kitchenAt(t) >= 0;
 /** Lo que puede ir antes de "cocina" cuando la frase arranca pidiéndola: "pon una", "hazme la", "quiero armar una", "¿puedes armar una". */
 const KITCHEN_LEAD = /^(?:[¿¡]?(?:por favor|quiero|quisiera|necesito|me gustaria|me|puedes|podrias|pon|ponme|pones|poner|haz|hazme|haces|hacer|arma|armame|armas|armar|crea|crear|agrega|agregar|anade|anadir|dibuja|dibujar|disena|disenar|genera|generar|instala|instalar|monta|montar|coloca|colocar|una?|la|mi|otra|nueva|aqui|y)[,.]? |, )*$/;
@@ -555,6 +559,27 @@ function kitchenLength(t: string): number | undefined {
   return m && !/^ ?de (?:fondo|profundidad|alto|altura)\b/.test(m[3]) ? toMm(Number(m[1]), m[2]) : undefined;
 }
 const KITCHEN_OTHERS = "La cocina solo acomoda nevera, lavavajillas, horno y estufa de piso. Lo demás se pone aparte: clic en el muro y escribe su nombre.";
+
+/** Las tomas, dichas en plural: "tomas", "tomas eléctricas", "tomacorrientes", "enchufes", "puntos eléctricos". "tomas de agua" son otra cosa, y "toma" a secas puede ser el verbo ("toma todo el muro"). */
+const OUTLET_NOUN = String.raw`(?:tomas(?! de (?:agua|gas)\b)(?: electricas| de corriente)?|tomacorrientes?|enchufes?|puntos? electricos?)\b`;
+const OUTLET_DET = String.raw`(?: (?:sus|las|los|unas|unos|algunas|todas las|todas sus|todos los|todos sus))?`;
+/** Lo que puede seguir a las tomas sin ser otro pedido: "que necesite", "para los electrodomésticos". */
+const OUTLET_TAIL = String.raw`(?: (?:para|de) (?:los |sus |todos los )?(?:aparatos|electrodomesticos)\b)?(?: que (?:necesite[ns]?|hagan? falta|falten?|pidan?|requieran?|lleven?)\b)?`;
+/**
+ * La cocina pedida con sus tomas: "con tomas", "y tomas", "y con sus tomas", "y las tomas que necesite", "más enchufes", "ponle las tomas".
+ * Hace falta el "con" o el "y" delante, o ir en medio de una lista: "con nevera, tomas y horno".
+ */
+const KITCHEN_OUTLETS = new RegExp(String.raw`(?:,? ?\b(?:y|mas|con|incluye|incluyendo|pon|ponle|ponme|agrega|agregale|instala)(?: con)?|,(?=${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL} ?(?:,| y\b|$)))${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL}`, "g");
+/** Y negadas: "sin tomas", "ni tomas", "pero sin enchufes", "no pongas tomas", "nada de tomas". */
+const KITCHEN_NO_OUTLETS = new RegExp(String.raw`(?:,? pero|,| y)? ?\b(?:sin(?: poner| incluir| nada de)?|ni(?: con)?|nada de|no(?: (?:me|le|les))?(?: (?:pongas|pongan|poner|quiero|incluyas|incluir|necesito|necesita|hacen? falta|agregues|instales))?)${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL}`, "g");
+/** Si la orden de cocina pide sus tomas, y la frase sin esas palabras, para leer lo demás como siempre. Solo cuenta lo dicho después de "cocina". */
+function kitchenOutlets(t: string): { outlets: boolean; rest: string } {
+  const at = kitchenAt(t), tail = t.slice(at);
+  // Primero lo negado: "sin tomas" no debe leerse después como un "con tomas" al que le falta algo.
+  const kept = tail.replace(KITCHEN_NO_OUTLETS, ""), plain = kept.replace(KITCHEN_OUTLETS, "");
+  if (plain === tail) return { outlets: false, rest: t };
+  return { outlets: kept === tail && plain !== kept, rest: (t.slice(0, at) + plain).replace(/\s+/g, " ").trim() };
+}
 
 const KITCHEN_APPLIANCE: [string, KitchenApplianceType][] = [["nevera|refrigeradora?|nevecon|frigorifico", "fridge"], ["lavavajillas?|lavaplatos electrico", "dishwasher"], ["estufa de piso", "range"], ["horno", "oven"]];
 /** Todo aparato que la frase puede nombrar: los que la cocina acomoda, los que no y "electrodomésticos" en general. */

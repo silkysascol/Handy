@@ -44,7 +44,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_add_point` | Toma, interruptor o punto de datos en un muro, o luz en el techo, a la altura habitual de su tipo. Para mover o quitar: `world_command` con `roomId` y `pointId`. |
 | `world_electrical` | Puntos de una habitación, franjas donde no perforar, estimado de cajas, tubería y cable, y avisos. Con `spread: true` reparte tomas. |
 | `world_add_fixture` | Puntos de agua, desagüe y gas de un aparato (lavaplatos, lavamanos, lavadora, lavadero, sanitario, ducha, calentador, estufa) a sus alturas habituales. Los puntos sueltos van con `world_add_point` (`water`, `drain`, `gas`). |
-| `world_kitchen` | Propone una cocina lineal por módulos sobre un muro y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Lo que no cabe vuelve en `plan.skipped` con su motivo. Detalle abajo. |
+| `world_kitchen` | Propone una cocina lineal por módulos sobre un muro y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Detalle abajo. |
 | `world_place_appliance` | Nevera, estufa, lavadora, lavavajillas, horno, microondas o secadora como volumen de referencia, con sus avisos de conexiones y espacio al frente. |
 | `world_set_site` | Ciudad o coordenadas de la casa y hacia dónde mira de verdad el muro norte del modelo. |
 | `world_sun` | Por ventana: horas de sol directo, horario, alcance y muebles asoleados, en una fecha o en solsticios y equinoccio. |
@@ -66,6 +66,8 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 
 Ejemplo: `{ "roomId": "cocina", "wall": "north", "appliances": [{ "type": "fridge", "side": "left" }, { "type": "dishwasher", "width": 450 }] }`. Sin `apply` solo propone; con `apply: true` coloca.
 
+`outlets` es `true` o `false`. Por defecto, `false`: la cocina no crea ninguna toma. Con `true` propone, y con `apply: true` coloca, una toma detrás de cada aparato nuevo que la pide y las del mesón, todas con protección GFCI. Los muebles y los aparatos salen iguales con `outlets` que sin él.
+
 Qué vuelve en `plan`:
 
 | Campo | Qué trae |
@@ -73,16 +75,20 @@ Qué vuelve en `plan`:
 | `plan.modules` | Los muebles, como siempre. El del horno se llama "Bajo horno" |
 | `plan.appliances` | Los aparatos de la fila, de izquierda a derecha: los nuevos y los que ya estaban en el muro. Los que ya estaban llevan `existingId` y no se colocan otra vez |
 | `plan.skipped` | Lo que se pidió y no se colocó: `{ type, reason }`. El motivo viene en español, listo para repetirlo tal cual |
-| `plan.notes` | Las notas de siempre, más las de los aparatos. Termina con "Falta por conectar: …" si a un aparato nuevo le falta una conexión |
+| `plan.points` | Las tomas nuevas: `{ name, offset, height, for }`. `for` es el nombre del aparato al que sirve; las del mesón no lo llevan. Sin `outlets` viene vacío |
+| `plan.notes` | Las notas de siempre, más las de los aparatos y las de las tomas. Trae "Falta por conectar: …" si a un aparato nuevo le falta una conexión, contando las tomas del plan |
 
-Con `apply: true`, `itemIds` trae primero los muebles y después los aparatos nuevos.
+Con `apply: true`, `itemIds` trae primero los muebles y después los aparatos nuevos, y `pointIds` trae los ids de las tomas creadas, en el orden de `plan.points`. Sin `outlets`, `pointIds` viene vacío.
 
 - Un ancho fuera de rango devuelve un error y no coloca nada: "Nevera: el ancho va de 500 a 1000 mm; pediste 450."
 - Un aparato que no cabe no es un error: la cocina sale sin él y queda en `plan.skipped`.
-- La cocina no crea tomas ni puntos. Para eso están `world_add_point` y `world_add_fixture`; conviene poner los puntos de lavaplatos y de gas antes de pedir la cocina.
+- La cocina no crea puntos de agua ni de gas: para eso está `world_add_fixture`, y conviene poner los puntos de lavaplatos y de gas antes de pedir la cocina.
+- Sin `outlets`, si a un aparato nuevo le falta una toma, la nota que sigue a "Falta por conectar" le dice al usuario que agregue "y tomas" a su orden. Para la IA eso es repetir la llamada con `outlets: true`.
+- Una toma que no se puede poner no es un error: se omite, y una nota dice cuál y por qué. Si algo falla al colocar, no quedan muebles, aparatos ni tomas.
+- Las tomas solo salen al armar la cocina. Para una cocina ya armada, o para interruptores, luces y la toma de la campana, está `world_add_point`.
 - Lavadora, secadora y microondas van aparte, con `world_place_appliance`.
 
-Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos".
+Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", y las de las tomas en "Tomas de la cocina".
 
 ## Previsto
 

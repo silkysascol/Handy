@@ -661,7 +661,7 @@ export interface WorldIssue {
 const MIN_PASSAGE = 600, DEAD_GAP = 150;
 
 /** Un electrodoméstico metido en un mueble abierto y vacío, entre sus costados, su piso y su techo, está empotrado: no es un solape. */
-function housed(a: PlacedItem, c: PlacedItem): boolean {
+export function housed(a: PlacedItem, c: PlacedItem): boolean {
   if (a.kind !== "appliance" || c.kind !== "cabinet" || a.wall !== c.wall || (a.gap ?? 0) !== (c.gap ?? 0)) return false;
   const p = c.params;
   if ((p.doors ?? 0) || (p.drawers ?? 0) || (p.shelves ?? 0) || (p.dividers ?? 0) || p.hangingBar) return false;

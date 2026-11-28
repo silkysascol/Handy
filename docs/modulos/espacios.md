@@ -138,15 +138,17 @@ Cada habitación puede tener puntos eléctricos. Los de pared (toma, interruptor
 | Datos o TV | "toma de tv a 1 m de la derecha a 1,2 m del piso" | donde digas |
 | Luces, con la habitación seleccionada | "2 luces", "luz a 1 m del muro norte y 2 m del muro oeste" | en el techo, repartidas por el lado largo |
 | Tomas automáticas, con la habitación seleccionada | "reparte las tomas" | una cada 3,6 m de muro libre como máximo |
+| Las tomas de una cocina, al armarla sobre un muro | "cocina con nevera y tomas" | una detrás de cada aparato nuevo y las del mesón, con protección GFCI |
 
 Con un punto seleccionado: "muévela 20 cm a la derecha", "a 1,1 m del piso", "súbela 10 cm", "con protección", "quítala". Las flechas hacen lo mismo de a 10 mm.
 
 Lo que Handy hace con eso:
 
 - **Franjas de no perforar.** Sobre cada toma e interruptor se dibuja una franja roja de 20 cm de ancho, de piso a techo: por ahí suele subir o bajar la tubería. Si un mueble alto o colgado se fija al muro sobre una franja, avisa (`drill-band`).
-- **Puntos tapados.** Si un mueble queda delante de una toma o un interruptor, avisa (`point-covered`). Para un interruptor dice que no se podrá accionar.
+- **Puntos tapados.** Si un mueble queda delante de una toma o un interruptor, avisa (`point-covered`). Para un interruptor dice que no se podrá accionar. Hay una excepción: la toma que queda detrás de un electrodoméstico empotrado en ese mueble, como el horno dentro de "Bajo horno". Es la toma de ese aparato y el mueble ya lleva su recorte.
 - **Zonas húmedas.** En cocina, baño, lavadero, patio y similares, las tomas salen con protección de falla a tierra (GFCI).
 - **Reparto de tomas.** "reparte las tomas" recorre los tramos libres de muro (sin puertas, columnas ni muebles) y pone las necesarias para que ningún punto del muro quede a más de 1,8 m de una.
+- **Tomas de la cocina.** La orden "cocina", con "y tomas" o "con tomas", pone las de sus aparatos y las del mesón. Las reglas están en [muebles.md](muebles.md), "Tomas de la cocina". "toma de cocina a 1 m de la izquierda" es otra cosa: una toma suelta en ese muro.
 - **No deja** poner un punto dentro de una puerta o una ventana, ni en un tramo tapado por una columna, ni una luz dentro de una columna.
 - **Costo.** Cada habitación con puntos suma al presupuesto: tomas, interruptores, rosetas, una caja por punto, y un estimado de tubería y cable. La tubería se estima desde cada punto hasta el techo y de ahí a la luz más cercana; el cable son tres hilos por tubo más un 10 %.
 

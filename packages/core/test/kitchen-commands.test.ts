@@ -266,7 +266,8 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(two.r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800. Altos: Alto 1 600 · Alto 2 625 · Alto 3 625 · Alto 4 800.")).toBe(true);
     expect(two.r.message).toContain("Queda un remate de 125 mm a 750 mm de la izquierda");
     expect(two.r.message).toContain("Junto a un aparato que sobresale, el mueble lleva una sola puerta que abre hacia el otro lado.");
-    expect(two.r.message.endsWith("Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica).")).toBe(true);
+    // Después de lo que falta, la frase que enseña a pedir las tomas con la cocina.
+    expect(two.r.message.endsWith('Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica). Para que la cocina ponga las tomas, agrégale "y tomas" a la orden.')).toBe(true);
     expect(two.w.items).toHaveLength(10);
     expect(two.w.items[0].name).toBe("Bajo lavaplatos");
     expect(two.r.select).toEqual({ kind: "item", itemId: two.w.items[0].id });

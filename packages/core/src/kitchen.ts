@@ -1,6 +1,7 @@
 import type { CabinetParams } from "./generators/cabinet.js";
 import { APPLIANCES, NEED_NAME, missingConnections } from "./appliances.js";
-import { checkWorld, freeWallRuns, getRoom, itemBox, placeCabinet, WALL_NAMES, type ElectricPoint, type PlacedItem, type WallSide, type World } from "./world.js";
+import { addPoint, POINT_HEIGHT } from "./electrical.js";
+import { blockOnWall, checkWorld, effectiveOpenings, freeWallRuns, getRoom, itemBox, placeCabinet, wallLength, WALL_NAMES, type ElectricPoint, type PlacedItem, type Room, type WallSide, type World } from "./world.js";
 
 /**
  * Cocina lineal por módulos sobre un muro: bajos con mesón y altos, acomodados a los puntos de agua y gas
@@ -17,6 +18,8 @@ export interface KitchenOptions {
   uppers?: boolean;
   /** Electrodomésticos a los que la cocina les reserva sitio. De cada tipo se usa el primero de la lista. */
   appliances?: KitchenApplianceOption[];
+  /** Con sus tomas: una detrás de cada aparato nuevo que la pide y las del mesón. Por defecto no. */
+  outlets?: boolean;
 }
 
 /** Lo que la cocina acomoda: nevera, lavavajillas, horno y estufa de piso. */
@@ -31,7 +34,9 @@ export interface KitchenApplianceOption {
 
 export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" | "drawers" | "base" | "upper"; offset: number; elevation: number; params: CabinetParams }
 export interface KitchenAppliance { type: string; name: string; offset: number; elevation: number; params: { width: number; height: number; depth: number }; /** Ya estaba en el muro: no se coloca otra vez. */ existingId?: string }
-export interface KitchenPlan { wall: WallSide; from: number; length: number; modules: KitchenModule[]; /** Aparatos nuevos y los que ya estaban dentro de la fila, por `offset`. */ appliances: KitchenAppliance[]; skipped: { type: KitchenApplianceType; reason: string }[]; notes: string[] }
+/** Toma nueva de la cocina, con protección GFCI. `for` es el nombre del aparato al que sirve; las del mesón no lo llevan. */
+export interface KitchenPoint { name: string; offset: number; height: number; for?: string }
+export interface KitchenPlan { wall: WallSide; from: number; length: number; modules: KitchenModule[]; /** Aparatos nuevos y los que ya estaban dentro de la fila, por `offset`. */ appliances: KitchenAppliance[]; skipped: { type: KitchenApplianceType; reason: string }[]; /** Tomas nuevas, de izquierda a derecha: primero las de los aparatos y luego las del mesón. Vacío si no se pidieron. */ points: KitchenPoint[]; notes: string[] }
 
 /**
  * Medidas de costumbre: bajos de 90 cm de alto y 60 de fondo; altos de 70 x 35, a 1,5 m del piso.
@@ -74,6 +79,95 @@ function splitBeside(length: number, touchL: boolean, touchR: boolean): number[]
   const rest = length - (touchL ? KITCHEN.oneDoorMax : 0) - (touchR ? KITCHEN.oneDoorMax : 0);
   if (rest >= KITCHEN.minModule) return [...(touchL ? [KITCHEN.oneDoorMax] : []), ...split(rest), ...(touchR ? [KITCHEN.oneDoorMax] : [])];
   return split(length, KITCHEN.oneDoorMax);
+}
+
+/**
+ * Tomas de la cocina: altura de la de cada aparato; 60 mm de margen a los bordes del aparato; 50 cm de un punto de gas a una altura parecida
+ * (la regla del aviso `gas-near-electric`); sobre el mesón, una cada 1,2 m en zonas de 30 cm o más; y no repite una toma de mesón que ya esté a menos de 60 cm.
+ */
+const OUTLET_HEIGHT: Record<string, number> = { fridge: 1200, dishwasher: 300, oven: 300 };
+const OUTLETS = { edge: 60, gasClear: 500, every: 1200, minZone: 300, sameWithin: 600, sameFrom: 950, sameTo: 1450, wallEnd: 50, openingClear: 40 } as const;
+const OUTLET_NOTE = "Al colgar los altos, no perfores en la vertical de las tomas: por ahí sube la tubería.";
+const OUTLET_HINT = 'Para que la cocina ponga las tomas, agrégale "y tomas" a la orden.';
+const listed = (xs: (string | number)[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}` : `${xs[0] ?? ""}`);
+
+/** Por qué no se pudo poner una toma, dicho corto a partir del rechazo de `addPoint`. */
+function outletRefusal(message: string): string {
+  const what = message.match(/^Ahí está (la ventana|la puerta|el paso)/);
+  if (what) return `Ahí está ${what[1]}.`;
+  const block = message.match(/lo tapa (.+)\.$/);
+  if (block) return `Ese tramo del muro lo tapa ${block[1]}.`;
+  if (/^La altura debe estar/.test(message)) return "El cuarto es muy bajo para esa altura.";
+  if (/^No cabe: /.test(message)) return "Queda a menos de 50 mm del extremo del muro.";
+  return message;
+}
+
+/**
+ * Tomas de una cocina ya calculada: una detrás de cada aparato nuevo que la pide y no la tiene, y las del mesón.
+ * Cada una se ensaya en una copia de la habitación, que se devuelve con las tomas puestas; la que no se puede poner se omite y se dice.
+ */
+function planOutlets(world: World, room: Room, wall: WallSide, modules: KitchenModule[], fresh: KitchenAppliance[], ranges: [number, number][]): { points: KitchenPoint[]; said: string[]; room: Room } {
+  const copy: Room = { ...room, points: [...(room.points ?? [])] };
+  const scratch: World = { ...world, rooms: world.rooms.map((r) => (r === room ? copy : r)) };
+  const onWall = (room.points ?? []).filter((p): p is WallPoint & { height: number } => p.wall === wall && p.offset !== undefined && p.height !== undefined);
+  /** Puntos de gas del muro que chocan con una toma a esa altura. */
+  const gasAt = (height: number) => onWall.filter((p) => p.kind === "gas" && Math.abs(p.height - height) < OUTLETS.gasClear).map((p) => p.offset);
+  const said: string[] = [];
+  /** Ensaya la toma; si no se puede, devuelve el motivo. */
+  const put = (p: KitchenPoint): string | undefined => {
+    try { addPoint(scratch, room.id, { kind: "outlet", name: p.name, wall, offset: p.offset, height: p.height, gfci: true }); return undefined; } catch (e) { return outletRefusal((e as Error).message); }
+  };
+
+  // De los aparatos: detrás de cada uno, en su eje. Junto al gas se corre dentro del ancho del aparato, hacia el lado que la aleja.
+  const own: KitchenPoint[] = [];
+  let served = 0; // sitios que ya tienen su toma en el muro
+  for (const a of fresh.slice().sort((x, y) => x.offset - y.offset)) {
+    const height = OUTLET_HEIGHT[a.type];
+    if (height === undefined || !APPLIANCES[a.type]?.needs.includes("outlet")) continue;
+    const box = itemBox(room, { id: "", name: "", roomId: room.id, kind: "appliance", wall, offset: a.offset, elevation: a.elevation, params: a.params });
+    if (!missingConnections(room, a.type, box).includes("outlet")) { served++; continue; }
+    const name = `Toma · ${a.name.toLowerCase()}`, axis = Math.round(a.offset + a.params.width / 2);
+    const gas = gasAt(height), clear = (x: number) => gas.every((g) => Math.abs(x - g) >= OUTLETS.gasClear);
+    const lo = a.offset + OUTLETS.edge, hi = a.offset + a.params.width - OUTLETS.edge;
+    const at = clear(axis) ? axis : gas.flatMap((g) => [g - OUTLETS.gasClear, g + OUTLETS.gasClear]).filter((x) => x >= lo && x <= hi && clear(x)).sort((x, y) => Math.abs(x - axis) - Math.abs(y - axis))[0];
+    if (at === undefined) { said.push(`${name}: sin poner. Detrás de ${a.name} quedaría a menos de 50 cm del punto de gas.`); continue; }
+    const point: KitchenPoint = { name, offset: at, height, for: a.name }, bad = put(point);
+    if (bad) { said.push(`${name}: sin poner. ${bad}`); continue; }
+    own.push(point);
+    if (at !== axis) said.push(`${name}: va ${Math.abs(at - axis)} mm a la ${at > axis ? "derecha" : "izquierda"} del eje de ${a.name}, para quedar a 50 cm del punto de gas.`);
+  }
+
+  // Del mesón: zonas útiles de cada tramo, y en cada una las tomas en los centros de partes iguales.
+  const height = POINT_HEIGHT.counter, len = wallLength(room, wall);
+  const cuts: [number, number][] = [
+    [-Infinity, OUTLETS.wallEnd], [len - OUTLETS.wallEnd, Infinity],
+    ...modules.filter((m) => m.role === "sink" || m.role === "stove").map((m): [number, number] => [m.offset, m.offset + m.params.width]),
+    ...ranges,
+    ...gasAt(height).map((g): [number, number] => [g - OUTLETS.gasClear, g + OUTLETS.gasClear]),
+    ...effectiveOpenings(world, room, wall).filter((o) => height > o.sill - OUTLETS.openingClear && height < o.sill + o.height + OUTLETS.openingClear).map((o): [number, number] => [o.offset - OUTLETS.openingClear, o.offset + o.width + OUTLETS.openingClear]),
+    ...(room.blocks ?? []).flatMap((b): [number, number][] => { const span = blockOnWall(room, b, wall); return span && height < (b.height ?? room.height) ? [span] : []; }),
+  ];
+  let zones = modules.filter((m) => m.params.countertop?.span).map((m): [number, number] => [m.offset, m.offset + m.params.countertop!.span!]);
+  for (const [c0, c1] of cuts) zones = zones.flatMap(([a, b]): [number, number][] => (c1 <= a || c0 >= b ? [[a, b]] : ([[a, c0], [c1, b]] as [number, number][]).filter(([x, y]) => y > x)));
+  const counter: KitchenPoint[] = [], failed = new Map<string, number>();
+  for (const [a, b] of zones.sort((x, y) => x[0] - y[0])) {
+    const long = b - a;
+    if (long < OUTLETS.minZone) continue;
+    const n = Math.ceil(long / OUTLETS.every);
+    for (let i = 0; i < n; i++) {
+      let offset = Math.round(a + (long * (2 * i + 1)) / (2 * n));
+      // Una sola toma en la zona: si ahí cae la toma nueva de un aparato, va en su misma vertical y un solo tubo sirve a las dos.
+      const below = n === 1 ? own.filter((p) => p.offset >= a && p.offset <= b).sort((x, y) => Math.abs(x.offset - offset) - Math.abs(y.offset - offset))[0] : undefined;
+      if (below) offset = below.offset;
+      if (onWall.some((p) => p.kind === "outlet" && p.height >= OUTLETS.sameFrom && p.height <= OUTLETS.sameTo && Math.abs(p.offset - offset) < OUTLETS.sameWithin)) { served++; continue; }
+      const point: KitchenPoint = { name: "Toma · mesón", offset, height }, bad = put(point);
+      if (bad) failed.set(bad, (failed.get(bad) ?? 0) + 1); else counter.push(point);
+    }
+  }
+  for (const [why, n] of failed) said.push(`Toma · mesón: ${n} sin poner. ${why}`);
+  // Se pidieron y no salió ninguna: se dice por qué, para que no parezca que la orden no se entendió.
+  if (!own.length && !counter.length && !said.length) said.push(served ? "No puse tomas nuevas: las que ya están en el muro alcanzan." : "No puse tomas nuevas: no quedó sitio libre para ellas sobre el mesón.");
+  return { points: [...own, ...counter], said, room: copy };
 }
 
 /** Calcula la cocina sin tocar el mundo. Lanza un error si el pedido no es válido o si en ese muro no cabe ni un módulo. */
@@ -135,7 +229,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
   const boxAt = (offset: number, elevation: number, params: KitchenAppliance["params"]) => itemBox(room, { id: "", name: "", roomId: room.id, kind: "appliance", wall: opts.wall, offset, elevation, params });
 
   /** Un intento con los aparatos de `want`. Sin ningún mueble, `null`. */
-  const attempt = (want: Map<KitchenApplianceType, KitchenApplianceOption>): Pick<KitchenPlan, "modules" | "appliances" | "notes" | "skipped"> | null => {
+  const attempt = (want: Map<KitchenApplianceType, KitchenApplianceOption>): Pick<KitchenPlan, "modules" | "appliances" | "points" | "notes" | "skipped"> | null => {
     const notes: string[] = [], appliances: KitchenAppliance[] = [], skipped: Skipped[] = [];
     let ovenNote = false;
     const skip = (type: KitchenApplianceType, reason: string) => skipped.push({ type, reason });
@@ -420,11 +514,18 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     if (bare) notes.push("Entre dos aparatos que sobresalen, el mueble va abierto, sin puertas.");
     if (ovenNote) notes.push("Bajo horno: al fondo se le hace un recorte para el enchufe y la ventilación del horno.");
 
-    // Conexiones que faltan, en una sola frase: la cocina no crea tomas ni puntos.
-    const lacking = appliances.map((a) => ({ name: a.name, needs: missingConnections(room, a.type, boxAt(a.offset, a.elevation, a.params)) })).filter((l) => l.needs.length);
+    // Tomas, solo si se piden: las de los aparatos nuevos y las del mesón. No mueven ningún mueble.
+    const wired = opts.outlets ? planOutlets(world, room, opts.wall, modules, appliances, [...old, ...slots.filter((s) => s.kind === "new")].filter((s) => s.type === "range").map((s): [number, number] => [s.boxA, s.boxB])) : undefined;
+    // La nota de no perforar solo va si la cocina trae altos que colgar.
+    if (wired) notes.push(...(wired.points.length && modules.some((m) => m.role === "upper") ? [OUTLET_NOTE] : []), ...wired.said);
+
+    // Conexiones que faltan, en una sola frase, contando las tomas del plan. La cocina no crea puntos de agua ni de gas.
+    const wiredRoom = wired?.room ?? room;
+    const lacking = appliances.map((a) => ({ name: a.name, needs: missingConnections(wiredRoom, a.type, boxAt(a.offset, a.elevation, a.params)) })).filter((l) => l.needs.length);
     if (lacking.length) notes.push(`Falta por conectar: ${lacking.map((l) => `${l.name} (${l.needs.map((k) => NEED_NAME[k]).join(", ")})`).join("; ")}.`);
+    if (!wired && lacking.some((l) => l.needs.includes("outlet"))) notes.push(OUTLET_HINT);
     const reused = slots.filter((s) => s.kind === "old").map((s): KitchenAppliance => ({ type: s.type, name: s.name, offset: s.item!.offset, elevation: s.item!.elevation, params: { width: s.item!.params.width, height: s.item!.params.height, depth: s.item!.params.depth }, existingId: s.item!.id }));
-    return { modules, appliances: [...appliances, ...reused].sort((x, y) => x.offset - y.offset), notes, skipped };
+    return { modules, appliances: [...appliances, ...reused].sort((x, y) => x.offset - y.offset), points: wired?.points ?? [], notes, skipped };
   };
 
   // Un aparato que no cabe no detiene la orden: la cocina sale sin él y lo dice.
@@ -441,21 +542,25 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
   if (!out && wanted.size) { for (const t of wanted.keys()) pre.push({ type: t, reason: `${APPLIANCES[t].label}: sin colocar. No quedaría ni un mueble en la cocina.` }); wanted.clear(); out = attempt(wanted); }
   if (!out) throw new Error(`En ese tramo no queda sitio ni para un módulo de ${KITCHEN.minModule} mm.`);
   const skipped = [...pre, ...out.skipped];
-  return { wall: opts.wall, from, length, modules: out.modules, appliances: out.appliances, skipped, notes: [...head, ...skipped.map((s) => s.reason), ...rest, ...out.notes] };
+  return { wall: opts.wall, from, length, modules: out.modules, appliances: out.appliances, skipped, points: out.points, notes: [...head, ...skipped.map((s) => s.reason), ...rest, ...out.notes] };
 }
 
-/** Coloca la cocina en el mundo: primero los muebles y luego los aparatos nuevos. Si algo no se puede colocar, no queda nada. */
-export function buildKitchen(world: World, opts: KitchenOptions): { plan: KitchenPlan; items: PlacedItem[] } {
+/** Coloca la cocina en el mundo: primero los muebles, luego los aparatos nuevos y al final las tomas del plan. Si algo no se puede colocar, no queda nada. */
+export function buildKitchen(world: World, opts: KitchenOptions): { plan: KitchenPlan; items: PlacedItem[]; points: ElectricPoint[] } {
   const plan = planKitchen(world, opts);
-  const before = world.items.length;
+  const room = getRoom(world, opts.roomId);
+  const before = world.items.length, pointsBefore = room.points;
   try {
     const items = [
       ...plan.modules.map((m) => placeCabinet(world, { roomId: opts.roomId, wall: opts.wall, offset: m.offset, elevation: m.elevation, name: m.name, params: m.params })),
       ...plan.appliances.filter((a) => !a.existingId).map((a) => placeCabinet(world, { roomId: opts.roomId, wall: opts.wall, offset: a.offset, elevation: a.elevation, name: a.name, params: a.params, appliance: { type: a.type } })),
     ];
-    return { plan, items };
+    const points = plan.points.map((p) => addPoint(world, opts.roomId, { kind: "outlet", name: p.name, wall: opts.wall, offset: p.offset, height: p.height, gfci: true }));
+    return { plan, items, points };
   } catch (e) {
     world.items.length = before;
+    // `addPoint` cambia la lista por una nueva: devolver la de antes deja los puntos como estaban, también si no había lista.
+    if (pointsBefore) room.points = pointsBefore; else delete room.points;
     throw e;
   }
 }
@@ -471,10 +576,17 @@ export function describeKitchen(plan: KitchenPlan): string[] {
     ...bases.map((m) => ({ at: m.offset, text: `${m.name} ${m.params.width}${housed(m) ? ` (con ${housed(m)!.name})` : ""}` })),
     ...plan.appliances.filter((a) => !bases.some((m) => housed(m) === a)).map((a) => ({ at: a.offset, text: `${a.name} ${a.params.width}${a.existingId ? " (ya estaba)" : ""}` })),
   ].sort((x, y) => x.at - y.at);
+  // Tomas nuevas: la de cada aparato con su sitio y su altura, y las del mesón juntas.
+  const own = plan.points.filter((p) => p.for), counter = plan.points.filter((p) => !p.for);
+  const outlets = [
+    ...own.map((p, i) => `${p.for!.toLowerCase()} a ${p.offset}${i ? "" : " mm de la izquierda"} y ${p.height}${i ? "" : " del piso"}`),
+    ...(counter.length ? [`${counter.length} sobre el mesón a ${counter[0].height} del piso, a ${listed(counter.map((p) => p.offset))} mm${own.length ? "" : " de la izquierda"}`] : []),
+  ];
   return [
     `Cocina de ${plan.length} mm en el ${WALL_NAMES[plan.wall]}, desde ${plan.from} mm de la izquierda: ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}` : parts[0]}.`,
     plan.appliances.length ? `De izquierda a derecha: ${row.map((r) => r.text).join(" · ")}.` : `Bajos: ${bases.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`,
     ...(uppers.length ? [`Altos: ${uppers.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`] : []),
+    ...(outlets.length ? [`Tomas nuevas, con protección GFCI: ${outlets.join("; ")}.`] : []),
     ...plan.notes,
   ];
 }

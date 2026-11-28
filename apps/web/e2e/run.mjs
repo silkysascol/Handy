@@ -615,7 +615,7 @@ test("cocina con electrodomésticos: reserva sitio para nevera, lavavajillas y h
   const said = await h.say("cocina con nevera y lavavajillas");
   const since = Date.now();
   assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
-  assert.match(said, /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\.$/);
+  assert.match(said, /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, agrégale "y tomas" a la orden\.$/);
   let items = await mine();
   assert.equal(items.length, 10);
   assert.deepEqual(items.filter((i) => i.kind === "appliance").map((a) => [a.name, a.appliance.type, a.offset, a.params.width]), [["Nevera", "fridge", 25, 700], ["Lavavajillas", "dishwasher", 1675, 600]]);
@@ -705,6 +705,97 @@ test("cocina con electrodomésticos: reserva sitio para nevera, lavavajillas y h
   // Deshacer se lleva también el horno y su mueble.
   await h.page.click("#undo");
   await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+});
+
+test("cocina con tomas: pone las de los aparatos y las del mesón, suben el precio, no queda aviso de toma faltante y Deshacer se lleva todo", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  /** La habitación tal como quedó en el archivo del mundo. */
+  const onFile = () => app.readWorld().rooms.find((r) => r.id === room.id);
+  const outlets = (r) => (r.points ?? []).filter((p) => p.kind === "outlet").map((p) => [p.name, p.wall, p.offset, p.height, p.gfci]);
+  /** Espera a que el precio de la esquina sea el del mundo de ahora, y lo devuelve con su grupo eléctrico. */
+  const priced = async () => {
+    const w = await h.world();
+    await h.page.waitForFunction(([items, points]) => new RegExp(`(^|\\D)${items} mueble\\(s\\).*\\D${points} punto\\(s\\) de instalación`).test(document.getElementById("price-sub").textContent), [w.items.length, w.rooms.reduce((a, r) => a + (r.points?.length ?? 0), 0)]);
+    return h.page.evaluate(() => { const q = window.__handy.getQuote(); return { subtotal: q.subtotal, electrical: q.groups.electrical, shown: document.getElementById("price-total").textContent }; });
+  };
+  await sel(north); await h.say("punto de lavaplatos a 1,2 m de la izquierda");
+  await sel(north); await h.say("punto de gas a 1,1 m de la derecha");
+
+  // Primero la misma cocina sin tomas: dice cuáles faltan y cómo pedirlas, y da el precio con el que se compara.
+  await sel(north); await hush();
+  assert.match(await h.say("cocina con nevera y lavavajillas"), /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, agrégale "y tomas" a la orden\.$/);
+  const plain = (await mine()).map((i) => [i.name, i.kind, i.offset, i.elevation, i.params.width]);
+  assert.equal(plain.length, 10);
+  assert.deepEqual(outlets(onFile()), []);
+  const before = await priced();
+  assert.equal(before.electrical, 0);
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+
+  // La orden con tomas está entre los ejemplos del muro, y deja la misma cocina con sus tomas.
+  await hush();
+  assert.equal(await h.page.locator(".ex", { hasText: "cocina con nevera, lavavajillas y tomas" }).count(), 1);
+  const said = await h.say("cocina con nevera, lavavajillas y tomas");
+  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
+  assert.match(said, /Tomas nuevas, con protección GFCI: nevera a 375 mm de la izquierda y 1200 del piso; lavavajillas a 1975 y 300; 2 sobre el mesón a 1100 del piso, a 1975 y 3675 mm\./);
+  assert.doesNotMatch(said, /Falta por conectar|agrégale/);
+  assert.deepEqual((await mine()).map((i) => [i.name, i.kind, i.offset, i.elevation, i.params.width]), plain);
+  // En el archivo del mundo: una detrás de cada aparato y dos sobre el mesón, todas con protección; los puntos de agua y de gas siguen como estaban.
+  assert.deepEqual(outlets(onFile()), [["Toma · nevera", "north", 375, 1200, true], ["Toma · lavavajillas", "north", 1975, 300, true], ["Toma · mesón", "north", 1975, 1100, true], ["Toma · mesón", "north", 3675, 1100, true]]);
+  assert.deepEqual(onFile().points.filter((p) => p.kind !== "outlet").map((p) => [p.kind, p.offset]), [["water", 1100], ["drain", 1200], ["gas", 2900]]);
+  assert.equal(onFile().points.length, 7);
+  // Se ven como cualquier otra: en la lista bajo su muro, con su franja de no perforar, y la del mesón se selecciona con un clic en la vista.
+  assert.equal(await h.page.locator(".node", { hasText: "Toma · nevera" }).count(), 1);
+  assert.equal(await h.page.locator(".node", { hasText: "Toma · mesón" }).count(), 2);
+  await h.page.click("#toast");
+  await h.page.click("#frame");
+  await h.page.waitForTimeout(400);
+  await sel({ kind: "world" });
+  const at = await h.page.evaluate((r) => window.__handy.pointScreen(r, "toma-meson-2"), room.id);
+  await h.page.mouse.click(at.x, at.y);
+  assert.deepEqual(await h.selection(), { kind: "point", roomId: room.id, pointId: "toma-meson-2" });
+  assert.match(await h.page.textContent("#props"), /Desde la izquierda\s*3\.675 mm\s*Del piso\s*1\.100 mm\s*Protección GFCI\s*sí/);
+  assert.ok((await h.page.evaluate(() => window.__handy.bands())) >= 1);
+
+  // El precio sube frente a la misma cocina sin tomas, y lo que sube es el grupo eléctrico.
+  const after = await priced();
+  assert.ok(after.electrical > 0, `el grupo eléctrico quedó en ${after.electrical}`);
+  assert.ok(after.subtotal > before.subtotal, `el precio no subió: ${before.subtotal} → ${after.subtotal}`);
+  assert.ok(Math.abs((after.subtotal - before.subtotal) - after.electrical) < 0.02, `la diferencia (${after.subtotal - before.subtotal}) no es el costo eléctrico (${after.electrical})`);
+  assert.notEqual(after.shown, before.shown);
+  await h.page.hover("#price");
+  await h.page.waitForFunction(() => /Eléctrico/.test(document.getElementById("price-pop").textContent));
+  assert.match(await h.page.textContent("#price-pop"), /Cocineta · Toma con protección de falla a tierra \(GFCI\) × 4/);
+  await h.page.mouse.move(5, 300);
+
+  // No queda aviso de toma faltante, ni de toma junto al gas, junto al agua o tapada.
+  await sel({ kind: "room", roomId: room.id });
+  await h.page.waitForTimeout(300);
+  const warnings = await h.page.evaluate(() => document.getElementById("props").textContent + document.getElementById("issues").textContent);
+  assert.doesNotMatch(warnings, /no tiene una toma eléctrica|a menos de 50 cm de|falla a tierra|tapa toma/);
+
+  // Deshacer se lleva muebles, aparatos y tomas de un golpe; los puntos de agua y de gas, que se pusieron antes, se quedan.
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  await h.page.waitForFunction(() => /Deshecho/.test(document.getElementById("toast").textContent));
+  assert.deepEqual(outlets((await h.world()).rooms.find((r) => r.id === room.id)), []);
+  assert.deepEqual(outlets(onFile()), []);
+  assert.deepEqual(onFile().points.map((p) => p.kind), ["water", "drain", "gas"]);
+  assert.equal(app.readWorld().items.filter((i) => i.roomId === room.id).length, 0);
+  assert.equal(await h.page.locator(".node", { hasText: "Toma · " }).count(), 0);
+  assert.equal((await priced()).electrical, 0);
+
+  // Y "toma de cocina" es una toma suelta en ese muro, no otra cocina.
+  await sel(north); await hush();
+  assert.match(await h.say("toma de cocina a 1 m de la izquierda"), /^Toma en el muro norte, a 1000 mm de la izquierda y 300 mm del piso\./);
+  assert.equal((await mine()).length, 0);
+  assert.deepEqual(outlets(onFile()).map((p) => p.slice(0, 4)), [["Toma", "north", 1000, 300]]);
 });
 
 test("electrodomésticos: se colocan por nombre, avisan de conexiones y espacio, y reemplazan un mueble", async ({ h }) => {

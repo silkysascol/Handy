@@ -442,7 +442,7 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
     "world_kitchen",
     {
       title: "Cocina lineal por módulos",
-      description: "Propone, y con apply coloca, una cocina sobre un muro: bajos de 90 x 60 con un mesón corrido, y altos de 70 x 35 a 1,5 m. Centra el módulo del lavaplatos sobre su desagüe y el de la estufa sobre su punto de gas (ponlos antes con world_add_fixture), pone la cajonera junto a la estufa, respeta ventanas y deja libre para la campana. Sin apply solo devuelve la propuesta, para mostrársela al usuario antes de colocar nada. Es un punto de partida: cada módulo se ajusta después con world_update_item o world_command. Con appliances reserva sitio y coloca como volúmenes de referencia: fridge en una punta, dishwasher junto al lavaplatos bajo el mesón, oven en un mueble junto a la estufa y range (estufa de piso) sobre el punto de gas. Respeta y no repite los aparatos que ya estén en ese muro. Lo que no cabe vuelve en plan.skipped con su motivo. No crea tomas: los avisos dicen cuáles faltan.",
+      description: "Propone, y con apply coloca, una cocina sobre un muro: bajos de 90 x 60 con un mesón corrido, y altos de 70 x 35 a 1,5 m. Centra el módulo del lavaplatos sobre su desagüe y el de la estufa sobre su punto de gas (ponlos antes con world_add_fixture), pone la cajonera junto a la estufa, respeta ventanas y deja libre para la campana. Sin apply solo devuelve la propuesta, para mostrársela al usuario antes de colocar nada. Es un punto de partida: cada módulo se ajusta después con world_update_item o world_command. Con appliances reserva sitio y coloca como volúmenes de referencia: fridge en una punta, dishwasher junto al lavaplatos bajo el mesón, oven en un mueble junto a la estufa y range (estufa de piso) sobre el punto de gas. Respeta y no repite los aparatos que ya estén en ese muro. Lo que no cabe vuelve en plan.skipped con su motivo. Con outlets: true la cocina propone también sus tomas, todas con protección GFCI, en plan.points: una detrás de cada aparato nuevo que la pide y no tiene una a un metro (nevera a 1200 mm del piso, lavavajillas y horno a 300), y sobre el mesón a 1100 mm, una cada 1,2 m, fuera del lavaplatos y de la estufa, a 50 cm o más de un punto de gas y sin repetir las que ya estén. No mueven ningún mueble, y la que no se puede poner se omite y una nota dice por qué. Con apply las coloca junto con la cocina y devuelve sus ids en pointIds. Sin outlets la cocina sale sin tomas nuevas: los avisos y la nota \"Falta por conectar\" dicen cuáles faltan (esa nota le sugiere al usuario agregar \"y tomas\" a su orden: aquí es outlets: true). No crea interruptores, luces ni la toma de la campana, y no agrega tomas a una cocina ya armada. Son alturas de práctica común: la instalación la valida un electricista.",
       inputSchema: {
         roomId: z.string(), wall,
         from: z.number().int().min(0).optional().describe("Dónde arranca, en mm desde la izquierda del muro. Por defecto, el tramo libre más largo"),
@@ -453,19 +453,20 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
           width: z.number().int().min(450).max(1000).optional().describe("Ancho real en mm, si el usuario lo sabe: nevera 500 a 1000, lavavajillas 450 a 600, estufa de piso 500 a 900"),
           side: z.enum(["left", "right"]).optional().describe("Solo fridge: punta de la cocina. Por defecto la escoge Handy"),
         })).max(4).default([]).describe("Electrodomésticos a los que la cocina les reserva sitio"),
-        apply: z.boolean().default(false).describe("true = colocar los módulos en el mundo; false = solo proponer"),
+        outlets: z.boolean().default(false).describe("true = la cocina pone también sus tomas, con protección GFCI: las de los aparatos nuevos y las del mesón. false = sin tomas"),
+        apply: z.boolean().default(false).describe("true = colocar los módulos, los aparatos y las tomas en el mundo; false = solo proponer"),
       },
     },
-    async ({ roomId, wall: w, from, length, uppers, appliances, apply }) => {
+    async ({ roomId, wall: w, from, length, uppers, appliances, outlets, apply }) => {
       const world = store.load();
       if (!apply) {
-        const plan = planKitchen(world, { roomId, wall: w, from, length, uppers, appliances });
+        const plan = planKitchen(world, { roomId, wall: w, from, length, uppers, appliances, outlets });
         return text([...describeKitchen(plan), "Propuesta sin colocar. Para colocarla, repite con apply: true."].join("\n"), { plan, applied: false });
       }
-      const { plan, items } = buildKitchen(world, { roomId, wall: w, from, length, uppers, appliances });
+      const { plan, items, points } = buildKitchen(world, { roomId, wall: w, from, length, uppers, appliances, outlets });
       store.save(world);
       const issues = checkWorld(world).filter((i) => items.some((it) => it.id === i.itemId));
-      return text([...describeKitchen(plan), `Colocados: ${items.map((i) => i.id).join(", ")}.`, ...issues.map((i) => `[${i.level}] ${i.message}`)].join("\n"), { plan, applied: true, itemIds: items.map((i) => i.id), issues });
+      return text([...describeKitchen(plan), `Colocados: ${items.map((i) => i.id).join(", ")}.`, ...(points.length ? [`Tomas: ${points.map((p) => p.id).join(", ")}.`] : []), ...issues.map((i) => `[${i.level}] ${i.message}`)].join("\n"), { plan, applied: true, itemIds: items.map((i) => i.id), pointIds: points.map((p) => p.id), issues });
     },
   );
 

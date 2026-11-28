@@ -252,6 +252,46 @@ describe("Handy MCP server", () => {
     for (const id of [...fridgePlaced.data.itemIds, dishwasher.data.item.id]) await call("world_remove_item", { itemId: id });
     expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge - 1);
 
+    // Cocina con sus tomas: sin pedirlas no hay ninguna; con outlets la propuesta las trae y, al colocar, vuelven sus ids.
+    await call("world_add_fixture", { roomId: "dormitorio", fixture: "lavaplatos", wall: "west", offset: 1200 });
+    const pointsBefore = (await call("world_electrical", { roomId: "dormitorio" })).data.points.length;
+    const wiredKitchen = { roomId: "dormitorio", wall: "west", uppers: false, appliances: [{ type: "fridge" }] };
+    const unwired = await call("world_kitchen", wiredKitchen);
+    expect(unwired.data.plan.points).toEqual([]);
+    expect(unwired.text).toContain('Falta por conectar: Nevera (una toma eléctrica).\nPara que la cocina ponga las tomas, agrégale "y tomas" a la orden.');
+    const wiredProposal = await call("world_kitchen", { ...wiredKitchen, outlets: true });
+    expect(wiredProposal.isError, wiredProposal.text).toBeFalsy();
+    expect(wiredProposal.data.applied).toBe(false);
+    expect(wiredProposal.data.plan.points).toEqual([{ name: "Toma · nevera", offset: 375, height: 1200, for: "Nevera" }, { name: "Toma · mesón", offset: 2044, height: 1100 }, { name: "Toma · mesón", offset: 2781, height: 1100 }]);
+    expect(wiredProposal.text).toContain("\nTomas nuevas, con protección GFCI: nevera a 375 mm de la izquierda y 1200 del piso; 2 sobre el mesón a 1100 del piso, a 2044 y 2781 mm.\n");
+    expect(wiredProposal.text).not.toContain("Falta por conectar");
+    // Las tomas no mueven nada, y proponer no las crea.
+    expect([wiredProposal.data.plan.modules, wiredProposal.data.plan.appliances]).toEqual([unwired.data.plan.modules, unwired.data.plan.appliances]);
+    expect((await call("world_electrical", { roomId: "dormitorio" })).data.points.length).toBe(pointsBefore);
+    const electricalBefore = (await call("world_quote")).data.groups.electrical;
+    const wiredPlaced = await call("world_kitchen", { ...wiredKitchen, outlets: true, apply: true });
+    expect(wiredPlaced.data.applied).toBe(true);
+    expect(wiredPlaced.data.pointIds).toEqual(["toma-nevera", "toma-meson", "toma-meson-2"]);
+    expect(wiredPlaced.text).toContain("\nTomas: toma-nevera, toma-meson, toma-meson-2.");
+    expect(wiredPlaced.text).not.toMatch(/no tiene una toma eléctrica/);
+    const wiredPoints = (await call("world_electrical", { roomId: "dormitorio" })).data.points.filter((p: { id: string }) => wiredPlaced.data.pointIds.includes(p.id));
+    expect(wiredPoints.map((p: { kind: string; wall: string; offset: number; height: number; gfci?: boolean }) => [p.kind, p.wall, p.offset, p.height, p.gfci])).toEqual([["outlet", "west", 375, 1200, true], ["outlet", "west", 2044, 1100, true], ["outlet", "west", 2781, 1100, true]]);
+    // Las tomas entran al presupuesto eléctrico.
+    expect((await call("world_quote")).data.groups.electrical).toBeGreaterThan(electricalBefore);
+    // Con la cocina ya armada no hay tramo: el error no deja tomas sueltas.
+    const again = await call("world_kitchen", { ...wiredKitchen, outlets: true, apply: true });
+    expect(again.isError).toBe(true);
+    expect((await call("world_electrical", { roomId: "dormitorio" })).data.points.length).toBe(pointsBefore + 3);
+    for (const id of wiredPlaced.data.itemIds) await call("world_remove_item", { itemId: id });
+    for (const id of [...wiredPlaced.data.pointIds, "agua-lavaplatos", "desague-lavaplatos"]) await call("world_command", { roomId: "dormitorio", pointId: id, text: "quítala" });
+    expect((await call("world_electrical", { roomId: "dormitorio" })).data.points.length).toBe(pointsBefore - 2);
+    // Sin outlets, colocar devuelve la lista de tomas vacía.
+    const unwiredPlaced = await call("world_kitchen", { roomId: "dormitorio", wall: "west", uppers: false, apply: true });
+    expect(unwiredPlaced.data.pointIds).toEqual([]);
+    expect(unwiredPlaced.text).not.toMatch(/Tomas/);
+    for (const id of unwiredPlaced.data.itemIds) await call("world_remove_item", { itemId: id });
+    expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge - 1);
+
     // Electrodomésticos: la IA coloca una lavadora y recibe qué conexiones le faltan.
     const washer = await call("world_place_appliance", { roomId: "dormitorio", wall: "south", offset: 2400, type: "washer", name: "Lavadora LG 19 kg", width: 680, height: 1000, depth: 700 });
     expect(washer.text).toMatch(/Lavadora LG 19 kg \(id: lavadora-lg-19-kg\) de 680 x 1000 x 700 mm en el muro sur/);

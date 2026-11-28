@@ -3,8 +3,8 @@ import type { PriceOffer, PriceProvider } from "./providers/types.js";
 import { unitCost } from "./providers/types.js";
 import type { PriceNeed } from "./pricebook.js";
 import {
-  blockOnWall, distanceToWall, effectiveOpenings, freeWallRuns, getRoom, itemBox, slug, spanOnWall, uniqueId, wallLength, WALL_NAMES,
-  type ElectricPoint, type PointKind, type Room, type WallSide, type World, type WorldIssue,
+  blockOnWall, distanceToWall, effectiveOpenings, freeWallRuns, getRoom, housed, itemBox, slug, spanOnWall, uniqueId, wallLength, WALL_NAMES,
+  type ElectricPoint, type PlacedItem, type PointKind, type Room, type WallSide, type World, type WorldIssue,
 } from "./world.js";
 
 /**
@@ -156,6 +156,13 @@ export function electricalIssues(world: World, room: Room): WorldIssue[] {
     const near = points.find((p) => (p.kind === "outlet" || p.kind === "switch") && p.wall === g.wall && Math.abs(p.offset - g.offset) < 500 && Math.abs(p.height - g.height) < 500);
     if (near) issues.push({ level: "warning", code: "gas-near-electric", roomId: room.id, message: `${near.name} queda a menos de 50 cm de ${g.name.toLowerCase()} en el ${WALL_NAMES[g.wall]} de ${room.name}. Sepáralos: una chispa junto a una fuga de gas es el riesgo que se evita.` });
   }
+  const appliances = world.items.filter((i) => i.roomId === room.id && i.kind === "appliance");
+  /** La toma que queda detrás de un aparato empotrado en ese mueble es la de ese aparato, y el mueble ya lleva su recorte: no está tapada. Solo la toma, y solo detrás del aparato. */
+  const ownOutlet = (item: PlacedItem, wall: WallSide, p: ElectricPoint & { offset: number; height: number }) => p.kind === "outlet" && wall === item.wall && appliances.some((a) => {
+    if (!housed(a, item)) return false;
+    const [a0, a1] = spanOnWall(room, wall, itemBox(room, a));
+    return p.offset >= a0 && p.offset <= a1 && p.height >= a.elevation && p.height <= a.elevation + a.params.height;
+  });
   // Un electrodoméstico delante de su propia toma o de su punto de agua es lo esperado: no se avisa.
   for (const item of world.items.filter((i) => i.roomId === room.id && i.kind !== "appliance")) {
     const box = itemBox(room, item);
@@ -173,6 +180,7 @@ export function electricalIssues(world: World, room: Room): WorldIssue[] {
           else if (p.kind !== "gas" && (cp.drawers ?? 0) > 0 && item.kind === "cabinet" && p.height < item.elevation + (cp.plinthHeight ?? 0) + (cp.drawers ?? 0) * (cp.drawerHeight ?? 200) + 60) issues.push({ level: "warning", code: "service-drawers", itemId: item.id, roomId: room.id, message: `${item.name} tiene cajones justo donde va ${p.name.toLowerCase()}: chocan con el sifón y la tubería. Ese módulo debe ser de puertas, o los cajones más cortos de fondo.` });
           else if (p.kind === "drain" && item.kind === "cabinet" && (cp.shelves ?? 0) > 0) issues.push({ level: "warning", code: "service-shelf", itemId: item.id, roomId: room.id, message: `${item.name} tiene repisa donde va ${p.name.toLowerCase()}: el sifón necesita ese espacio. Quita la repisa de ese cuerpo o hazle un recorte.` });
         } else if (covered) {
+          if (ownOutlet(item, wall, p)) continue;
           issues.push({ level: "warning", code: "point-covered", itemId: item.id, roomId: room.id, message: p.kind === "switch" ? `${item.name} tapa ${p.name.toLowerCase()} del ${WALL_NAMES[wall]} en ${room.name}: no se podrá accionar. Corre el mueble o el interruptor.` : `${item.name} tapa ${p.name.toLowerCase()} del ${WALL_NAMES[wall]} en ${room.name}. Si la necesitas, corre el mueble o hazle un calado en el fondo.` });
         } else if (fixed && p.offset + DRILL_BAND > s0 && p.offset - DRILL_BAND < s1) {
           issues.push({ level: "warning", code: "drill-band", itemId: item.id, roomId: room.id, message: `${item.name} se fija al ${WALL_NAMES[wall]} sobre la vertical de ${p.name.toLowerCase()} (a ${p.offset} mm de la izquierda): por ahí suele pasar la tubería. No perfores en esa franja de ${2 * DRILL_BAND} mm, o comprueba antes con un detector.` });

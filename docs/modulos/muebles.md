@@ -172,6 +172,7 @@ Con un muro seleccionado, "cocina" arma de una vez una cocina lineal sobre el tr
 | "cocina sin altos" | Solo bajos y mesón. También vale "cocina sin muebles altos" o "cocina sin alacenas" |
 | "cocina con nevera y lavavajillas" | Con sitio para esos dos aparatos |
 | "cocina con electrodomésticos" | Con nevera, lavavajillas y horno |
+| "cocina con nevera, lavavajillas y tomas" | Lo mismo, y además con sus tomas. Ver "Tomas de la cocina" |
 
 Se pueden juntar: "cocina de 2,4 m con nevera a la derecha sin altos".
 
@@ -189,7 +190,7 @@ Cómo decide:
 5. **Altos** donde el muro está libre a esa altura: saltan las ventanas, dejan libre sobre la estufa para la campana y no van sobre la nevera, ni sobre otro aparato que pase de 1,2 m de alto. El alto vecino a la nevera también lleva una sola puerta que abre hacia el otro lado.
 6. **Remates.** Un hueco de menos de 30 cm se deja para una regleta, y lo dice.
 
-Queda seleccionado el primer mueble de la fila. Cada módulo es un mueble normal: se ensancha, se le cambian puertas por cajones, se mueve o se quita como cualquier otro, y un "deshacer" quita la cocina entera, con los electrodomésticos que colocó. Después de deshacer queda seleccionado el muro, listo para escribir lo que siga.
+Queda seleccionado el primer mueble de la fila. Cada módulo es un mueble normal: se ensancha, se le cambian puertas por cajones, se mueve o se quita como cualquier otro, y un "deshacer" quita la cocina entera, con los electrodomésticos y las tomas que colocó. Después de deshacer queda seleccionado el muro, listo para escribir lo que siga.
 
 ### Cocina con electrodomésticos
 
@@ -239,9 +240,9 @@ Un ancho fuera de esos límites detiene la orden y no coloca nada: "cocina con n
 
 > Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s) y 4 alto(s). De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800.
 
-Después vienen los altos y las notas. Entre ellas: el remate de 125 mm junto a la nevera, los calados del mesón, la puerta única del alto vecino a la nevera y "Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica)." Es una respuesta larga: en el visor el aviso dura más cuanto más largo es, hasta un minuto, y se cierra con un clic.
+Después vienen los altos y las notas. Entre ellas: el remate de 125 mm junto a la nevera, los calados del mesón, la puerta única del alto vecino a la nevera y, al final, "Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica). Para que la cocina ponga las tomas, agrégale "y tomas" a la orden." Es una respuesta larga: en el visor el aviso dura más cuanto más largo es, hasta un minuto, y se cierra con un clic.
 
-**Conexiones.** La cocina no crea tomas ni puntos de agua o de gas. La línea "Falta por conectar" dice a qué aparato le falta qué, y el aviso `missing-connection` sigue en pantalla hasta que haya una toma a menos de un metro del aparato. Se pide como cualquier toma, en el muro. Después de la cocina queda seleccionado un mueble: haz clic otra vez en el muro y escribe, en el ejemplo, "toma a 40 cm de la izquierda". Queda detrás de la nevera y le quita el aviso. Si la escribes con el mueble todavía seleccionado, Handy no lo mueve: responde "Eso va en el muro, no en Bajo lavaplatos: haz clic en el muro norte y escríbelo otra vez."
+**Conexiones.** La cocina no crea puntos de agua ni de gas, y solo crea tomas si se le piden: ver "Tomas de la cocina", más abajo. Sin pedirlas, la línea "Falta por conectar" dice a qué aparato le falta qué, y el aviso `missing-connection` sigue en pantalla hasta que haya una toma a menos de un metro del aparato. Hay dos caminos. Uno: deshacer y pedir la cocina otra vez con "y tomas". Otro: poner la toma a mano, como cualquier toma, en el muro. Después de la cocina queda seleccionado un mueble: haz clic otra vez en el muro y escribe, en el ejemplo, "toma a 40 cm de la izquierda". Queda detrás de la nevera y le quita el aviso. Si la escribes con el mueble todavía seleccionado, Handy no lo mueve: responde "Eso va en el muro, no en Bajo lavaplatos: haz clic en el muro norte y escríbelo otra vez."
 
 **Aparatos que ya estaban en el muro.** En la respuesta salen marcados: "Nevera 700 (ya estaba)". Si pides uno que ya está, no lo repite: "Nevera: ya está en este muro. Queda en su sitio." Un lavavajillas o una lavadora que ya estaban quedan bajo el mesón si caben debajo y tienen mueble a los dos lados. Los puntos de agua o de gas que quedan detrás de un aparato son de ese aparato: el desagüe de una lavadora no se toma por el del lavaplatos. Y en una fila con aparatos dentro, nuevos o que ya estaban, si un punto de gas o de agua queda en un tramo donde no cabe su módulo, el mueble que va delante se acomoda: abierto sobre el gas, sin repisa sobre el desagüe y nunca cajonera sobre el agua. Si el aparato quedó en la punta, fuera de la fila, no se acomoda: sale el aviso de siempre.
 
@@ -251,6 +252,68 @@ Después vienen los altos y las notas. Entre ellas: el remate de 125 mm junto a 
 - "mueble de cocina" o "cajonera de cocina" piden un mueble suelto.
 - Con la habitación seleccionada en vez de un muro, "cocina con nevera y lavavajillas" o "hazme una cocina" responden: 'La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".' Si la frase no arranca pidiendo la cocina, "cocina" es el nombre del cuarto: "tomas de cocina" o "agranda la cocina" siguen su camino de siempre.
 - Con un mueble seleccionado, "cocina", una toma o un punto de agua o de gas no lo tocan: Handy responde que eso va en el muro.
+- "toma de cocina a 1 m de la izquierda", "2 tomas de cocina", "interruptor de cocina" o "enchufe para cocina a 50 cm de la derecha": la toma va antes y "cocina" solo dice de dónde es. Con el muro seleccionado sale ese punto eléctrico, no una cocina. Para pedir la cocina con sus tomas, las tomas van después: "cocina con tomas".
+
+### Tomas de la cocina
+
+La cocina solo pone tomas si se le piden. Se piden después de la palabra "cocina", con "con" o con "y" delante:
+
+| Escribes | Tomas |
+| --- | --- |
+| "cocina con tomas", "cocina con sus tomas", "cocina con enchufes", "cocina con tomacorrientes", "cocina con puntos eléctricos" | Sí |
+| "cocina con nevera y tomas", "cocina con nevera, lavavajillas, horno y tomas", "cocina de 3 m con tomas sin altos", "cocina con nevera y las tomas que necesite" | Sí |
+| "cocina", "cocina con nevera" | No |
+| "cocina sin tomas", "cocina con nevera, no pongas tomas", "cocina con nevera pero sin enchufes" | No |
+| "cocina, toma todo el muro" | No: ahí "toma" es un verbo |
+
+Las palabras de tomas no cambian nada más de la orden. Los muebles y los aparatos salen iguales con ellas que sin ellas: las tomas no mueven nada.
+
+Todas son tomas con protección GFCI. Salen de dos clases.
+
+**Una detrás de cada aparato nuevo que la pide.** Son la nevera, el lavavajillas y el horno. La estufa de piso solo pide gas.
+
+| Toma | Altura | Dónde |
+| --- | --- | --- |
+| Toma · nevera | 1200 mm | Detrás de la nevera, en su eje |
+| Toma · lavavajillas | 300 mm | Detrás del lavavajillas, en su eje |
+| Toma · horno | 300 mm | Detrás del horno, dentro de "Bajo horno" |
+
+- Si el aparato ya tiene una toma a un metro o menos, no se le pone otra.
+- Los aparatos que ya estaban en el muro no reciben toma: solo los que coloca la cocina.
+- No queda a menos de 50 cm de un punto de gas que esté a una altura parecida. Si en el eje no cumple, se corre dentro del ancho del aparato, sin acercarse a menos de 60 mm de sus bordes, y la respuesta lo dice. Si ni así cumple, no se pone: "Toma · horno: sin poner. Detrás de Horno quedaría a menos de 50 cm del punto de gas."
+
+**Las del mesón**, a 1100 mm del piso, con el nombre "Toma · mesón".
+
+1. De cada tramo de mesón se quita lo que no sirve: el módulo del lavaplatos, el de la estufa y cualquier estufa de piso; 50 cm a cada lado de un punto de gas; las ventanas que llegan a esa altura, con 40 mm de margen, igual que una puerta, un paso o una columna; y los 50 mm de cada extremo del muro.
+2. En cada zona que queda, si mide 30 cm o más, va una toma cada 1,2 m: se parte la zona en partes iguales y va una en el centro de cada parte. Así ningún punto queda a más de 60 cm de una.
+3. Si a la zona le toca una sola y ahí cae la toma nueva de un aparato, la del mesón va en esa misma vertical: un solo tubo sirve a las dos.
+4. No repite lo que ya hay: si en ese muro ya hay una toma entre 950 y 1450 mm de altura, a menos de 60 cm del sitio calculado, esa sobra.
+
+**El ejemplo, con tomas.** En un muro de 4 m: "punto de lavaplatos a 1,2 m de la izquierda", "punto de gas a 2,9 m de la izquierda" y "cocina con nevera, lavavajillas, horno y tomas". Sale la misma fila que sin tomas, y además:
+
+| Toma | A la izquierda | Del piso |
+| --- | --- | --- |
+| Toma · nevera | 375 | 1200 |
+| Toma · lavavajillas | 1975 | 300 |
+| Toma · horno | 3500 | 300 |
+| Toma · mesón | 1975 | 1100 |
+| Toma · mesón | 3500 | 1100 |
+
+El mesón va de 875 a 3800. Le quedan dos zonas: de 1675 a 2400, entre el lavaplatos y los 50 cm del gas, y de 3400 a 3800. Cada una lleva una toma, en la vertical de la del aparato que tiene debajo. La respuesta lo cuenta en una frase, después de los altos:
+
+> Tomas nuevas, con protección GFCI: nevera a 375 mm de la izquierda y 1200 del piso; lavavajillas a 1975 y 300; horno a 3500 y 300; 2 sobre el mesón a 1100 del piso, a 1975 y 3500 mm.
+
+Y ya no dice "Falta por conectar".
+
+Qué más pasa:
+
+- **Se ven y se cambian como cualquier toma.** Salen en la lista bajo su muro, con su franja de no perforar. Se seleccionan, se mueven y se quitan una por una.
+- **Entran al precio**, en el grupo eléctrico: la toma, su caja y el estimado de tubería y cable.
+- **No perforar.** Si la cocina trae altos, la respuesta recuerda: "Al colgar los altos, no perfores en la vertical de las tomas: por ahí sube la tubería." El aviso `drill-band` marca cada alto que quedó sobre una de esas verticales.
+- **La toma del horno no cuenta como tapada.** Queda detrás del horno, dentro de "Bajo horno", y ese mueble ya lleva su recorte al fondo. Una toma detrás de cualquier otro mueble, o un interruptor detrás del horno, sí da el aviso `point-covered`.
+- **La que no se puede poner no detiene la cocina.** Se omite y una nota dice cuál y por qué. Si por eso a un aparato le sigue faltando la toma, sale en "Falta por conectar".
+- **Si no sale ninguna**, lo dice: "No puse tomas nuevas: las que ya están en el muro alcanzan.", o que no quedó sitio libre para ellas sobre el mesón.
+- **Nada a medias.** Si algo falla al colocar, no quedan muebles, aparatos ni tomas.
 
 ### Límites de la cocina
 
@@ -260,7 +323,10 @@ Es un punto de partida, no un diseño cerrado.
 - No hay horno de torre. El horno pide módulo de estufa, así que sin punto de gas no se coloca.
 - El lavavajillas pide un mueble a cada lado: no puede ir en la punta, y en un muro corto puede quedar sin colocar.
 - No hay mueble puente sobre la nevera.
-- La cocina no crea tomas.
+- Las tomas solo salen al armar la cocina, y solo si se piden. A una cocina ya armada no se le agregan: deshaz y pídela otra vez con "y tomas", o ponlas a mano en el muro.
+- La cocina no pone interruptores ni luces, ni la toma de la campana. No arma circuitos ni calcula cargas. Tampoco crea puntos de agua ni de gas.
+- Bajo una ventana que llega a 1100 mm no van tomas de mesón: ese tramo se queda sin ellas y la respuesta no lo dice aparte.
+- Las tomas son alturas y distancias de práctica común, no una revisión de norma. La instalación la define y la valida un electricista.
 - La cocina no queda como un objeto: si después mueves o cambias un aparato, la fila no se reacomoda. Para agregarle un aparato a una cocina ya armada, deshaz y pídela otra vez, o cambia un módulo con "cámbialo por un lavavajillas".
 - Solo se ancla desde la izquierda: "cocina a 20 cm de la derecha" no la mueve.
 - Los calados del mesón para lavaplatos y estufa se anotan pero no se dibujan, y el mesón se cotiza como tablero.
