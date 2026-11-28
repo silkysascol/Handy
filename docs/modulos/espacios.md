@@ -144,8 +144,8 @@ Con un punto seleccionado: "muévela 20 cm a la derecha", "a 1,1 m del piso", "s
 
 Lo que Handy hace con eso:
 
-- **Franjas de no perforar.** Sobre cada toma e interruptor se dibuja una franja roja de 20 cm de ancho, de piso a techo: por ahí suele subir o bajar la tubería. Si un mueble alto o colgado se fija al muro sobre una franja, avisa (`drill-band`).
-- **Puntos tapados.** Si un mueble queda delante de una toma o un interruptor, avisa (`point-covered`). Para un interruptor dice que no se podrá accionar. Hay una excepción: la toma que queda detrás de un electrodoméstico empotrado en ese mueble, como el horno dentro de "Bajo horno". Es la toma de ese aparato y el mueble ya lleva su recorte.
+- **Franjas de no perforar.** Sobre cada toma e interruptor se dibuja una franja roja de 20 cm de ancho, de piso a techo: por ahí suele subir o bajar la tubería. Si un mueble alto o colgado se fija al muro sobre una franja, avisa (`drill-band`). Dos puntos en la misma vertical dan un solo aviso por mueble, con los dos nombres.
+- **Puntos tapados.** Si un mueble queda delante de una toma o un interruptor, avisa (`point-covered`). Para un interruptor dice que no se podrá accionar. Hay una excepción: la toma que queda detrás de un electrodoméstico empotrado en ese mueble, como el horno dentro de "Bajo horno". Es la toma de ese aparato y el mueble ya lleva su recorte. Si ese mueble va colgado, sigue el aviso de no perforar en la vertical de la toma.
 - **Zonas húmedas.** En cocina, baño, lavadero, patio y similares, las tomas salen con protección de falla a tierra (GFCI).
 - **Reparto de tomas.** "reparte las tomas" recorre los tramos libres de muro (sin puertas, columnas ni muebles) y pone las necesarias para que ningún punto del muro quede a más de 1,8 m de una.
 - **Tomas de la cocina.** La orden "cocina", con "y tomas" o "con tomas", pone las de sus aparatos y las del mesón. Las reglas están en [muebles.md](muebles.md), "Tomas de la cocina". "toma de cocina a 1 m de la izquierda" es otra cosa: una toma suelta en ese muro.

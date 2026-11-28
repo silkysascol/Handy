@@ -932,7 +932,7 @@ async function applyPriceCommand(text: string): Promise<boolean> {
 
 function refresh() {
   $("world-name").textContent = world.name;
-  // Deshacer puede llevarse lo seleccionado (un punto recién creado; si era un mueble, `undo` ya pasó la selección a su muro): se suelta antes de dibujar sus propiedades.
+  // Deshacer puede llevarse lo seleccionado (una luz recién creada; si era un mueble o un punto de muro, `undo` ya pasó la selección a su muro): se suelta antes de dibujar sus propiedades.
   if (!selectionExists(selection)) selection = { kind: "world" };
   buildScene();
   renderIssues();
@@ -1052,8 +1052,11 @@ window.addEventListener("keydown", (e) => {
 async function undo() {
   const prev = history.pop();
   if (!prev) { toast("No hay nada que deshacer."); return; }
-  // Si deshacer se lleva el mueble seleccionado, queda seleccionado su muro: ahí se escribe lo que sigue ("pon el punto de gas y pide la cocina otra vez").
-  const sel = selection, gone = sel.kind === "item" ? world.items.find((i) => i.id === sel.itemId) : undefined;
+  // Si deshacer se lleva el mueble o el punto seleccionado (una toma de la cocina), queda seleccionado su muro: ahí se escribe lo que sigue ("pon el punto de gas y pide la cocina otra vez").
+  const sel = selection;
+  const item = sel.kind === "item" ? world.items.find((i) => i.id === sel.itemId) : undefined;
+  const point = sel.kind === "point" ? world.rooms.find((r) => r.id === sel.roomId)?.points?.find((p) => p.id === sel.pointId) : undefined;
+  const gone = item ? { roomId: item.roomId, wall: item.wall } : sel.kind === "point" && point?.wall ? { roomId: sel.roomId, wall: point.wall } : undefined;
   world = JSON.parse(prev);
   if (gone && !selectionExists(selection) && world.rooms.some((r) => r.id === gone.roomId)) selection = { kind: "wall", roomId: gone.roomId, wall: gone.wall };
   await saveWorld();

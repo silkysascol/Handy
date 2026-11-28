@@ -267,7 +267,7 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(two.r.message).toContain("Queda un remate de 125 mm a 750 mm de la izquierda");
     expect(two.r.message).toContain("Junto a un aparato que sobresale, el mueble lleva una sola puerta que abre hacia el otro lado.");
     // Después de lo que falta, la frase que enseña a pedir las tomas con la cocina.
-    expect(two.r.message.endsWith('Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica). Para que la cocina ponga las tomas, agrégale "y tomas" a la orden.')).toBe(true);
+    expect(two.r.message.endsWith('Falta por conectar: Nevera (una toma eléctrica); Lavavajillas (una toma eléctrica). Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final.')).toBe(true);
     expect(two.w.items).toHaveLength(10);
     expect(two.w.items[0].name).toBe("Bajo lavaplatos");
     expect(two.r.select).toEqual({ kind: "item", itemId: two.w.items[0].id });

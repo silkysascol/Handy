@@ -83,7 +83,8 @@ Con `apply: true`, `itemIds` trae primero los muebles y después los aparatos nu
 - Un ancho fuera de rango devuelve un error y no coloca nada: "Nevera: el ancho va de 500 a 1000 mm; pediste 450."
 - Un aparato que no cabe no es un error: la cocina sale sin él y queda en `plan.skipped`.
 - La cocina no crea puntos de agua ni de gas: para eso está `world_add_fixture`, y conviene poner los puntos de lavaplatos y de gas antes de pedir la cocina.
-- Sin `outlets`, si a un aparato nuevo le falta una toma, la nota que sigue a "Falta por conectar" le dice al usuario que agregue "y tomas" a su orden. Para la IA eso es repetir la llamada con `outlets: true`.
+- Sin `outlets`, si a un aparato nuevo le falta una toma, la nota que sigue a "Falta por conectar" le dice al usuario que deshaga y pida la cocina otra vez con "y tomas". Para la IA eso es repetir la llamada con `outlets: true`: en una propuesta sin `apply` no hay nada que deshacer.
+- Una toma nueva no cae encima de otro punto del muro ni detrás de un mueble colgado que ya estaba: se corre a un lado y una nota lo dice, o ese tramo se salta.
 - Una toma que no se puede poner no es un error: se omite, y una nota dice cuál y por qué. Si algo falla al colocar, no quedan muebles, aparatos ni tomas.
 - Las tomas solo salen al armar la cocina. Para una cocina ya armada, o para interruptores, luces y la toma de la campana, está `world_add_point`.
 - Lavadora, secadora y microondas van aparte, con `world_place_appliance`.

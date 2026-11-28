@@ -258,7 +258,7 @@ describe("Handy MCP server", () => {
     const wiredKitchen = { roomId: "dormitorio", wall: "west", uppers: false, appliances: [{ type: "fridge" }] };
     const unwired = await call("world_kitchen", wiredKitchen);
     expect(unwired.data.plan.points).toEqual([]);
-    expect(unwired.text).toContain('Falta por conectar: Nevera (una toma eléctrica).\nPara que la cocina ponga las tomas, agrégale "y tomas" a la orden.');
+    expect(unwired.text).toContain('Falta por conectar: Nevera (una toma eléctrica).\nPara que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final.');
     const wiredProposal = await call("world_kitchen", { ...wiredKitchen, outlets: true });
     expect(wiredProposal.isError, wiredProposal.text).toBeFalsy();
     expect(wiredProposal.data.applied).toBe(false);

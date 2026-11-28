@@ -615,7 +615,7 @@ test("cocina con electrodomésticos: reserva sitio para nevera, lavavajillas y h
   const said = await h.say("cocina con nevera y lavavajillas");
   const since = Date.now();
   assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
-  assert.match(said, /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, agrégale "y tomas" a la orden\.$/);
+  assert.match(said, /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final\.$/);
   let items = await mine();
   assert.equal(items.length, 10);
   assert.deepEqual(items.filter((i) => i.kind === "appliance").map((a) => [a.name, a.appliance.type, a.offset, a.params.width]), [["Nevera", "fridge", 25, 700], ["Lavavajillas", "dishwasher", 1675, 600]]);
@@ -729,7 +729,7 @@ test("cocina con tomas: pone las de los aparatos y las del mesón, suben el prec
 
   // Primero la misma cocina sin tomas: dice cuáles faltan y cómo pedirlas, y da el precio con el que se compara.
   await sel(north); await hush();
-  assert.match(await h.say("cocina con nevera y lavavajillas"), /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, agrégale "y tomas" a la orden\.$/);
+  assert.match(await h.say("cocina con nevera y lavavajillas"), /Falta por conectar: Nevera \(una toma eléctrica\); Lavavajillas \(una toma eléctrica\)\. Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final\.$/);
   const plain = (await mine()).map((i) => [i.name, i.kind, i.offset, i.elevation, i.params.width]);
   assert.equal(plain.length, 10);
   assert.deepEqual(outlets(onFile()), []);
@@ -744,7 +744,7 @@ test("cocina con tomas: pone las de los aparatos y las del mesón, suben el prec
   const said = await h.say("cocina con nevera, lavavajillas y tomas");
   assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 4 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Lavavajillas 600 · Bajo 1 325 · Bajo estufa 600 · Cajonera de cocina 800\./);
   assert.match(said, /Tomas nuevas, con protección GFCI: nevera a 375 mm de la izquierda y 1200 del piso; lavavajillas a 1975 y 300; 2 sobre el mesón a 1100 del piso, a 1975 y 3675 mm\./);
-  assert.doesNotMatch(said, /Falta por conectar|agrégale/);
+  assert.doesNotMatch(said, /Falta por conectar|pídela otra vez/);
   assert.deepEqual((await mine()).map((i) => [i.name, i.kind, i.offset, i.elevation, i.params.width]), plain);
   // En el archivo del mundo: una detrás de cada aparato y dos sobre el mesón, todas con protección; los puntos de agua y de gas siguen como estaban.
   assert.deepEqual(outlets(onFile()), [["Toma · nevera", "north", 375, 1200, true], ["Toma · lavavajillas", "north", 1975, 300, true], ["Toma · mesón", "north", 1975, 1100, true], ["Toma · mesón", "north", 3675, 1100, true]]);
@@ -781,6 +781,8 @@ test("cocina con tomas: pone las de los aparatos y las del mesón, suben el prec
   assert.doesNotMatch(warnings, /no tiene una toma eléctrica|a menos de 50 cm de|falla a tierra|tapa toma/);
 
   // Deshacer se lleva muebles, aparatos y tomas de un golpe; los puntos de agua y de gas, que se pusieron antes, se quedan.
+  // Con una de las tomas nuevas seleccionada (se les hace clic para mirarlas), queda seleccionado su muro, igual que con un mueble.
+  await sel({ kind: "point", roomId: room.id, pointId: "toma-meson" });
   await h.page.click("#undo");
   await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
   await h.page.waitForFunction(() => /Deshecho/.test(document.getElementById("toast").textContent));
@@ -790,6 +792,17 @@ test("cocina con tomas: pone las de los aparatos y las del mesón, suben el prec
   assert.equal(app.readWorld().items.filter((i) => i.roomId === room.id).length, 0);
   assert.equal(await h.page.locator(".node", { hasText: "Toma · " }).count(), 0);
   assert.equal((await priced()).electrical, 0);
+  assert.deepEqual(await h.selection(), north);
+  assert.match(await h.page.textContent("#cmd-prefix"), /Cocineta · muro norte/);
+  // Ahí mismo, la orden escrita otra vez vuelve a armar la cocina con sus tomas. Y deshacerla con un mueble seleccionado también deja el muro.
+  await hush();
+  assert.match(await h.say("cocina con nevera, lavavajillas y tomas"), /^Cocina de 4000 mm en el muro norte.*Tomas nuevas, con protección GFCI: nevera a 375 mm/);
+  assert.equal(outlets(onFile()).length, 4);
+  assert.equal((await h.selection()).kind, "item");
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  assert.deepEqual(await h.selection(), north);
+  assert.deepEqual(outlets(onFile()), []);
 
   // Y "toma de cocina" es una toma suelta en ese muro, no otra cocina.
   await sel(north); await hush();

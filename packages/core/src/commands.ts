@@ -3,7 +3,7 @@ import { defaultFloorSpec, planFloor, type FloorSpec } from "./flooring.js";
 import type { FrameOptions } from "./generators/frame.js";
 import { profileBySide } from "./profiles.js";
 import { compassName, setSite } from "./sun.js";
-import { buildKitchen, describeKitchen, type KitchenApplianceOption, type KitchenApplianceType } from "./kitchen.js";
+import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, type KitchenApplianceOption, type KitchenApplianceType } from "./kitchen.js";
 import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
@@ -221,13 +221,14 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
   // Cocina por módulos sobre este muro: "cocina", "cocina de 3 m a 20 cm de la izquierda", "cocina sin altos", "cocina con nevera y lavavajillas"
   if (isKitchenOrder(t)) {
     // Las palabras de tomas se apartan primero: lo demás de la orden se lee igual con ellas que sin ellas.
-    const { outlets, rest } = kitchenOutlets(t);
+    const { outlets, counted, unread, rest } = kitchenOutlets(t);
     const ask = kitchenAsk(rest);
     // El arranque se lee sin los sitios de los aparatos: "nevera pegada a la izquierda" no ancla la cocina.
     const start = parseAnchor(ask.clean);
     const { plan, items } = buildKitchen(world, { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets });
-    // Los muebles van primero: queda seleccionado el primer módulo, como siempre.
-    return { ok: true, understood: true, select: { kind: "item", itemId: items[0].id }, message: describeKitchen(plan).join(" ") + (ask.others ? ` ${KITCHEN_OTHERS}` : "") };
+    const said = describeKitchen(plan).join(" ") + (ask.others ? ` ${KITCHEN_OTHERS}` : "") + (counted ? ` ${OUTLET_COUNT_NOTE}` : "");
+    // Los muebles van primero: queda seleccionado el primer módulo, como siempre. Si la orden nombró tomas y no se leyeron como pedido, la respuesta enseña cómo pedirlas.
+    return { ok: true, understood: true, select: { kind: "item", itemId: items[0].id }, message: unread && !said.includes(KITCHEN_OUTLET_HINT) ? `${said} ${KITCHEN_OUTLET_HINT}` : said };
   }
 
   if (FURNITURE.test(t)) {
@@ -539,8 +540,8 @@ const ROOM_KITCHEN = /\b(?:en|de|para) (?:la|mi|esta|nuestra) cocina\b|\bcajoner
 const NO_UPPERS = /\b(?:sin|ni) (?:los |las )?(?:(?:muebles |gabinetes |modulos |alacenas )?(?:alt[oa]s|superiores|aere[oa]s|de arriba)|alacenas?)\b|\bsol(?:o|amente) (?:con )?(?:los )?(?:muebles |gabinetes |modulos )?(?:bajos|inferiores|de abajo)\b/;
 /** Después de "cocina", sus partes no son muebles sueltos: "cocina con gabinetes altos y bajos", "cocina por módulos", "cocina con alacenas". */
 const KITCHEN_PART = /\b(?:muebles|gabinetes|modulos|alacenas?|cajoneras?)\b/g;
-/** "toma de cocina", "2 tomas de cocina", "interruptor de cocina", "enchufe para cocina": el punto va antes y "cocina" solo dice de dónde es. */
-const POINT_OF_KITCHEN = new RegExp(String.raw`${ELECTRIC.source}(?: (?!(?:y|o|con|sin|ni|cocina)\b)[a-z0-9.]+){0,3}? (?:de|para) cocina\b`, "g");
+/** "toma de cocina", "2 tomas de cocina", "interruptor de cocina", "enchufe para cocina", "toma con protección de cocina": el punto va antes y "cocina" solo dice de dónde es. */
+const POINT_OF_KITCHEN = new RegExp(String.raw`${ELECTRIC.source}(?: con (?:proteccion|gfci|tierra|polo a tierra))?(?: (?!(?:y|o|con|sin|ni|cocina)\b)[a-z0-9.]+){0,3}? (?:de|para) cocina\b`, "g");
 /** Dónde está "cocina" como orden; -1 si solo nombra el cuarto, si solo dice de dónde es un punto eléctrico o si no está. */
 const kitchenAt = (t: string) => t.replace(ROOM_KITCHEN, (m) => " ".repeat(m.length)).replace(POINT_OF_KITCHEN, (m) => " ".repeat(m.length)).search(/\bcocina\b/);
 const kitchenWord = (t: string) => kitchenAt(t) >= 0;
@@ -562,23 +563,44 @@ const KITCHEN_OTHERS = "La cocina solo acomoda nevera, lavavajillas, horno y est
 
 /** Las tomas, dichas en plural: "tomas", "tomas eléctricas", "tomacorrientes", "enchufes", "puntos eléctricos". "tomas de agua" son otra cosa, y "toma" a secas puede ser el verbo ("toma todo el muro"). */
 const OUTLET_NOUN = String.raw`(?:tomas(?! de (?:agua|gas)\b)(?: electricas| de corriente)?|tomacorrientes?|enchufes?|puntos? electricos?)\b`;
-const OUTLET_DET = String.raw`(?: (?:sus|las|los|unas|unos|algunas|todas las|todas sus|todos los|todos sus))?`;
-/** Lo que puede seguir a las tomas sin ser otro pedido: "que necesite", "para los electrodomésticos". */
-const OUTLET_TAIL = String.raw`(?: (?:para|de) (?:los |sus |todos los )?(?:aparatos|electrodomesticos)\b)?(?: que (?:necesite[ns]?|hagan? falta|falten?|pidan?|requieran?|lleven?)\b)?`;
+/** Una cantidad delante de las tomas: "2 tomas", "dos enchufes", "un par de tomas". Se lee como "con tomas": cuántas van lo pone la regla, y la respuesta lo dice. */
+const OUTLET_COUNT = String.raw`(?:\d+|dos|tres|cuatro|cinco|seis|siete|ocho|un par de)`;
+const OUTLET_DET = String.raw`(?: (?:sus|las|los|unas|unos|algunas|algunos|todas las|todas sus|todos los|todos sus|varias|varios|muchas|muchos|bastantes|suficientes|${OUTLET_COUNT}))?`;
 /**
- * La cocina pedida con sus tomas: "con tomas", "y tomas", "y con sus tomas", "y las tomas que necesite", "más enchufes", "ponle las tomas".
- * Hace falta el "con" o el "y" delante, o ir en medio de una lista: "con nevera, tomas y horno".
+ * Lo que puede seguir a las tomas sin ser otro pedido. Lo que las describe: "dobles", "de 110", "de 20 amperios" (un número con voltios o amperios, o un voltaje de costumbre sin unidad).
+ * Y para quién son: "que necesite", "para los electrodomésticos".
  */
-const KITCHEN_OUTLETS = new RegExp(String.raw`(?:,? ?\b(?:y|mas|con|incluye|incluyendo|pon|ponle|ponme|agrega|agregale|instala)(?: con)?|,(?=${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL} ?(?:,| y\b|$)))${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL}`, "g");
+const OUTLET_TAIL = String.raw`(?: (?:dobles?|sencillas?|triples?|gfci|polarizadas?))*(?: (?:de |a )?\d+(?:\.\d+)? ?(?:v|voltios?|amp|amperios?)\b| (?:de|a) (?:110|115|120|127|208|220|240)\b(?! ?(?:mm|cm|m|metros?)\b))*(?: (?:para|de) (?:los |sus |todos los )?(?:aparatos|electrodomesticos)\b)?(?: que (?:necesite[ns]?|hagan? falta|falten?|pidan?|requieran?|lleven?)\b)?`;
+/**
+ * La cocina pedida con sus tomas: "con tomas", "y tomas", "y con sus tomas", "y las tomas que necesite", "más enchufes", "ponle las tomas", "con 2 tomas", "que tenga tomas", "y también tomas", "no olvides las tomas".
+ * Hace falta ese arranque delante, o ir en medio de una lista: "con nevera, tomas y horno".
+ */
+const KITCHEN_OUTLETS = new RegExp(String.raw`(?:,? ?\b(?:y|mas|con|incluye|incluyendo|pon|ponle|ponme|agrega|agregale|instala|que (?:tenga|lleve|incluya|traiga)|no (?:te )?olvides(?: de)?|sin olvidar|que no falten?)(?: (?:tambien|ademas))?(?: con)?|,(?=${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL} ?(?:,| y\b|$)))${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL}`, "g");
 /** Y negadas: "sin tomas", "ni tomas", "pero sin enchufes", "no pongas tomas", "nada de tomas". */
 const KITCHEN_NO_OUTLETS = new RegExp(String.raw`(?:,? pero|,| y)? ?\b(?:sin(?: poner| incluir| nada de)?|ni(?: con)?|nada de|no(?: (?:me|le|les))?(?: (?:pongas|pongan|poner|quiero|incluyas|incluir|necesito|necesita|hacen? falta|agregues|instales))?)${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL}`, "g");
-/** Si la orden de cocina pide sus tomas, y la frase sin esas palabras, para leer lo demás como siempre. Solo cuenta lo dicho después de "cocina". */
-function kitchenOutlets(t: string): { outlets: boolean; rest: string } {
+/** Negadas o dejadas para después con lo que va detrás, como "pero nevera no": "y tomas no", "las tomas todavía no", "y tomas tampoco", "las tomas las pongo yo", "las tomas después". */
+const KITCHEN_OUTLETS_LATER = new RegExp(String.raw`(?:,? ?\b(?:pero|y|con|mas)|,)?${OUTLET_DET} ${OUTLET_NOUN}${OUTLET_TAIL}(?:(?: todavia| aun| por ahora)? (?:no|tampoco)| (?:las|los) (?:pongo|pondre|instalo|instalare|agrego) yo(?: (?:despues|luego|mas tarde|mas adelante))?| (?:despues|luego|mas tarde|mas adelante))(?= ?(?:$|[,.;]))`, "g");
+/** Una mención de tomas que no es pedido ni negación: "tomas incluidas", "con su toma", "con una toma". Después de "y", "toma todo el muro" es el verbo. */
+const OUTLET_UNREAD = new RegExp(String.raw`\b${OUTLET_NOUN}|\b(?:con|y|mas)(?: con)? (?:(?:su|una|la|1) )?toma\b(?! (?:de (?:agua|gas)|tod[oa]s?|el|la|los|las|un|una)\b)`);
+const OUTLET_COUNT_NOTE = "La cantidad no se escoge: va una toma por aparato nuevo y una cada 1,2 m de mesón.";
+/** Justo después de "cocina": ahí lo que sigue a las tomas es de la cocina ("cocina con tomas de 3 m" mide 3 m). */
+const KITCHEN_HEAD = /^cocina(?: lineal| recta| integral)?$/;
+/** Lo que sigue a las tomas y las describe a ellas ("a la derecha", "de 90 cm"), no una lista que continúa ("y horno") ni otro pedido ("sin altos"). */
+const OUTLET_OWN_WORDS = /^ (?!(?:y|o|ni|con|sin|pero|mas)\b)[a-z0-9]/;
+/**
+ * Si la orden de cocina pide sus tomas, y la frase sin esas palabras, para leer lo demás como siempre. Solo cuenta lo dicho después de "cocina".
+ * `counted` dice si se pidió una cantidad, y `unread`, si nombra tomas que no se leyeron ni como pedido ni como negación.
+ */
+function kitchenOutlets(t: string): { outlets: boolean; counted: boolean; unread: boolean; rest: string } {
   const at = kitchenAt(t), tail = t.slice(at);
+  let denied = false, asked = false, counted = false;
+  // Las palabras se quitan. Si van después de un aparato y les sigue algo que las describe, queda un punto y coma en su lugar: así "y tomas a la derecha" o "y tomas de 90 cm" no le cambian la punta ni el ancho al aparato de antes.
+  const gone = (m: string, offset: number, whole: string) => (!KITCHEN_HEAD.test(whole.slice(0, offset)) && OUTLET_OWN_WORDS.test(whole.slice(offset + m.length)) ? ";" : "");
+  const deny = (m: string, offset: number, whole: string) => { denied = true; return gone(m, offset, whole); };
   // Primero lo negado: "sin tomas" no debe leerse después como un "con tomas" al que le falta algo.
-  const kept = tail.replace(KITCHEN_NO_OUTLETS, ""), plain = kept.replace(KITCHEN_OUTLETS, "");
-  if (plain === tail) return { outlets: false, rest: t };
-  return { outlets: kept === tail && plain !== kept, rest: (t.slice(0, at) + plain).replace(/\s+/g, " ").trim() };
+  const plain = tail.replace(KITCHEN_OUTLETS_LATER, deny).replace(KITCHEN_NO_OUTLETS, deny).replace(KITCHEN_OUTLETS, (m: string, offset: number, whole: string) => { asked = true; counted ||= new RegExp(String.raw`\b${OUTLET_COUNT} ${OUTLET_NOUN}`).test(m); return gone(m, offset, whole); });
+  if (!denied && !asked) return { outlets: false, counted: false, unread: OUTLET_UNREAD.test(tail), rest: t };
+  return { outlets: asked && !denied, counted: counted && !denied, unread: false, rest: (t.slice(0, at) + plain).replace(/\s+/g, " ").trim() };
 }
 
 const KITCHEN_APPLIANCE: [string, KitchenApplianceType][] = [["nevera|refrigeradora?|nevecon|frigorifico", "fridge"], ["lavavajillas?|lavaplatos electrico", "dishwasher"], ["estufa de piso", "range"], ["horno", "oven"]];

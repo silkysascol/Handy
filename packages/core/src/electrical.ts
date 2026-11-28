@@ -157,7 +157,7 @@ export function electricalIssues(world: World, room: Room): WorldIssue[] {
     if (near) issues.push({ level: "warning", code: "gas-near-electric", roomId: room.id, message: `${near.name} queda a menos de 50 cm de ${g.name.toLowerCase()} en el ${WALL_NAMES[g.wall]} de ${room.name}. Sepáralos: una chispa junto a una fuga de gas es el riesgo que se evita.` });
   }
   const appliances = world.items.filter((i) => i.roomId === room.id && i.kind === "appliance");
-  /** La toma que queda detrás de un aparato empotrado en ese mueble es la de ese aparato, y el mueble ya lleva su recorte: no está tapada. Solo la toma, y solo detrás del aparato. */
+  /** La toma que queda detrás de un aparato empotrado en ese mueble es la de ese aparato, y el mueble ya lleva su recorte: no está tapada. Solo la toma, y solo detrás del aparato. Lo que no quita es el aviso de no perforar, si el mueble se fija al muro. */
   const ownOutlet = (item: PlacedItem, wall: WallSide, p: ElectricPoint & { offset: number; height: number }) => p.kind === "outlet" && wall === item.wall && appliances.some((a) => {
     if (!housed(a, item)) return false;
     const [a0, a1] = spanOnWall(room, wall, itemBox(room, a));
@@ -171,6 +171,8 @@ export function electricalIssues(world: World, room: Room): WorldIssue[] {
       const [s0, s1] = spanOnWall(room, wall, box);
       // Un mueble alto o colgado se fija al muro con tornillos: ahí es donde importa la tubería.
       const fixed = item.elevation > 0 || item.params.height > 1200;
+      /** Un solo aviso de no perforar por vertical: los puntos que comparten sitio a lo largo del muro se nombran juntos. */
+      const drilled = new Map<number, { issue: WorldIssue; names: string[] }>();
       for (const p of points.filter((x) => x.wall === wall)) {
         const covered = p.offset > s0 - 40 && p.offset < s1 + 40 && p.height > box.min[1] - 60 && p.height < box.max[1] + 60;
         if (covered && isService(p)) {
@@ -179,11 +181,17 @@ export function electricalIssues(world: World, room: Room): WorldIssue[] {
           if (p.kind === "gas" && ((cp.doors ?? 0) > 0 || (cp.drawers ?? 0) > 0)) issues.push({ level: "warning", code: "gas-enclosed", itemId: item.id, roomId: room.id, message: `${p.name} queda dentro de ${item.name}, que es cerrado. La válvula de gas debe quedar a la mano y con ventilación: deja ese tramo abierto o ponle rejillas, y confírmalo con el instalador.` });
           else if (p.kind !== "gas" && (cp.drawers ?? 0) > 0 && item.kind === "cabinet" && p.height < item.elevation + (cp.plinthHeight ?? 0) + (cp.drawers ?? 0) * (cp.drawerHeight ?? 200) + 60) issues.push({ level: "warning", code: "service-drawers", itemId: item.id, roomId: room.id, message: `${item.name} tiene cajones justo donde va ${p.name.toLowerCase()}: chocan con el sifón y la tubería. Ese módulo debe ser de puertas, o los cajones más cortos de fondo.` });
           else if (p.kind === "drain" && item.kind === "cabinet" && (cp.shelves ?? 0) > 0) issues.push({ level: "warning", code: "service-shelf", itemId: item.id, roomId: room.id, message: `${item.name} tiene repisa donde va ${p.name.toLowerCase()}: el sifón necesita ese espacio. Quita la repisa de ese cuerpo o hazle un recorte.` });
-        } else if (covered) {
-          if (ownOutlet(item, wall, p)) continue;
+        } else if (covered && !ownOutlet(item, wall, p)) {
           issues.push({ level: "warning", code: "point-covered", itemId: item.id, roomId: room.id, message: p.kind === "switch" ? `${item.name} tapa ${p.name.toLowerCase()} del ${WALL_NAMES[wall]} en ${room.name}: no se podrá accionar. Corre el mueble o el interruptor.` : `${item.name} tapa ${p.name.toLowerCase()} del ${WALL_NAMES[wall]} en ${room.name}. Si la necesitas, corre el mueble o hazle un calado en el fondo.` });
         } else if (fixed && p.offset + DRILL_BAND > s0 && p.offset - DRILL_BAND < s1) {
-          issues.push({ level: "warning", code: "drill-band", itemId: item.id, roomId: room.id, message: `${item.name} se fija al ${WALL_NAMES[wall]} sobre la vertical de ${p.name.toLowerCase()} (a ${p.offset} mm de la izquierda): por ahí suele pasar la tubería. No perfores en esa franja de ${2 * DRILL_BAND} mm, o comprueba antes con un detector.` });
+          // También la toma propia de un aparato empotrado en un mueble colgado: no está tapada, pero el mueble se atornilla sobre su vertical.
+          const name = p.name.toLowerCase(), said = drilled.get(p.offset);
+          if (said?.names.includes(name)) continue;
+          const names = [...(said?.names ?? []), name];
+          const issue: WorldIssue = said?.issue ?? { level: "warning", code: "drill-band", itemId: item.id, roomId: room.id, message: "" };
+          issue.message = `${item.name} se fija al ${WALL_NAMES[wall]} sobre la vertical de ${names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}` : names[0]} (a ${p.offset} mm de la izquierda): por ahí suele pasar la tubería. No perfores en esa franja de ${2 * DRILL_BAND} mm, o comprueba antes con un detector.`;
+          if (!said) issues.push(issue);
+          drilled.set(p.offset, { issue, names });
         }
       }
     }

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  addFixture, addOpening, addPoint, addRoom, APPLIANCES, buildKitchen, checkWorld, createWorld, describeKitchen, itemBox, missingConnections, placeCabinet, planKitchen, runCommand,
+  addFixture, addOpening, addPoint, addRoom, APPLIANCES, buildKitchen, checkWorld, createWorld, describeKitchen, itemBox, KITCHEN_OUTLET_HINT, missingConnections, placeCabinet, planKitchen, runCommand,
   type ElectricPoint, type KitchenApplianceOption, type KitchenOptions, type Selection, type World,
 } from "../src/index.js";
 
 /** Cuarto "Cocina" de 4 x 3 x 2,4 con el muro norte libre. `sink` y `stove` ponen el punto de lavaplatos y el de gas. */
-function kitchen(points: { sink?: number; stove?: number } = {}, width = 4000, height = 2400) {
+function kitchen(points: { sink?: number; stove?: number } = {}, width = 4000, height = 2400, name = "Cocina") {
   const w = createWorld("Casa");
-  const room = addRoom(w, { name: "Cocina", width, depth: 3000, height });
+  const room = addRoom(w, { name, width, depth: 3000, height });
   if (points.sink !== undefined) addFixture(w, room.id, "lavaplatos", "north", points.sink);
   if (points.stove !== undefined) addFixture(w, room.id, "estufa", "north", points.stove);
   const north: Selection = { kind: "wall", roomId: room.id, wall: "north" };
@@ -24,7 +24,7 @@ const outlets = (room: { points?: ElectricPoint[] }) => (room.points ?? []).filt
 const issues = (w: World, code: RegExp) => checkWorld(w).filter((i) => code.test(i.code));
 const text = (plan: Parameters<typeof describeKitchen>[0]) => describeKitchen(plan).join(" ");
 const DONT_DRILL = "Al colgar los altos, no perfores en la vertical de las tomas: por ahí sube la tubería.";
-const HINT = 'Para que la cocina ponga las tomas, agrégale "y tomas" a la orden.';
+const HINT = 'Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final.';
 
 describe("la cocina pone sus tomas", () => {
   it("escenario de referencia: una toma detrás de cada aparato y las del mesón en su misma vertical", () => {
@@ -249,12 +249,12 @@ describe("la cocina pone sus tomas", () => {
     const plain = kitchen(TYPICAL);
     expect(planKitchen(plain.w, { roomId: "cocina", wall: "north" }).notes).not.toContain(HINT);
     const ranged = kitchen({ sink: 900, stove: 2300 });
-    expect(planKitchen(ranged.w, { roomId: "cocina", wall: "north", appliances: T("range") }).notes.join(" ")).not.toMatch(/Falta por conectar|agrégale/);
+    expect(planKitchen(ranged.w, { roomId: "cocina", wall: "north", appliances: T("range") }).notes.join(" ")).not.toMatch(/Falta por conectar|pídela otra vez/);
     // Tampoco con las tomas ya puestas a mano: no falta nada.
     const wired = kitchen(TYPICAL);
     addPoint(wired.w, wired.room.id, { kind: "outlet", wall: "north", offset: 375, height: 1200 });
     addPoint(wired.w, wired.room.id, { kind: "outlet", wall: "north", offset: 1975, height: 1100 });
-    expect(planKitchen(wired.w, { roomId: "cocina", wall: "north", appliances: T("fridge", "dishwasher") }).notes.join(" ")).not.toMatch(/Falta por conectar|agrégale/);
+    expect(planKitchen(wired.w, { roomId: "cocina", wall: "north", appliances: T("fridge", "dishwasher") }).notes.join(" ")).not.toMatch(/Falta por conectar|pídela otra vez/);
   });
 
   it("nada a medias: si algo falla no quedan muebles, aparatos ni tomas", () => {
@@ -312,6 +312,202 @@ describe("la cocina pone sus tomas", () => {
     expect(b.notes.at(-1)).toBe("Falta por conectar: Lavavajillas (un punto de agua).");
     const c = planKitchen(dry.w, { ...dry.o, outlets: false, appliances: T("dishwasher") });
     expect(c.notes.slice(-2)).toEqual(["Falta por conectar: Lavavajillas (un punto de agua, una toma eléctrica).", HINT]);
+    // Con una toma ya cerca y sin punto de agua, falta el agua y nada más: la frase de ayuda no sale, porque pedir las tomas no lo arregla.
+    addPoint(dry.w, dry.room.id, { kind: "outlet", wall: "north", offset: 1975, height: 1100 });
+    const d = planKitchen(dry.w, { ...dry.o, outlets: false, appliances: T("dishwasher") });
+    expect(d.appliances.map((a) => a.name)).toEqual(["Lavavajillas"]);
+    expect(d.notes.at(-1)).toBe("Falta por conectar: Lavavajillas (un punto de agua).");
+    expect(d.notes).not.toContain(HINT);
+  });
+
+  it("la frase de ayuda dice que primero se deshace: la cocina ya está armada cuando se lee", () => {
+    expect(HINT).toBe(KITCHEN_OUTLET_HINT);
+    expect(HINT).toMatch(/deshaz/);
+    // Seguirla tal cual funciona: deshacer (aquí, un mundo nuevo) y la misma orden con "y tomas" al final.
+    const { w, room, say } = kitchen(TYPICAL);
+    const first = say("cocina con nevera, lavavajillas y horno");
+    expect(first.message.endsWith(HINT)).toBe(true);
+    // Sin deshacer no hay dónde: la orden repetida no arma otra cocina encima ni deja tomas sueltas.
+    const again = say("cocina con nevera, lavavajillas y horno y tomas");
+    expect(again.ok).toBe(false);
+    expect(outlets(room)).toEqual([]);
+    const undone = kitchen(TYPICAL);
+    const second = undone.say("cocina con nevera, lavavajillas y horno y tomas");
+    expect(second.ok, second.message).toBe(true);
+    expect(undone.w.items).toEqual(w.items);
+    expect(outlets(undone.room)).toHaveLength(5);
+    expect(second.message).not.toContain(HINT);
+  });
+
+  it("todas llevan protección GFCI, también en un cuarto que no es zona húmeda", () => {
+    const { w, room, o } = kitchen(TYPICAL, 4000, 2400, "Sala");
+    const { points } = buildKitchen(w, { ...o, appliances: ALL });
+    expect(points).toHaveLength(5);
+    expect(points.every((p) => p.gfci === true)).toBe(true);
+    expect(outlets(room).every((p) => p.gfci === true)).toBe(true);
+    // Una toma a mano en ese cuarto sale sin protección: la de la cocina la lleva porque la cocina la pide.
+    expect(addPoint(w, room.id, { kind: "outlet", wall: "south" }).gfci).toBeUndefined();
+  });
+
+  it("sobre el módulo de la estufa y sobre una estufa de piso no van tomas, aunque el gas esté lejos de esa altura", () => {
+    // Gas a 300 mm del piso: a 1100 ya no estorba, y el corte lo hace el módulo de la estufa (2600 a 3200).
+    const low = kitchen({ sink: 1200 });
+    addPoint(low.w, low.room.id, { kind: "gas", wall: "north", offset: 2900, height: 300 });
+    const a = planKitchen(low.w, { ...low.o, appliances: ALL });
+    expect(a.modules.find((m) => m.role === "stove")).toMatchObject({ offset: 2600, params: { width: 600 } });
+    // Zonas: 1675 a 2600 y 3200 a 3800, cada una con una toma sobre la del aparato que tiene debajo.
+    expect(taps(a.points)).toEqual([["Toma · nevera", 375, 1200], ["Toma · lavavajillas", 1975, 300], ["Toma · horno", 3500, 300], ["Toma · mesón", 1975, 1100], ["Toma · mesón", 3500, 1100]]);
+    // Una estufa de piso de 850 de alto que ya estaba queda bajo el mesón corrido, de 1700 a 2300: las tomas van a los lados.
+    const old = kitchen();
+    placeCabinet(old.w, { roomId: old.room.id, wall: "north", offset: 1700, params: { width: 600, height: 850, depth: 600 }, appliance: { type: "range" } });
+    const b = planKitchen(old.w, { ...old.o, uppers: false });
+    expect(b.modules[0].params.countertop).toEqual({ span: 4000 });
+    // Zonas: 50 a 1700 y 2300 a 3950, dos tomas en cada una.
+    expect(taps(b.points)).toEqual([["Toma · mesón", 463, 1100], ["Toma · mesón", 1288, 1100], ["Toma · mesón", 2713, 1100], ["Toma · mesón", 3538, 1100]]);
+  });
+
+  it("en una zona con varias tomas, las del mesón no se alinean con la del aparato", () => {
+    // Lavaplatos a 2 m: el lavavajillas va de 1000 a 1600 y su toma en 1300. La zona de 50 a 1600 lleva dos tomas, en sus centros.
+    const { w, o } = kitchen({ sink: 2000 });
+    const plan = planKitchen(w, { ...o, uppers: false, appliances: T("dishwasher") });
+    expect(taps(plan.points)).toEqual([["Toma · lavavajillas", 1300, 300], ["Toma · mesón", 438, 1100], ["Toma · mesón", 1213, 1100], ["Toma · mesón", 2788, 1100], ["Toma · mesón", 3563, 1100]]);
+  });
+
+  it("la toma de mesón que ya estaba cuenta hasta 60 cm, y la corrida por el gas llega hasta 60 mm del borde del aparato", () => {
+    // Una toma a 1100 del piso en 2013: a 500 mm del segundo sitio (1513) y a 475 del tercero (2488). Sobran los dos.
+    const near = kitchen();
+    addPoint(near.w, near.room.id, { kind: "outlet", wall: "north", offset: 2013, height: 1100 });
+    expect(taps(planKitchen(near.w, near.o).points)).toEqual([["Toma · mesón", 538, 1100], ["Toma · mesón", 3463, 1100]]);
+    // Lavavajillas de 1600 a 2200, con un gas viejo en 1620 a 500 del piso: el primer sitio a 50 cm es 2120, a 80 mm del borde derecho.
+    const edge = kitchen(TYPICAL);
+    addPoint(edge.w, edge.room.id, { kind: "gas", name: "Gas viejo", wall: "north", offset: 1620, height: 500 });
+    const plan = planKitchen(edge.w, { ...edge.o, uppers: false, appliances: T("dishwasher") });
+    expect(plan.appliances).toMatchObject([{ type: "dishwasher", offset: 1600, params: { width: 600 } }]);
+    expect(plan.points[0]).toEqual({ name: "Toma · lavavajillas", offset: 2120, height: 300, for: "Lavavajillas" });
+    expect(plan.notes).toContain("Toma · lavavajillas: va 220 mm a la derecha del eje de Lavavajillas, para quedar a 50 cm del punto de gas.");
+    // Con el gas 30 mm más allá, el sitio cae en 2150, a 50 mm del borde: ya no se pone.
+    const out = kitchen(TYPICAL);
+    addPoint(out.w, out.room.id, { kind: "gas", name: "Gas viejo", wall: "north", offset: 1650, height: 500 });
+    const none = planKitchen(out.w, { ...out.o, uppers: false, appliances: T("dishwasher") });
+    expect(none.points.filter((p) => p.for)).toEqual([]);
+    expect(none.notes).toContain("Toma · lavavajillas: sin poner. Detrás de Lavavajillas quedaría a menos de 50 cm del punto de gas.");
+  });
+
+  it("no cae encima de otro punto del muro: se corre a un lado dentro de su zona, o no se pone y lo dice", () => {
+    // Escenario de referencia con un interruptor a 3500 y 1100, justo donde va la segunda toma del mesón (zona de 3400 a 3800).
+    const { w, room, say } = kitchen();
+    say("punto de lavaplatos a 1,2 m de la izquierda");
+    say("punto de gas a 2,9 m de la izquierda");
+    expect(say("interruptor a 3,5 m de la izquierda").message).toBe("Interruptor en el muro norte, a 3500 mm de la izquierda y 1100 mm del piso.");
+    const r = say("cocina con nevera, lavavajillas, horno y tomas");
+    expect(r.ok, r.message).toBe(true);
+    // A la izquierda se sale de la zona: va 150 mm a la derecha.
+    expect(taps(outlets(room))).toEqual([["Toma · nevera", 375, 1200], ["Toma · lavavajillas", 1975, 300], ["Toma · horno", 3500, 300], ["Toma · mesón", 1975, 1100], ["Toma · mesón", 3650, 1100]]);
+    expect(r.message).toContain("Toma · mesón: la de 3650 mm va corrida a un lado, porque en su sitio ya está Interruptor.");
+    expect(issues(w, /missing-connection|gas-near-electric|outlet-near-water|point-covered/)).toEqual([]);
+    // Ninguna toma nueva queda a menos de 100 mm de un punto que ya estaba.
+    const crowded = (r: { points?: ElectricPoint[] }) => outlets(r).filter((p) => p.name.startsWith("Toma · ")).filter((p) => r.points!.some((q) => q !== p && !q.name.startsWith("Toma · ") && q.wall === p.wall && Math.abs(q.offset! - p.offset!) < 100 && Math.abs(q.height! - p.height!) < 100));
+    expect(crowded(room)).toEqual([]);
+    // Cuenta cualquier punto: de datos, de agua. Un punto de agua de lavadora a 1100, a 60 mm del primer sitio (425): la toma va a 150 mm de él.
+    const wet = kitchen(TYPICAL);
+    addPoint(wet.w, wet.room.id, { kind: "water", name: "Agua · lavadora", wall: "north", offset: 365, height: 1100 });
+    const a = buildKitchen(wet.w, wet.o);
+    expect(taps(a.points)).toEqual([["Toma · mesón", 515, 1100], ["Toma · mesón", 2000, 1100], ["Toma · mesón", 3675, 1100]]);
+    expect(a.plan.notes).toContain("Toma · mesón: la de 515 mm va corrida a un lado, porque en su sitio ya está Agua · lavadora.");
+    expect(crowded(wet.room)).toEqual([]);
+    // A 100 mm o más, en altura o a lo largo, no estorba: el interruptor a 1200 del piso deja la toma en su sitio.
+    for (const [offset, height] of [[3500, 1200], [3400, 1100], [3600, 1100]]) {
+      const far = kitchen(TYPICAL);
+      addPoint(far.w, far.room.id, { kind: "switch", wall: "north", offset, height });
+      const plan = planKitchen(far.w, { ...far.o, appliances: ALL });
+      expect(plan.points.at(-1), `interruptor en ${offset} a ${height}`).toEqual({ name: "Toma · mesón", offset: 3500, height: 1100 });
+      expect(plan.notes.join(" "), `interruptor en ${offset} a ${height}`).not.toContain("corrida");
+    }
+    // Sin lado libre en la zona, no se pone y se dice: interruptores en 3500, 3650 y 3800.
+    const full = kitchen(TYPICAL);
+    for (const offset of [3500, 3650, 3800]) addPoint(full.w, full.room.id, { kind: "switch", wall: "north", offset, height: 1100 });
+    const b = buildKitchen(full.w, { ...full.o, appliances: ALL });
+    expect(taps(b.points)).toEqual([["Toma · nevera", 375, 1200], ["Toma · lavavajillas", 1975, 300], ["Toma · horno", 3500, 300], ["Toma · mesón", 1975, 1100]]);
+    expect(b.plan.notes).toContain("Toma · mesón: 1 sin poner. Ahí ya está Interruptor.");
+    expect(crowded(full.room)).toEqual([]);
+    // Corrida, no sale de su parte de la zona. Zona de 50 a 1300, con dos tomas (363 y 988); una fila de interruptores de 63 a 663 ocupa toda la primera parte, que llega hasta 675.
+    const row = kitchen();
+    addOpening(row.w, row.room.id, { wall: "north", type: "window", offset: 1340, width: 2600, height: 1000, sill: 1000 });
+    for (const offset of [63, 213, 363, 513, 663]) addPoint(row.w, row.room.id, { kind: "switch", wall: "north", offset, height: 1100 });
+    const d = planKitchen(row.w, { ...row.o, uppers: false });
+    expect(taps(d.points)).toEqual([["Toma · mesón", 988, 1100]]);
+    expect(d.notes).toContain("Toma · mesón: 1 sin poner. Ahí ya está Interruptor.");
+    // Dos corridas hacia el mismo borde no se juntan: con interruptores en 63, 213, 363 y 513, la primera va a 663; con otros en 838, 988 y 1138, la segunda no va a 688 sino a 1288.
+    const pair = kitchen();
+    addOpening(pair.w, pair.room.id, { wall: "north", type: "window", offset: 1340, width: 2600, height: 1000, sill: 1000 });
+    for (const offset of [63, 213, 363, 513, 838, 988, 1138]) addPoint(pair.w, pair.room.id, { kind: "switch", wall: "north", offset, height: 1100 });
+    expect(taps(planKitchen(pair.w, { ...pair.o, uppers: false }).points)).toEqual([["Toma · mesón", 663, 1100], ["Toma · mesón", 1288, 1100]]);
+    // El sitio nuevo tampoco repite una toma que ya estaba: con una en 2700, a 550 mm de 2150, la toma corrida va al otro lado, a 1700.
+    const kept = kitchen(TYPICAL);
+    addPoint(kept.w, kept.room.id, { kind: "switch", wall: "north", offset: 2000, height: 1100 });
+    addPoint(kept.w, kept.room.id, { kind: "data", wall: "north", offset: 1850, height: 1100 });
+    addPoint(kept.w, kept.room.id, { kind: "outlet", wall: "north", offset: 2700, height: 1100 });
+    expect(taps(planKitchen(kept.w, kept.o).points)).toEqual([["Toma · mesón", 425, 1100], ["Toma · mesón", 1700, 1100], ["Toma · mesón", 3675, 1100]]);
+    // La toma de un aparato tampoco: un punto de datos a 300 del piso en el eje del lavavajillas (1975) la corre 150 mm, y la del mesón la sigue.
+    const data = kitchen(TYPICAL);
+    addPoint(data.w, data.room.id, { kind: "data", wall: "north", offset: 1975, height: 300 });
+    const c = buildKitchen(data.w, { ...data.o, appliances: ALL });
+    expect(taps(c.points)).toEqual([["Toma · nevera", 375, 1200], ["Toma · lavavajillas", 1825, 300], ["Toma · horno", 3500, 300], ["Toma · mesón", 1825, 1100], ["Toma · mesón", 3500, 1100]]);
+    expect(c.plan.notes).toContain("Toma · lavavajillas: va 150 mm a la izquierda del eje de Lavavajillas, porque ahí ya está Punto de datos.");
+    expect(text(c.plan)).not.toContain("Falta por conectar");
+    expect(crowded(data.room)).toEqual([]);
+    expect(issues(data.w, /missing-connection|gas-near-electric|outlet-near-water/)).toEqual([]);
+  });
+
+  it("detrás de un mueble colgado que ya estaba no van tomas de mesón: ese tramo se salta, como una ventana", () => {
+    // Repisa de 800 x 300 x 250 colgada a 1 m del piso, de 150 a 950. Con 40 mm de margen, la zona útil empieza en 990.
+    const { w, room, say } = kitchen();
+    placeCabinet(w, { roomId: room.id, wall: "north", offset: 150, elevation: 1000, name: "Repisa", params: { width: 800, height: 300, depth: 250 } });
+    const r = say("cocina con tomas sin altos");
+    expect(r.ok, r.message).toBe(true);
+    // De 990 a 3950 son 2960 mm: tres tomas. De 50 a 110 no cabe ninguna.
+    expect(taps(outlets(room))).toEqual([["Toma · mesón", 1483, 1100], ["Toma · mesón", 2470, 1100], ["Toma · mesón", 3457, 1100]]);
+    expect(issues(w, /point-covered/)).toEqual([]);
+    // Cuenta con el margen del aviso: una repisa que empieza a 1160 ya no tapa una toma a 1100, y una a 1159 sí.
+    for (const [elevation, first] of [[1160, 538], [1159, 1483]]) {
+      const high = kitchen();
+      placeCabinet(high.w, { roomId: high.room.id, wall: "north", offset: 150, elevation, name: "Repisa", params: { width: 800, height: 300, depth: 250 } });
+      const built = buildKitchen(high.w, { ...high.o, uppers: false });
+      expect(built.points[0].offset, `repisa a ${elevation}`).toBe(first);
+      expect(issues(high.w, /point-covered/), `repisa a ${elevation}`).toEqual([]);
+    }
+    // Una isla separada del muro no tapa nada.
+    const island = kitchen();
+    placeCabinet(island.w, { roomId: island.room.id, wall: "north", offset: 150, gap: 1200, name: "Isla", params: { width: 800, height: 1200, depth: 600 } });
+    expect(taps(planKitchen(island.w, { ...island.o, uppers: false }).points).map(([, offset]) => offset)).toEqual([538, 1513, 2488, 3463]);
+  });
+
+  it("si no pone ninguna, dice la verdad: \"alcanzan\" solo cuando el mesón ya tiene las suyas", () => {
+    // Cocina de 3 m con una ventana baja sobre todo el mesón, y una toma junto a donde irá la nevera.
+    const { w, room, o } = kitchen({}, 3000);
+    addOpening(w, room.id, { wall: "north", type: "window", offset: 800, width: 2100, height: 1000, sill: 1000 });
+    addPoint(w, room.id, { kind: "outlet", wall: "north", offset: 300 });
+    const { plan, points } = buildKitchen(w, { ...o, appliances: T("fridge") });
+    expect(points).toEqual([]);
+    expect(plan.notes).toContain("No puse tomas nuevas: los aparatos ya tienen una a menos de un metro y sobre el mesón no quedó sitio libre.");
+    expect(text(plan)).not.toContain("alcanzan");
+    expect(text(plan)).not.toContain("Falta por conectar");
+    // Sin aparatos, lo de siempre.
+    const bare = kitchen({}, 3000);
+    addOpening(bare.w, bare.room.id, { wall: "north", type: "window", offset: 800, width: 2100, height: 1000, sill: 1000 });
+    addOpening(bare.w, bare.room.id, { wall: "north", type: "window", offset: 60, width: 700, height: 1000, sill: 1000 });
+    expect(planKitchen(bare.w, bare.o).notes).toContain("No puse tomas nuevas: no quedó sitio libre para ellas sobre el mesón.");
+    // Una estufa de piso no pide toma: no cuenta como aparato que ya la tiene.
+    addPoint(bare.w, bare.room.id, { kind: "gas", wall: "north", offset: 1500 });
+    const ranged = planKitchen(bare.w, { ...bare.o, appliances: T("range") });
+    expect(ranged.appliances.map((a) => a.type)).toEqual(["range"]);
+    expect(ranged.notes).toContain("No puse tomas nuevas: no quedó sitio libre para ellas sobre el mesón.");
+    // Con la nevera servida y las del mesón ya puestas, sí alcanzan.
+    const full = kitchen({}, 3000);
+    for (const [offset, height] of [[300, 300], [1313, 1100], [2388, 1100]]) addPoint(full.w, full.room.id, { kind: "outlet", wall: "north", offset, height });
+    const done = planKitchen(full.w, { ...full.o, appliances: T("fridge") });
+    expect(done.points).toEqual([]);
+    expect(done.notes).toContain("No puse tomas nuevas: las que ya están en el muro alcanzan.");
   });
 });
 
@@ -363,6 +559,64 @@ describe("la toma de un aparato empotrado", () => {
     addPoint(closed.w, closed.room.id, { kind: "outlet", wall: "north", offset: 1300, height: 300 });
     expect(covered(closed.w)).toHaveLength(1);
     expect(issues(closed.w, /items-overlap/)).toHaveLength(1);
+    // Solo en el muro del mueble: "Bajo horno" en la esquina tapa con su costado una toma del muro de al lado, y eso sí se avisa.
+    const corner = kitchen();
+    placeCabinet(corner.w, { roomId: corner.room.id, wall: "north", offset: 3400, name: "Bajo horno", params: { width: 600, height: 900, depth: 600, doors: 0, shelves: 0, plinthHeight: 100 } });
+    placeCabinet(corner.w, { roomId: corner.room.id, wall: "north", offset: 3418, elevation: 118, params: { width: 564, height: 600, depth: 550 }, appliance: { type: "oven" } });
+    addPoint(corner.w, corner.room.id, { kind: "outlet", wall: "east", offset: 300, height: 300 });
+    expect(covered(corner.w)).toEqual(["Bajo horno tapa toma del muro este en Cocina. Si la necesitas, corre el mueble o hazle un calado en el fondo."]);
+  });
+
+  it("en un mueble colgado no cuenta como tapada, pero sigue el aviso de no perforar en su vertical", () => {
+    /** Alto abierto de 600 x 400 x 450 colgado a 1,5 m, con un microondas empotrado y una toma a `height` del piso. */
+    const micro = (height: number) => {
+      const k = kitchen();
+      placeCabinet(k.w, { roomId: k.room.id, wall: "north", offset: 1000, elevation: 1500, name: "Alto micro", params: { width: 600, height: 400, depth: 450, doors: 0, shelves: 0 } });
+      placeCabinet(k.w, { roomId: k.room.id, wall: "north", offset: 1050, elevation: 1518, params: { width: 500, height: 300, depth: 400 }, appliance: { type: "microwave" } });
+      addPoint(k.w, k.room.id, { kind: "outlet", wall: "north", offset: 1300, height });
+      return k.w;
+    };
+    const DRILL = "Alto micro se fija al muro norte sobre la vertical de toma (a 1300 mm de la izquierda): por ahí suele pasar la tubería. No perfores en esa franja de 200 mm, o comprueba antes con un detector.";
+    // Detrás del microondas: no está tapada, pero el mueble se atornilla sobre su vertical.
+    const behind = micro(1600);
+    expect(covered(behind)).toEqual([]);
+    expect(issues(behind, /drill-band/).map((i) => i.message)).toEqual([DRILL]);
+    // Debajo del mueble, fuera de él: el mismo aviso de siempre.
+    const under = micro(1400);
+    expect(covered(under)).toEqual([]);
+    expect(issues(under, /drill-band/).map((i) => i.message)).toEqual([DRILL]);
+    // "Bajo horno" apoya en el piso y no se fija al muro: con su toma detrás no sale ningún aviso.
+    const low = oven();
+    addPoint(low.w, low.room.id, { kind: "outlet", wall: "north", offset: 3500, height: 300 });
+    expect(issues(low.w, /drill-band|point-covered/).filter((i) => i.itemId === "bajo-horno")).toEqual([]);
+  });
+
+  it("dos puntos en la misma vertical dan un solo aviso de no perforar por mueble, con los dos nombres", () => {
+    const { w, say } = kitchen();
+    say("punto de lavaplatos a 1,2 m de la izquierda");
+    say("punto de gas a 2,9 m de la izquierda");
+    say("cocina con nevera, lavavajillas, horno y tomas");
+    const drill = issues(w, /drill-band/).map((i) => [i.itemId, i.message.replace(/: por ahí.*$/, "")]);
+    expect(drill).toEqual([
+      // El agua y el desagüe del lavaplatos van en verticales distintas: cada una con su aviso, como siempre.
+      ["alto-1", "Alto 1 se fija al muro norte sobre la vertical de agua · lavaplatos (a 1100 mm de la izquierda)"],
+      ["alto-1", "Alto 1 se fija al muro norte sobre la vertical de desagüe · lavaplatos (a 1200 mm de la izquierda)"],
+      // La toma del lavavajillas y la del mesón comparten vertical, y la del horno con la otra del mesón.
+      ["alto-2", "Alto 2 se fija al muro norte sobre la vertical de toma · lavavajillas y toma · mesón (a 1975 mm de la izquierda)"],
+      ["alto-3", "Alto 3 se fija al muro norte sobre la vertical de toma · lavavajillas y toma · mesón (a 1975 mm de la izquierda)"],
+      ["alto-4", "Alto 4 se fija al muro norte sobre la vertical de toma · horno y toma · mesón (a 3500 mm de la izquierda)"],
+    ]);
+    // Con un solo punto, el texto de siempre, letra por letra.
+    expect(issues(w, /drill-band/)[0].message).toBe("Alto 1 se fija al muro norte sobre la vertical de agua · lavaplatos (a 1100 mm de la izquierda): por ahí suele pasar la tubería. No perfores en esa franja de 200 mm, o comprueba antes con un detector.");
+    // Tres en la misma vertical se dicen en lista, y dos con el mismo nombre, una vez.
+    const three = kitchen();
+    placeCabinet(three.w, { roomId: three.room.id, wall: "north", offset: 1000, elevation: 1500, name: "Alto", params: { width: 600, height: 700, depth: 350 } });
+    addPoint(three.w, three.room.id, { kind: "outlet", wall: "north", offset: 1300, height: 300 });
+    addPoint(three.w, three.room.id, { kind: "outlet", wall: "north", offset: 1300, height: 700 });
+    expect(issues(three.w, /drill-band/).map((i) => i.message.replace(/: por ahí.*$/, ""))).toEqual(["Alto se fija al muro norte sobre la vertical de toma (a 1300 mm de la izquierda)"]);
+    addPoint(three.w, three.room.id, { kind: "switch", wall: "north", offset: 1300, height: 1100 });
+    addPoint(three.w, three.room.id, { kind: "data", wall: "north", offset: 1300, height: 500 });
+    expect(issues(three.w, /drill-band/).map((i) => i.message.replace(/: por ahí.*$/, ""))).toEqual(["Alto se fija al muro norte sobre la vertical de toma, interruptor y punto de datos (a 1300 mm de la izquierda)"]);
   });
 });
 
@@ -373,7 +627,8 @@ describe("la orden cocina con tomas", () => {
     return { ...k, r: k.say(phrase) };
   }
   /** El mensaje sin lo que hablan las tomas: lo demás debe salir igual con ellas y sin ellas. */
-  const rest = (message: string) => message.replace(/ Tomas nuevas, con protección GFCI: [^.]*\./, "").replace(` ${DONT_DRILL}`, "").replace(/ Falta por conectar: [^.]*\./, "").replace(` ${HINT}`, "");
+  const COUNT_NOTE = "La cantidad no se escoge: va una toma por aparato nuevo y una cada 1,2 m de mesón.";
+  const rest = (message: string) => message.replace(/ Tomas nuevas, con protección GFCI: [^.]*\./, "").replace(` ${DONT_DRILL}`, "").replace(/ Falta por conectar: [^.]*\./, "").replace(` ${HINT}`, "").replace(` ${COUNT_NOTE}`, "");
 
   it("las palabras de tomas piden las tomas, con \"con\" o con \"y\" delante", () => {
     for (const [phrase, twin] of [
@@ -382,6 +637,10 @@ describe("la orden cocina con tomas", () => {
       ["ponme una cocina con nevera y con sus tomas", "ponme una cocina con nevera"], ["cocina con nevera y las tomas que necesite", "cocina con nevera"],
       // Otras formas corrientes: en medio de la lista, con "más", pidiéndolas aparte.
       ["cocina con nevera, lavavajillas y tomas", "cocina con nevera y lavavajillas"], ["cocina con horno, tomas y nevera", "cocina con horno y nevera"], ["cocina con nevera más tomas", "cocina con nevera"], ["cocina con nevera, ponle las tomas", "cocina con nevera"], ["Cocina con Nevera y Tomas eléctricas.", "Cocina con Nevera."],
+      // Con cantidad o con "varias": se leen como "con tomas"; cuántas van lo decide la regla.
+      ["cocina con 2 tomas", "cocina"], ["cocina con dos tomas", "cocina"], ["cocina con 4 enchufes", "cocina"], ["cocina con varias tomas", "cocina"], ["cocina con muchas tomas", "cocina"], ["cocina con suficientes tomas", "cocina"], ["cocina con bastantes enchufes", "cocina"], ["cocina con nevera y 2 tomas", "cocina con nevera"],
+      // Otros arranques corrientes: "que tenga", "también", "no olvides".
+      ["cocina que tenga tomas", "cocina"], ["cocina y también tomas", "cocina"], ["cocina con nevera y también tomas", "cocina con nevera"], ["cocina con nevera, no olvides las tomas", "cocina con nevera"], ["cocina con horno, que no falten las tomas", "cocina con horno"],
     ]) {
       const a = order(phrase), b = order(twin);
       expect(a.r.ok, `${phrase}: ${a.r.message}`).toBe(true);
@@ -392,7 +651,10 @@ describe("la orden cocina con tomas", () => {
       expect(a.w.items, phrase).toEqual(b.w.items);
       expect(rest(a.r.message), phrase).toBe(rest(b.r.message));
       expect(outlets(b.room), twin).toEqual([]);
+      // Si se pidió una cantidad, la respuesta dice que no se escoge.
+      expect(a.r.message.endsWith(COUNT_NOTE), phrase).toBe(/\b(?:2|dos|4) (?:tomas|enchufes)/.test(phrase));
     }
+    expect(order("cocina con 2 tomas").r.message).toContain("Tomas nuevas, con protección GFCI: 3 sobre el mesón a 1100 del piso, a 425, 2000 y 3675 mm de la izquierda.");
   });
 
   it("sin esas palabras, o negándolas, la cocina sale sin tomas", () => {
@@ -407,6 +669,11 @@ describe("la orden cocina con tomas", () => {
       ["cocina con nevera y toma todo el muro", "cocina con nevera"],
       // Pedidas y negadas en la misma frase: manda el "sin".
       ["cocina con tomas pero sin enchufes", "cocina"], ["cocina con nevera y tomas, no pongas tomas", "cocina con nevera"],
+      // El "no" que va después las niega a ellas, no al aparato de antes.
+      ["cocina con nevera y tomas no", "cocina con nevera"], ["cocina con nevera y las tomas no", "cocina con nevera"], ["cocina con nevera, lavavajillas y tomas no", "cocina con nevera y lavavajillas"], ["cocina con horno y enchufes no", "cocina con horno"],
+      ["cocina con horno pero nevera no, y tomas tampoco", "cocina con horno pero nevera no"], ["cocina con nevera y las tomas todavía no", "cocina con nevera"],
+      // Y dejarlas para después también es no pedirlas.
+      ["cocina con nevera y las tomas las pongo yo", "cocina con nevera"], ["cocina con nevera y las tomas después", "cocina con nevera"],
     ]) {
       const a = order(phrase), b = order(twin);
       expect(a.r.ok, `${phrase}: ${a.r.message}`).toBe(true);
@@ -418,6 +685,24 @@ describe("la orden cocina con tomas", () => {
     // La cocina con aparatos y sin tomas dice cómo pedirlas.
     expect(order("cocina con nevera sin tomas").r.message.endsWith(`Falta por conectar: Nevera (una toma eléctrica). ${HINT}`)).toBe(true);
     expect(order("cocina").r.message).not.toContain(HINT);
+  });
+
+  it("si la orden nombra tomas y no se leyó como pedido, la respuesta dice cómo pedirlas", () => {
+    // En singular no se sabe si se piden todas: la cocina sale sin tomas y con la frase de ayuda, haya aparatos o no.
+    for (const [phrase, twin] of [["cocina con toma", "cocina"], ["cocina con su toma", "cocina"], ["cocina con una toma", "cocina"], ["cocina con horno y su toma", "cocina con horno"], ["cocina, tomas incluidas", "cocina"]]) {
+      const a = order(phrase), b = order(twin);
+      expect(a.r.ok, `${phrase}: ${a.r.message}`).toBe(true);
+      expect(outlets(a.room), phrase).toEqual([]);
+      expect(a.w.items, phrase).toEqual(b.w.items);
+      expect(a.r.message.endsWith(HINT), phrase).toBe(true);
+      // Una sola vez, aunque a un aparato también le falte su toma.
+      expect(a.r.message.split(HINT), phrase).toHaveLength(2);
+      expect(rest(a.r.message), phrase).toBe(rest(b.r.message));
+    }
+    // Negadas, de agua o de gas, o "toma" como verbo: nada que enseñar.
+    for (const phrase of ["cocina", "cocina sin tomas", "cocina, toma todo el muro", "cocina y toma todo el muro", "cocina con tomas de gas", "cocina con toma de agua", "cocina con las tomas no", "cocina sin toma"]) expect(order(phrase).r.message, phrase).not.toContain(HINT);
+    // Pedidas, tampoco.
+    expect(order("cocina con tomas").r.message).not.toContain(HINT);
   });
 
   it("las palabras de tomas no cambian lo demás que se lee: aparatos, anchos, punta, arranque, largo y \"sin altos\"", () => {
@@ -440,12 +725,19 @@ describe("la orden cocina con tomas", () => {
       ["cocina con nevera y tomas para los electrodomésticos", "cocina con nevera", TYPICAL],
       ["cocina con horno y microondas y tomas", "cocina con horno y microondas", TYPICAL],
       ["cocina con estufa y lavaplatos a 20 cm de la izquierda y tomas", "cocina con estufa y lavaplatos a 20 cm de la izquierda", {}],
+      // Lo que describe a las tomas es de las tomas: no es el largo de la cocina ni el ancho o la punta del aparato de antes.
+      ["cocina con tomas de 110", "cocina", TYPICAL], ["cocina con tomas de 220", "cocina", TYPICAL], ["cocina con tomas de 20 amperios", "cocina", TYPICAL], ["cocina con tomas dobles", "cocina", TYPICAL], ["cocina con tomas de 110 v y nevera", "cocina con nevera", TYPICAL],
+      ["cocina con nevera y tomas de 220", "cocina con nevera", TYPICAL], ["cocina con estufa de piso y tomas de 220", "cocina con estufa de piso", TYPICAL], ["cocina con nevera, tomas dobles y horno", "cocina con nevera y horno", TYPICAL],
+      ["cocina con nevera y tomas a la derecha", "cocina con nevera", {}], ["cocina con nevera y tomas de 90 cm", "cocina con nevera", {}], ["cocina con nevera y enchufes pegados a la derecha", "cocina con nevera", {}], ["cocina con nevera con enchufes a 20 cm de la izquierda", "cocina con nevera; a 20 cm de la izquierda", TYPICAL],
+      // Justo después de "cocina", lo que sigue sí es de la cocina: su largo o su arranque. Y una lista sigue siendo una lista.
+      ["cocina con tomas de 3 m", "cocina de 3 m", {}], ["cocina integral con enchufes de 2,4 m sin altos", "cocina integral de 2,4 m sin altos", {}], ["cocina con tomas a 20 cm de la izquierda", "cocina a 20 cm de la izquierda", {}], ["cocina sin nevera, tomas y horno", "cocina sin nevera y horno", TYPICAL], ["cocina con horno, tomas, nevera a la derecha y lavavajillas", "cocina con horno, nevera a la derecha y lavavajillas", TYPICAL],
+      ["cocina con nevera sin tomas de 220 y horno", "cocina con nevera y horno", TYPICAL],
     ] as const) {
       const a = order(phrase, points), b = order(twin, points);
       expect(a.r.ok, `${phrase}: ${a.r.message}`).toBe(true);
       expect(a.w.items, phrase).toEqual(b.w.items);
       expect(rest(a.r.message), phrase).toBe(rest(b.r.message));
-      expect(outlets(a.room).length, phrase).toBeGreaterThan(0);
+      expect(outlets(a.room).length > 0, phrase).toBe(!/sin tomas/.test(phrase));
       expect(a.r.select, phrase).toEqual(b.r.select);
     }
     // Lo mismo que pedirle al motor la cocina con `outlets`.
@@ -473,6 +765,17 @@ describe("la orden cocina con tomas", () => {
     // También con algo entre la toma y "de cocina".
     expect(order("toma de mesón de cocina a 60 cm de la derecha", {}).r.message).toBe("Toma de mesón en el muro norte, a 3400 mm de la izquierda y 1100 mm del piso.");
     expect(order("toma doble para cocina", {}).w.items).toEqual([]);
+    // Y con "con protección", "con GFCI" o "con tierra" entre la toma y "de cocina".
+    const e = order("toma con protección de cocina a 1 m de la izquierda", {});
+    expect(e.r.message).toBe("Toma en el muro norte, a 1000 mm de la izquierda y 300 mm del piso.");
+    expect([e.w.items, taps(e.room.points!), e.room.points![0].gfci]).toEqual([[], [["Toma", 1000, 300]], true]);
+    for (const phrase of ["toma con gfci para cocina", "toma con tierra para cocina", "enchufe con polo a tierra de cocina", "2 tomas con protección para cocina"]) {
+      const f = order(phrase, {});
+      expect(f.r.message, phrase).toMatch(/^(?:2 × )?Toma en el muro norte/);
+      expect(f.w.items, phrase).toEqual([]);
+    }
+    // "con" delante de otra cosa sigue pidiendo la cocina: la toma y la cocina son dos pedidos.
+    for (const phrase of ["toma con cocina", "tomas con nevera de cocina", "toma y cocina"]) expect(order(phrase, {}).w.items.length, phrase).toBeGreaterThan(0);
     // Si la cocina se pide después, sigue siendo la orden de la cocina.
     for (const phrase of ["toma el muro y haz una cocina", "cocina con nevera", "pon una cocina"]) expect(order(phrase, {}).r.message, phrase).toMatch(/^Cocina de 4000 mm/);
   });
