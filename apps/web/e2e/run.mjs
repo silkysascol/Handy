@@ -930,7 +930,7 @@ test("cocina con horno sin punto de gas: el horno va en su mueble con la estufa 
 
   // La orden está entre los ejemplos del muro.
   await sel(north); await hush();
-  assert.equal(await h.page.locator(".ex", { hasText: "cocina con nevera y horno" }).count(), 1);
+  assert.equal(await h.page.locator(".ex", { hasText: /^\s*cocina con nevera y horno\s*$/ }).count(), 1);
   const said = await h.say("cocina con nevera y horno");
   // El horno ya no queda sin colocar: sale en su mueble, con un mueble de 600 entre el lavaplatos y él.
   assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 5 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\) y 6 alto\(s\)\. De izquierda a derecha: Nevera 700 · Bajo lavaplatos 800 · Cajonera de cocina 600 · Bajo horno 600 \(con Horno\) · Bajo 1 562 · Bajo 2 563\. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 462 · Alto 3 463 · Alto 4 562 · Alto 5 563\./);
@@ -987,6 +987,72 @@ test("cocina con horno sin punto de gas: el horno va en su mueble con la estufa 
   await h.page.click("#undo");
   await emptied();
   await h.page.waitForFunction((id) => !(window.__handy.getWorld().rooms.find((r) => r.id === id).points ?? []).some((p) => p.kind === "outlet"), room.id);
+});
+
+test("horno de torre: tres cajas junto a la nevera con el horno en la del medio, sin alto encima, entra al precio y Deshacer se lleva todo", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const onFile = () => app.readWorld().items.filter((i) => i.roomId === room.id);
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  const emptied = () => h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  /** Espera a que el precio de la esquina sea el del mundo de ahora, y devuelve lo de los muebles. */
+  const furniture = async () => {
+    const n = (await h.world()).items.length;
+    await h.page.waitForFunction((items) => new RegExp(`(^|\\D)${items} mueble\\(s\\)`).test(document.getElementById("price-sub").textContent), n);
+    return h.page.evaluate(() => window.__handy.getQuote().groups.furniture);
+  };
+  await sel(north); await h.say("punto de lavaplatos a 1,6 m de la izquierda");
+  await sel(north); await h.say("punto de gas a 3,2 m de la izquierda");
+
+  // La orden está entre los ejemplos del muro, y la cocina sale con la torre junto a la nevera.
+  await sel(north); await hush();
+  assert.equal(await h.page.locator(".ex", { hasText: "cocina con nevera y horno de torre" }).count(), 1);
+  const said = await h.say("cocina con nevera y horno de torre");
+  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo\(s\) con mesón corrido, 2 electrodoméstico\(s\), 1 torre y 5 alto\(s\)\. De izquierda a derecha: Nevera 700 · Torre de horno 600 \(con Horno\) · Bajo lavaplatos 800 · Cajonera de cocina 750 · Bajo estufa 600 · Bajo 1 500\. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 475 · Alto 3 475 · Alto 4 500\./);
+  assert.match(said, /Torre de horno: al fondo de la caja del horno se le hace un recorte para el enchufe y la ventilación\. La torre se fija al muro para que no se vuelque\./);
+  assert.doesNotMatch(said, /Horno de torre: sin colocar|se pone aparte|Bajo horno/);
+  await hush();
+  const items = await mine();
+  // Las tres cajas, una sobre otra, y el horno dentro de la del medio, entre sus costados, su piso y su techo.
+  const box = (name) => items.find((i) => i.name === name);
+  const low = box("Torre · bajo"), mid = box("Torre · horno"), high = box("Torre · alto"), oven = box("Horno");
+  assert.deepEqual([low, mid, high].map((i) => [i.kind, i.wall, i.offset, i.elevation, i.params.width, i.params.height, i.params.depth]), [["cabinet", "north", 750, 0, 600, 720, 600], ["cabinet", "north", 750, 720, 600, 660, 600], ["cabinet", "north", 750, 1380, 600, 820, 600]]);
+  assert.deepEqual([oven.kind, oven.appliance.type, oven.offset, oven.elevation, oven.params.width, oven.params.height], ["appliance", "oven", 768, 738, 564, 600]);
+  assert.ok(oven.offset >= mid.offset + 18 && oven.offset + oven.params.width <= mid.offset + mid.params.width - 18);
+  assert.ok(oven.elevation >= mid.elevation + 18 && oven.elevation + oven.params.height <= mid.elevation + mid.params.height - 18);
+  // Sin alto encima: lo único colgado sobre su tramo es su propia caja de arriba. Al lado, la nevera con su puente.
+  const hung = items.filter((i) => i.kind === "cabinet" && i.elevation > 0 && !i.name.startsWith("Torre · "));
+  assert.deepEqual(hung.filter((i) => i.offset < 1350 && i.offset + i.params.width > 750).map((i) => i.name), []);
+  assert.deepEqual([box("Nevera").offset, box("Puente nevera").offset, box("Alto 1").offset], [25, 0, 1350]);
+  // Guardadas en el archivo y en la lista, cada caja en su renglón.
+  assert.deepEqual(onFile().filter((i) => i.name.startsWith("Torre · ")).map((i) => i.name).sort(), ["Torre · alto", "Torre · bajo", "Torre · horno"]);
+  assert.equal(await h.page.locator(".node", { hasText: "Torre · " }).count(), 3);
+  // Nada se solapa, nada tapa un punto ni encierra el gas.
+  await sel({ kind: "room", roomId: room.id });
+  await h.page.waitForFunction(() => /Horno no tiene una toma eléctrica/.test(document.getElementById("props").textContent));
+  assert.doesNotMatch(await h.page.evaluate(() => document.getElementById("props").textContent + document.getElementById("issues").textContent), /se solapan|queda dentro de|Torre · \w+ tapa/);
+  // Entra al precio: sin su caja de arriba, los muebles cuestan menos.
+  const whole = await furniture();
+  assert.ok(whole > 0);
+  await sel({ kind: "item", itemId: high.id });
+  await h.say("quítalo");
+  await h.page.waitForFunction((id) => !window.__handy.getWorld().items.some((i) => i.id === id), high.id);
+  assert.ok(await furniture() < whole, "la caja de arriba de la torre debía entrar al precio");
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.some((i) => i.id === id), high.id);
+  assert.equal(await furniture(), whole);
+
+  // Deshacer se lleva todo: cajas, horno, nevera, muebles y puente. Los puntos siguen ahí.
+  await sel({ kind: "item", itemId: low.id });
+  await h.page.click("#undo");
+  await emptied();
+  assert.equal(onFile().length, 0);
+  assert.equal(await h.page.locator(".node", { hasText: /Torre|Horno/ }).count(), 0);
+  assert.deepEqual(((await h.world()).rooms.find((r) => r.id === room.id).points ?? []).map((p) => p.kind), ["water", "drain", "gas"]);
 });
 
 test("electrodomésticos: se colocan por nombre, avisan de conexiones y espacio, y reemplazan un mueble", async ({ h }) => {

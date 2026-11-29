@@ -216,7 +216,9 @@ describe("la orden cocina con electrodomésticos", () => {
     const washer = order("cocina con lavadora y nevera", TYPICAL);
     expect(appliances(washer.w)).toEqual([["fridge", 25, 700]]);
     expect(washer.r.message.endsWith(OTHERS)).toBe(true);
-    expect(order("cocina con horno de torre", TYPICAL).r.message).toBe(`${direct({}, TYPICAL).message} ${OTHERS}`);
+    // La torre del horno ya entra en la cocina; la de otra cosa, no.
+    expect(order("cocina con horno de torre", TYPICAL).r.message).toBe(direct({ appliances: [{ type: "oven", tower: true }] }, TYPICAL).message);
+    expect(order("cocina con torre de microondas", TYPICAL).r.message).toBe(`${direct({}, TYPICAL).message} ${OTHERS}`);
     // Negarlos o no nombrarlos no agrega la frase.
     for (const text of ["cocina sin lavadora", "cocina con nevera", "cocina con horno"]) expect(order(text, TYPICAL).r.message, text).not.toContain("La cocina solo acomoda");
   });

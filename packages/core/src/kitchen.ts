@@ -34,9 +34,12 @@ export interface KitchenApplianceOption {
   side?: "left" | "right";
   /** Solo nevera: alto real en mm, de 1400 a 2100. Por defecto 1750. En los demás aparatos no se usa. */
   height?: number;
+  /** Solo horno: en una torre junto a la nevera, a la altura de la vista, en vez de bajo el mesón. En los demás aparatos no se usa. */
+  tower?: boolean;
 }
 
-export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" | "drawers" | "base" | "upper"; offset: number; elevation: number; params: CabinetParams }
+/** `tower` es cada una de las cajas apiladas de la torre del horno: no es bajo ni alto. */
+export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" | "drawers" | "base" | "upper" | "tower"; offset: number; elevation: number; params: CabinetParams }
 export interface KitchenAppliance { type: string; name: string; offset: number; elevation: number; params: { width: number; height: number; depth: number }; /** Ya estaba en el muro: no se coloca otra vez. */ existingId?: string }
 /** Toma nueva de la cocina, con protección GFCI. `for` es el nombre del aparato al que sirve; las del mesón no lo llevan. */
 export interface KitchenPoint { name: string; offset: number; height: number; for?: string }
@@ -52,6 +55,11 @@ export interface KitchenPlan { wall: WallSide; from: number; length: number; mod
 export const KITCHEN = { baseHeight: 900, baseDepth: 600, upperHeight: 700, upperDepth: 350, upperElevation: 1500, sinkWidth: 800, stoveWidth: 600, maxModule: 800, minModule: 300, fridgeAir: 25, doorClear: 150, oneDoorMax: 600, ovenWidth: 600, heatGap: 300, bridgeAir: 50, bridgeMin: 300, cookGap: 300, cookBeside: 600 } as const;
 
 const BOARD = 18, PLINTH = 100;
+/**
+ * Torre del horno: tres cajas de 600 x 600 apiladas. Abajo una de 720 con zócalo y puertas; en medio una abierta de 660 con el horno dentro,
+ * sobre una tabla de 18; arriba, si la cocina lleva altos, una con puertas hasta la tapa de los altos. Su toma va detrás del horno, a 1000 del piso.
+ */
+const TOWER = { width: 600, depth: 600, baseHeight: 720, ovenHeight: 660, outlet: 1000 } as const;
 /** Luz bajo el mesón, plano de las puertas de los bajos y plano de las puertas de los altos. */
 const UNDER = KITCHEN.baseHeight - BOARD, FRONT = KITCHEN.baseDepth + BOARD, UPPER_FRONT = KITCHEN.upperDepth + BOARD;
 /** Márgenes con los que un mueble cuenta como puesto delante de un punto, a lo largo del muro y en altura: los mismos de los avisos. */
@@ -138,7 +146,8 @@ function planOutlets(world: World, room: Room, wall: WallSide, modules: KitchenM
   const own: KitchenPoint[] = [];
   let plugged = 0; // aparatos nuevos que ya tienen su toma en el muro
   for (const a of fresh.slice().sort((x, y) => x.offset - y.offset)) {
-    const height = OUTLET_HEIGHT[a.type];
+    // El horno de la torre va a la altura de la vista: su toma, detrás de él.
+    const height = a.type === "oven" && a.elevation >= TOWER.baseHeight ? TOWER.outlet : OUTLET_HEIGHT[a.type];
     if (height === undefined || !APPLIANCES[a.type]?.needs.includes("outlet")) continue;
     const box = itemBox(room, { id: "", name: "", roomId: room.id, kind: "appliance", wall, offset: a.offset, elevation: a.elevation, params: a.params });
     if (!missingConnections(room, a.type, box).includes("outlet")) { plugged++; continue; }
@@ -228,6 +237,23 @@ const BRIDGE_WHY: Record<string, (i: WorldIssue) => string> = {
   "tight-passage": () => "dejaría un paso muy angosto",
   "front-clearance": () => "quedaría frente a otro electrodoméstico",
 };
+const TOWER_NAME = "Torre de horno";
+/** Avisos con los que la torre sí puede nacer: los de cualquier alto, y la toma que le falte al horno, que la cocina dice en su nota. */
+const TOWER_OK: readonly string[] = [...BRIDGE_OK, "missing-connection"];
+/** Cómo pedir el horno de siempre cuando la torre no cabe. La cocina ya está armada cuando se lee: primero se deshace. */
+const TOWER_LOW = 'Si te sirve el horno bajo el mesón, deshaz y pide la cocina "con horno", sin torre.';
+/** Las cajas de la torre, de abajo arriba, con su tapa en `top`: 2200 con la caja de arriba, 1380 sin ella. */
+function towerBoxes(offset: number, top: number, hinge?: Side): KitchenModule[] {
+  const box = { width: TOWER.width, depth: TOWER.depth, joinery: "minifix" as const }, up = TOWER.baseHeight + TOWER.ovenHeight;
+  // Junto a un aparato que sobresale (la nevera), una sola puerta con la bisagra del otro lado, para que abra entera.
+  const doors = hinge ? { doors: 1, ...(hinge === "right" ? { hingeSide: "right" as const } : {}) } : { doors: 2 };
+  return [
+    { name: "Torre · bajo", role: "tower", offset, elevation: 0, params: { ...box, height: TOWER.baseHeight, plinthHeight: PLINTH, ...doors, shelves: 1 } },
+    { name: "Torre · horno", role: "tower", offset, elevation: TOWER.baseHeight, params: { ...box, height: TOWER.ovenHeight, doors: 0, shelves: 0 } },
+    ...(top > up ? [{ name: "Torre · alto", role: "tower" as const, offset, elevation: up, params: { ...box, height: top - up, ...doors, shelves: 1 } }] : []),
+  ];
+}
+
 /** Una nevera que lleva puente: el tramo del muro que ocupa el mueble y hasta dónde llega ella. Sin `name` es la nevera nueva del plan, y `asked` dice si su alto se pidió. */
 interface Bridged { a: number; b: number; top: number; name?: string; asked?: boolean }
 
@@ -236,8 +262,9 @@ interface Bridged { a: number; b: number; top: number; name?: string; asked?: bo
  * Cada uno se ensaya en una copia del mundo como va a quedar, con los muebles, los aparatos y las tomas del plan: si no le quedan 300 mm de alto
  * o nacería con un aviso que no sea de los de cualquier alto, no se pone y se dice por qué. No mueve nada de la cocina.
  */
-function planBridges(world: World, room: Room, wired: Room, wall: WallSide, fridges: Bridged[], kitchen: KitchenModule[], fresh: KitchenAppliance[]): { modules: KitchenModule[]; said: string[] } {
+function planBridges(world: World, room: Room, wired: Room, wall: WallSide, fridges: Bridged[], kitchen: KitchenModule[], fresh: KitchenAppliance[]): { modules: KitchenModule[]; said: string[]; turned: boolean } {
   const modules: KitchenModule[] = [], said: string[] = [];
+  let turned = false; // algún puente quedó con una sola puerta por la torre
   /** Dos neveras del mismo nombre y del mismo alto dan la misma frase: se dice una vez. */
   const say = (note: string) => { if (!said.includes(note)) said.push(note); };
   const scratch: World = { ...world, rooms: world.rooms.map((r) => (r === room ? wired : r)), items: [...world.items] };
@@ -253,7 +280,10 @@ function planBridges(world: World, room: Room, wired: Room, wall: WallSide, frid
     if (height < KITCHEN.bridgeMin) { say(`${BRIDGE}: sin poner. ${who.charAt(0).toUpperCase()}${who.slice(1)} llega a ${f.top} mm del piso y encima no quedan los ${KITCHEN.bridgeMin} mm que pide el mueble.`); continue; }
     // Una puerta hasta 500 de ancho y dos si es más ancho; de 1200 en adelante, una división por cada 1200, para que ninguna puerta pase de 600.
     const bays = Math.ceil(width / 1200);
-    const params: CabinetParams = { width, height, depth: KITCHEN.upperDepth, doors: width <= 500 ? 1 : 2 * bays, ...(bays > 1 ? { dividers: bays - 1 } : {}), shelves: 0, joinery: "minifix" };
+    // Junto a la torre, que sale más que él, una sola puerta que abre hacia el otro lado, si su ancho lo deja. Más ancho, lleva sus dos puertas.
+    const tower = (x: number, side: -1 | 1) => kitchen.some((m) => m.role === "tower" && m.elevation + m.params.height > elevation && (side < 0 ? m.offset + m.params.width === x : m.offset === x));
+    const byL = tower(f.a, -1), byR = tower(f.b, 1), turn = byL !== byR && width <= KITCHEN.oneDoorMax;
+    const params: CabinetParams = { width, height, depth: KITCHEN.upperDepth, doors: turn || width <= 500 ? 1 : 2 * bays, ...(turn && byL ? { hingeSide: "right" as const } : {}), ...(bays > 1 ? { dividers: bays - 1 } : {}), shelves: 0, joinery: "minifix" };
     let why: string | undefined;
     const before = scratch.items.length;
     try {
@@ -267,11 +297,12 @@ function planBridges(world: World, room: Room, wired: Room, wall: WallSide, frid
     } catch { why = "no se puede armar un mueble de esas medidas"; }
     if (why) { scratch.items.length = before; say(`${BRIDGE}: sin poner. Sobre ${who}, ${why}.`); continue; }
     modules.push({ name: BRIDGE, role: "upper", offset: f.a, elevation, params });
+    if (turn) turned = true;
     say(`${BRIDGE}: queda a ${elevation} mm del piso, con ${KITCHEN.bridgeAir} mm de aire sobre ${who}${f.asked ? ` de ${f.top} mm` : ""}.${f.name ? "" : f.asked ? " Mide la tuya antes de cortar." : ' Mide la tuya antes de cortar: si es más alta, deshaz y pide la cocina con "nevera de 185 cm de alto" o "sin puente".'}`);
   }
   // Si no quedó ningún otro alto, la nota de que no hubo tramo para altos habla del resto del muro: el puente lo aclara.
   if (modules.length && !kitchen.some((m) => m.role === "upper")) said.push(`${BRIDGE}: ${modules.length > 1 ? "son los únicos altos" : "es el único alto"}. En el resto del muro no cupieron otros.`);
-  return { modules, said };
+  return { modules, said, turned };
 }
 
 /** Calcula la cocina sin tocar el mundo. Lanza un error si el pedido no es válido o si en ese muro no cabe ni un módulo. */
@@ -454,8 +485,61 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       }
     }
 
+    // Horno de torre: junto a la nevera nueva, del lado de la fila; sin ella, en la punta más lejana del lavaplatos, y sin lavaplatos a la derecha.
+    // Si ahí no sirve, en la otra punta. Para la fila es un hueco alto: la cocina sigue en lo que queda, sin mesón ni altos sobre ella.
+    let tower: { a: number; top: number } | undefined, edgeFridge = fridgeSide;
+    if (want.get("oven")?.tower) {
+      const up = TOWER.baseHeight + TOWER.ovenHeight, top = opts.uppers !== false && KITCHEN.upperElevation + KITCHEN.upperHeight <= room.height ? KITCHEN.upperElevation + KITCHEN.upperHeight : up;
+      if (room.height < top) skip("oven", `Horno de torre: sin colocar. La torre mide ${top} mm de alto y el cuarto ${room.height}. ${TOWER_LOW}`);
+      else if (hi - lo - TOWER.width < KITCHEN.minModule) skip("oven", `Horno de torre: sin colocar. La torre pide ${TOWER.width} mm y un mueble de ${KITCHEN.minModule} a su lado, y ${fridgeSide ? "junto a la nevera " : ""}quedan ${hi - lo} mm. ${TOWER_LOW}`);
+      else {
+        const base = anchors(lo, hi, fridgeSide).fixed, sink0 = base.find((f) => f.role === "sink"), stove0 = base.find((f) => f.role === "stove");
+        const mid = sink0 ? sink0.offset + sink0.width / 2 : drain?.offset;
+        const first: Side = fridgeSide ?? (mid !== undefined && mid - lo > hi - mid ? "left" : "right");
+        const tall = freeWallRuns(view, room.id, { height: top, elevation: 0 }).filter((r) => r.wall === opts.wall);
+        // Ensayo en una copia del mundo con la nevera nueva: los avisos con los que nacería la torre.
+        const cold = appliances.find((x) => x.type === "fridge"), trial: World = { ...world, items: [...world.items] };
+        if (cold) try { placeCabinet(trial, { roomId: room.id, wall: opts.wall, offset: cold.offset, elevation: 0, name: cold.name, params: cold.params, appliance: { type: "fridge" } }); } catch { /* la nevera ya se ensayó sola */ }
+        const known = checkWorld(trial).map((i) => i.message), count = trial.items.length;
+        /** Una punta no sirve por la primera razón que falle. */
+        const probe = (side: Side): Try => {
+          const a = side === "left" ? lo : hi - TOWER.width, b = a + TOWER.width;
+          if (inRow.some((s) => cross(a, b, s.a, s.b))) return { why: "ya hay otro aparato" };
+          if (!tall.some((r) => r.from <= a && r.to >= b)) return { why: "estorba una ventana, una puerta u otro mueble" };
+          if (wallPoints.some((p) => (p.kind === "water" || p.kind === "drain" || p.kind === "gas") && p.offset > a - COVER && p.offset < b + COVER && (p.height ?? 0) < top + COVER_UP)) return { why: "quedaría encima de un punto de agua o de gas" };
+          const [l, h] = side === "left" ? [b, hi] : [lo, a];
+          const fx = anchors(l, h, fridgeSide && fridgeSide !== side ? fridgeSide : undefined).fixed;
+          if (sink0 && !fx.some((f) => f.role === "sink")) return { why: "deja sin sitio el módulo del lavaplatos" };
+          if (stove0 && !fx.some((f) => f.role === "stove")) return { why: "deja sin sitio el módulo de la estufa" };
+          let why: string | undefined;
+          try {
+            for (const m of towerBoxes(a, top)) placeCabinet(trial, { roomId: room.id, wall: opts.wall, offset: m.offset, elevation: m.elevation, name: m.name, params: m.params });
+            const oven = placeCabinet(trial, { roomId: room.id, wall: opts.wall, offset: a + BOARD, elevation: TOWER.baseHeight + BOARD, name: APPLIANCES.oven.label, params: { width: TOWER.width - 2 * BOARD, height: APPLIANCES.oven.height, depth: APPLIANCES.oven.depth }, appliance: { type: "oven" } });
+            // Avisos nuevos: los que no estaban antes de ponerla, contando los repetidos.
+            const left = [...known], born = checkWorld(trial).filter((i) => { const k = left.indexOf(i.message); if (k >= 0) left.splice(k, 1); return k < 0 && !TOWER_OK.includes(i.code); });
+            const bad = Object.keys(BRIDGE_WHY).map((code) => born.find((i) => i.code === code)).find((i) => i) ?? born[0];
+            // Un punto con su nombre de siempre ("Toma", "Interruptor") se dice con su artículo: "taparía una toma".
+            if (bad) why = bad.code === "front-clearance" && bad.itemId === oven.id ? `algo quedaría a menos de ${APPLIANCES.oven.clearance} mm de la puerta del horno` : (BRIDGE_WHY[bad.code]?.(bad) ?? "no cabe bien").replace(/^taparía (toma|interruptor|punto de datos)$/, (_, n: string) => `taparía ${n === "toma" ? "una" : "un"} ${n}`);
+          } catch { why = "no cabe en el cuarto"; }
+          trial.items.length = count;
+          return why ? { why } : { a, l, h };
+        };
+        const order = [first, other(first)], tries = order.map(probe), k = tries.findIndex((t) => t.why === undefined), pick = tries[k];
+        if (!pick || pick.why !== undefined) skip("oven", `Horno de torre: sin colocar. ${tries[0].why === tries[1].why ? `En las dos puntas, ${tries[0].why}` : `A la ${SIDE[order[0]]}, ${tries[0].why}. A la ${SIDE[order[1]]}, ${tries[1].why}`}. ${TOWER_LOW}`);
+        else {
+          if (k > 0) notes.push(`${TOWER_NAME}: a la ${SIDE[order[0]]}, ${tries[0].why}. Va a la ${SIDE[order[1]]}.`);
+          tower = { a: pick.a, top };
+          appliances.push({ type: "oven", name: APPLIANCES.oven.label, offset: pick.a + BOARD, elevation: TOWER.baseHeight + BOARD, params: { width: TOWER.width - 2 * BOARD, height: APPLIANCES.oven.height, depth: APPLIANCES.oven.depth } });
+          // No sobresale del frente de los bajos: el vecino conserva sus puertas. Los altos sí la tienen al lado.
+          slots.push({ kind: "new", type: "tower", name: TOWER_NAME, a: pick.a, b: pick.a + TOWER.width, boxA: pick.a, boxB: pick.a + TOWER.width, top, reach: FRONT });
+          if (order[k] === fridgeSide) edgeFridge = undefined;
+          [lo, hi] = [pick.l, pick.h];
+        }
+      }
+    }
+
     // Módulos que mandan.
-    const { fixed, said, shortGas } = anchors(lo, hi, fridgeSide);
+    const { fixed, said, shortGas } = anchors(lo, hi, edgeFridge);
     notes.push(...said);
     const sink = fixed.find((f) => f.role === "sink");
     let stove = fixed.find((f) => f.role === "stove");
@@ -505,7 +589,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     // Sin punto de gas, su mueble es la zona de cocción: la estufa eléctrica va encima.
     let hob: Fixed | undefined; // el mueble del horno, cuando la estufa va encima
     let wetNote: string | undefined; // si quedó delante de un punto de agua porque no cupo en otro sitio
-    if (want.has("oven")) {
+    if (want.has("oven") && !want.get("oven")!.tower) {
       const spec = APPLIANCES.oven, w = KITCHEN.ovenWidth;
       let a: number | undefined;
       if (stove) {
@@ -597,7 +681,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     const proudNear = (x: number, dir: -1 | 1) => proud.some((s) => s.reach > FRONT && near(s, x, dir));
     const base = { height: KITCHEN.baseHeight, depth: KITCHEN.baseDepth, joinery: "minifix" as const, plinthHeight: PLINTH };
     const modules: KitchenModule[] = [];
-    let plain = 0, turned = false, bare = false, gasOpen = false;
+    let plain = 0, turned = false, towerTurn = false, bare = false, gasOpen = false;
     const isCook = (e?: typeof rowEls[number]) => !!e && (e.fixed ? e.fixed.role !== "sink" : e.slot.type === "range");
     /** Puertas del módulo que toca un aparato que sobresale: una sola, con la bisagra al otro lado; entre dos, ninguna. */
     const doorsFor = (w: number, touchL: boolean, touchR: boolean): Pick<CabinetParams, "doors" | "hingeSide"> => {
@@ -659,6 +743,12 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       t.forEach((m, i) => { m.params = i === 0 ? { ...m.params, countertop: { span } } : { ...m.params, underCountertop: true }; });
       return span;
     });
+    // Las cajas de la torre entran en la fila después del mesón, que no pasa por ella.
+    if (tower) {
+      const pl = proudNear(tower.a, -1), pr = proudNear(tower.a + TOWER.width, 1), hinge: Side | undefined = pl !== pr ? (pl ? "right" : "left") : undefined;
+      if (hinge) turned = true;
+      modules.push(...towerBoxes(tower.a, tower.top, hinge)); modules.sort((a, b) => a.offset - b.offset);
+    }
     if (spans.length > 1) notes.push(`El mesón va en ${spans.length} tramos: ${spans.length > 2 ? `${spans.slice(0, -1).join(", ")} y ${spans[spans.length - 1]}` : spans.join(" y ")} mm.`);
     for (const span of spans) if (span > 2440) notes.push(spans.length > 1 ? `El tramo de ${span} mm no sale de un tablero de 2,44 m: se hace con unión, o se compra postformado o en piedra por metro.` : `El mesón mide ${span} mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.`);
     if (modules.some((m) => m.role === "sink")) notes.push("El mesón lleva el calado del lavaplatos: se marca con la plantilla del fabricante y se corta con caladora.");
@@ -681,11 +771,17 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
           pieces.push([a, b]);
         }
         const tallNear = (x: number, dir: -1 | 1) => proud.some((s) => s.top > KITCHEN.upperElevation && s.reach > UPPER_FRONT && near(s, x, dir));
+        const byTower = (x: number, dir: -1 | 1) => slots.some((s) => s.type === "tower" && near(s, x, dir));
         for (const [a, b] of pieces) {
           if (b - a < KITCHEN.minModule) continue;
           const tl = tallNear(a, -1), tr = tallNear(b, 1);
           let x = a;
-          splitBeside(b - a, tl, tr).forEach((w, i, all) => { modules.push({ name: `Alto ${++n}`, role: "upper", offset: x, elevation: KITCHEN.upperElevation, params: { width: w, height: KITCHEN.upperHeight, depth: KITCHEN.upperDepth, ...doorsFor(w, tl && i === 0, tr && i === all.length - 1), shelves: 1, joinery: "minifix" } }); x += w; });
+          splitBeside(b - a, tl, tr).forEach((w, i, all) => {
+            const L = tl && i === 0, R = tr && i === all.length - 1, was = turned, doors = doorsFor(w, L, R);
+            // Junto a la torre la nota es otra: la torre no es un aparato.
+            if (tower && (L || R) && doors.doors === 1 && (!L || byTower(a, -1)) && (!R || byTower(b, 1))) { towerTurn = true; turned = was; }
+            modules.push({ name: `Alto ${++n}`, role: "upper", offset: x, elevation: KITCHEN.upperElevation, params: { width: w, height: KITCHEN.upperHeight, depth: KITCHEN.upperDepth, ...doors, shelves: 1, joinery: "minifix" } }); x += w;
+          });
         }
         if (stoveM || hob || slots.some((s) => s.type === "range")) notes.push("Sobre la estufa dejé libre para la campana.");
         // Con la zona de cocción, si el muro estaba libre a esa altura, lo que no dejó altos fue el hueco de la campana, no una ventana.
@@ -694,7 +790,9 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
         if (opts.bridge !== false) bridgeAt = notes.length;
       }
     }
-    if (turned) notes.push("Junto a un aparato que sobresale, el mueble lleva una sola puerta que abre hacia el otro lado.");
+    const turnAt = notes.length;
+    if (turned) notes.push(towerTurn ? "Junto a un aparato que sobresale o a la torre, el mueble lleva una sola puerta que abre hacia el otro lado." : "Junto a un aparato que sobresale, el mueble lleva una sola puerta que abre hacia el otro lado.");
+    else if (towerTurn) notes.push("Junto a la torre, el alto lleva una sola puerta que abre hacia el otro lado.");
     if (bare) notes.push("Entre dos aparatos que sobresalen, el mueble va abierto, sin puertas.");
     if (hob) {
       // Un punto de gas en el borde de la cocina, fuera de ella, no da módulo de estufa, pero el mueble de esa punta va abierto por él: la nota no dice que no hay.
@@ -703,6 +801,13 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       if (wetNote) notes.push(wetNote);
     }
     if (ovenNote) notes.push("Bajo horno: al fondo se le hace un recorte para el enchufe y la ventilación del horno.");
+    if (tower) {
+      notes.push(`${TOWER_NAME}: al fondo de la caja del horno se le hace un recorte para el enchufe y la ventilación. La torre se fija al muro para que no se vuelque.`);
+      // Sin gas la estufa va sobre un bajo de 600 o más. Si la fila no dejó ninguno, la nota no lo promete: dice cómo darle sitio.
+      if (!gas) notes.push(modules.some((m) => (m.role === "base" || m.role === "drawers") && m.params.width >= KITCHEN.stoveWidth)
+        ? `${TOWER_NAME}: no hay punto de gas, así que la estufa es eléctrica o de inducción. Va sobre cualquier bajo de 600 o más: la cocina no le marca sitio.`
+        : `${TOWER_NAME}: no hay punto de gas, así que la estufa es eléctrica o de inducción. En esta cocina no queda un bajo de 600 o más para ella. Para darle sitio, deshaz y pide la cocina más larga, o "con horno", sin torre: la estufa va sobre el mueble del horno.`);
+    }
 
     // Tomas, solo si se piden: las de los aparatos nuevos y las del mesón. No mueven ningún mueble. Sobre una estufa de piso o sobre la zona de cocción no van.
     const cooking = [...[...old, ...slots.filter((s) => s.kind === "new")].filter((s) => s.type === "range").map((s): [number, number] => [s.boxA, s.boxB]), ...(hob ? [[hob.offset, hob.offset + hob.width] as [number, number]] : [])];
@@ -726,6 +831,11 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
         // Si el puente es el único alto, la nota de no perforar no salió: la lleva él.
         if (over.modules.length && wired?.points.length && !modules.some((m) => m.role === "upper")) over.said.push(`${BRIDGE}: al colgarlo, no perfores en la vertical de las tomas: por ahí sube la tubería.`);
         for (const m of over.modules) { const i = modules.findIndex((x) => x.role === "upper" && x.offset > m.offset); modules.splice(i < 0 ? modules.length : i, 0, m); }
+        // El puente junto a la torre con una sola puerta: si ningún alto lo dijo ya, la nota de la torre lo dice.
+        if (over.turned && !towerTurn) {
+          if (turned) notes[turnAt] = "Junto a un aparato que sobresale o a la torre, el mueble lleva una sola puerta que abre hacia el otro lado.";
+          else notes.splice(turnAt, 0, "Junto a la torre, el alto lleva una sola puerta que abre hacia el otro lado.");
+        }
         notes.splice(bridgeAt, 0, ...over.said);
       }
     }
@@ -772,14 +882,17 @@ export function buildKitchen(world: World, opts: KitchenOptions): { plan: Kitche
 
 /** La cocina dicha en una frase por módulo. Con aparatos, la fila se dice de izquierda a derecha. */
 export function describeKitchen(plan: KitchenPlan): string[] {
-  const bases = plan.modules.filter((m) => m.role !== "upper"), uppers = plan.modules.filter((m) => m.role === "upper");
+  const bases = plan.modules.filter((m) => m.role !== "upper" && m.role !== "tower"), uppers = plan.modules.filter((m) => m.role === "upper");
+  // La torre se dice una vez, por la caja de abajo, aunque sean dos o tres cajas.
+  const towers = plan.modules.filter((m) => m.role === "tower" && m.elevation === 0);
   const tramos = bases.filter((m) => m.params.countertop).length;
-  const parts = [`${bases.length} bajo(s) con mesón ${tramos > 1 ? `en ${tramos} tramos` : "corrido"}`, ...(plan.appliances.length ? [`${plan.appliances.length} electrodoméstico(s)`] : []), ...(uppers.length ? [`${uppers.length} alto(s)`] : [])];
-  // El horno no sale aparte: va en el paréntesis de su mueble.
+  const parts = [`${bases.length} bajo(s) con mesón ${tramos > 1 ? `en ${tramos} tramos` : "corrido"}`, ...(plan.appliances.length ? [`${plan.appliances.length} electrodoméstico(s)`] : []), ...(towers.length ? [`${towers.length} ${towers.length > 1 ? "torres" : "torre"}`] : []), ...(uppers.length ? [`${uppers.length} alto(s)`] : [])];
+  // El horno no sale aparte: va en el paréntesis de su mueble o de su torre.
   const housed = (m: KitchenModule) => plan.appliances.find((a) => a.elevation > 0 && a.offset >= m.offset && a.offset + a.params.width <= m.offset + m.params.width);
   const row = [
     ...bases.map((m) => ({ at: m.offset, text: `${m.name} ${m.params.width}${housed(m) ? ` (con ${housed(m)!.name})` : ""}` })),
-    ...plan.appliances.filter((a) => !bases.some((m) => housed(m) === a)).map((a) => ({ at: a.offset, text: `${a.name} ${a.params.width}${a.existingId ? " (ya estaba)" : ""}` })),
+    ...towers.map((m) => ({ at: m.offset, text: `${TOWER_NAME} ${m.params.width}${housed(m) ? ` (con ${housed(m)!.name})` : ""}` })),
+    ...plan.appliances.filter((a) => ![...bases, ...towers].some((m) => housed(m) === a)).map((a) => ({ at: a.offset, text: `${a.name} ${a.params.width}${a.existingId ? " (ya estaba)" : ""}` })),
   ].sort((x, y) => x.at - y.at);
   // Tomas nuevas: la de cada aparato con su sitio y su altura, y las del mesón juntas.
   const own = plan.points.filter((p) => p.for), counter = plan.points.filter((p) => !p.for);

@@ -297,6 +297,24 @@ describe("Handy MCP server", () => {
     await call("world_command", { roomId: "dormitorio", pointId: gasForOven.data.point.id, text: "quítala" });
     expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge - 1);
 
+    // Horno de torre: tres cajas junto a la nevera, con el horno en la del medio, sin alto ni mesón encima. Entra a la cotización y se quita como lo demás.
+    const towered = await call("world_kitchen", { roomId: "dormitorio", wall: "west", apply: true, appliances: [{ type: "fridge" }, { type: "oven", tower: true }] });
+    expect(towered.isError, towered.text).toBeFalsy();
+    expect(towered.data.plan.skipped).toEqual([]);
+    const cajas = towered.data.plan.modules.filter((m: Module) => m.role === "tower");
+    expect(cajas.map((m: Module) => [m.name, m.elevation, m.params.width, m.params.height])).toEqual([["Torre · bajo", 0, 600, 720], ["Torre · horno", 720, 600, 660], ["Torre · alto", 1380, 600, 820]]);
+    const tower0 = cajas[0].offset;
+    expect(towered.data.plan.appliances.find((a: { type: string }) => a.type === "oven")).toEqual({ type: "oven", name: "Horno", offset: tower0 + 18, elevation: 738, params: { width: 564, height: 600, depth: 550 } });
+    expect(towered.data.plan.modules.filter((m: Module) => m.role !== "tower" && m.offset < tower0 + 600 && m.offset + m.params.width > tower0)).toEqual([]);
+    expect(towered.text).toContain("Torre de horno 600 (con Horno)");
+    expect(towered.text).toContain("1 torre");
+    const towerIds = towered.data.itemIds.filter((id: string) => id.startsWith("torre-"));
+    expect(towerIds).toHaveLength(3);
+    expect(towered.data.issues.filter((i: { code: string; itemId: string }) => towerIds.includes(i.itemId) && !/drill-band|motion-collision/.test(i.code))).toEqual([]);
+    expect((await call("world_quote", { itemIds: towerIds })).data.groups.furniture).toBeGreaterThan(0);
+    for (const id of towered.data.itemIds) await call("world_remove_item", { itemId: id });
+    expect((await call("world_describe")).data.world.items.length).toBe(itemsBeforeFridge - 1);
+
     // Cocina con sus tomas: sin pedirlas no hay ninguna; con outlets la propuesta las trae y, al colocar, vuelven sus ids.
     await call("world_add_fixture", { roomId: "dormitorio", fixture: "lavaplatos", wall: "west", offset: 1200 });
     const pointsBefore = (await call("world_electrical", { roomId: "dormitorio" })).data.points.length;

@@ -670,25 +670,42 @@ const BRIDGE_THEN_SIDE = new RegExp(String.raw`^(?:${SIDE_WORD}| a ${NUM} ?${UNI
 /** Sitios sin número que `parseAnchor` lee como arranque. Dichos después de un aparato son de ese aparato, no de la cocina. */
 const WORD_ANCHOR = /(?:(?:pegad[ao] a|contra|desde) la|en la esquina) (?:izquierda|derecha)|centrad[ao]|al centro|en el centro|centra(?:l[ao])?\b/g;
 
+/** El horno de torre dicho de varias formas: "horno de torre", "horno en torre", "torre de horno", "torre para el horno", "horno en columna". Queda como "torre". */
+const TOWER_OVEN = /torres? (?:de|para)(?: el| un| los)? hornos?|columnas? (?:de|para)(?: el| un| los)? hornos?|hornos? (?:de |en )?(?:torre|columna)\b/g;
+/** Lo que se guarda en una torre que no es la del horno. */
+const TOWER_THING = "lavadoras?|secadoras?|lavado|microondas|despensas?|despenser[ao]s?|alacenas?|escoberos?|neveras?|nevecon|refrigeradoras?|refrigeradores?|frigorificos?|congeladoras?|congeladores?|vinotecas?|cafeteras?|lavavajillas?";
+/**
+ * La torre de otra cosa no es la del horno, y como hoy, va aparte: "torre de microondas", "torre para la nevera", "torre de lavado", "torre despensera",
+ * "torre lavadora secadora", "lavadora y secadora en torre", "microondas en torre". La del horno ya quedó como "torre" sola.
+ */
+const TOWER_OTHER = new RegExp(String.raw`\btorres? (?:(?:de|para)(?: (?:el|la|los|las|un|una))? )?(?:${TOWER_THING})\b|\b(?:${TOWER_THING}) en torres?\b`, "g");
+
 /** Lo que la frase le pide a la cocina: aparatos, si nombra otros que no acomoda, y la frase sin los sitios que son de un aparato y no de la cocina. */
 function kitchenAsk(t: string): { appliances: KitchenApplianceOption[]; others: boolean; clean: string } {
   const at = kitchenAt(t);
   // Los aparatos se leen solo después de "cocina". "horno microondas" es un microondas, "horno de torre" una torre, y "estufa de 4 puestos con horno" una estufa de piso.
-  const said = t.slice(at).replace(/horno (?:de )?microondas/g, "microondas").replace(/torre (?:de|para) hornos?|hornos? (?:de |en )?torre/g, "torre").replace(/ (?:al|por lo) menos\b| no frost\b/g, "");
+  // "torre" sola es la del horno: "cocina con torre".
+  const said = t.slice(at).replace(/horno (?:de )?microondas/g, "microondas").replace(TOWER_OVEN, "torre").replace(/ (?:al|por lo) menos\b| no frost\b/g, "");
   const tail = said.replace(NOT_WIDTH, "")
     .replace(/\bestufa((?: (?!con |y |sin |ni )[a-z0-9.]+){0,5}?) con horno\b/g, (_, mid: string) => `estufa de piso${mid.replace(" de piso", "")}`);
   // Lo negado y lo que solo es referencia se tapa con espacios: así no cuenta como pedido ni se le lee ancho o punta. Solo lo negado veta al aparato.
   const off = [...(tail.match(KITCHEN_OFF) ?? []).filter((m) => KITCHEN_DENIED.test(m)), ...(tail.match(KITCHEN_POST_NO) ?? [])].join(" ");
   const asked = tail.replace(KITCHEN_OFF, (m) => " ".repeat(m.length)).replace(KITCHEN_POST_NO, (m) => " ".repeat(m.length));
-  const others = /lavadora|secadora|microondas|\btorre\b/.test(asked);
+  // La torre de otra cosa cuenta como hoy, entre lo que se pone aparte; solo la que queda es la del horno.
+  const otherTower = (asked.match(TOWER_OTHER) ?? []).some((m) => /\btorre\b/.test(m));
+  const others = /lavadora|secadora|microondas/.test(asked) || otherTower;
+  // El horno va en torre si la frase la pide y no la niega: "sin torre" o "con horno sin torre" lo dejan bajo el mesón. "sin torre de microondas" no niega la del horno.
+  const hide = (x: string) => x.replace(TOWER_OTHER, (m) => " ".repeat(m.length));
+  const own = hide(tail), ownOff = [...(own.match(KITCHEN_OFF) ?? []).filter((m) => KITCHEN_DENIED.test(m)), ...(own.match(KITCHEN_POST_NO) ?? [])].join(" ");
+  const tower = /\btorre\b/.test(hide(asked)) && !/\btorre\b/.test(ownOff);
   const all = /\b(?:electrodomesticos|aparatos)\b/.test(asked);
   const appliances: KitchenApplianceOption[] = [];
   for (const [words, type] of KITCHEN_APPLIANCE) {
     const named = new RegExp(`\\b(?:${words})\\b`);
     // "con electrodomésticos" son nevera, lavavajillas y horno; el horno sobra si ya se pidió estufa de piso.
     const implied = all && type !== "range" && !(type === "oven" && appliances.some((a) => a.type === "range"));
-    if (named.test(off) || !(named.test(asked) || implied)) continue;
-    const ask: KitchenApplianceOption = { type };
+    if (named.test(off) || !(named.test(asked) || implied || (type === "oven" && tower))) continue;
+    const ask: KitchenApplianceOption = { type, ...(type === "oven" && tower ? { tower: true } : {}) };
     // El ancho va pegado al nombre ("nevera de 90 cm"), o después de una o dos palabras que lo describen, y entonces con unidad ("nevera grande de 90 cm", "estufa de piso a gas de 76 cm").
     const w = type !== "oven" && (asked.match(new RegExp(`\\b(?:${words})(?: de)? ${NUM}(?!\\.?\\d) ?${UNIT}\\b`)) ?? asked.match(new RegExp(`\\b(?:${words})${DESCRIBED} de ${NUM}(?!\\.?\\d) ?(mm|milimetros?|cm|centimetros?|metros?|mts?|m)\\b`)));
     if (w) ask.width = toMm(Number(w[1]), w[2]);

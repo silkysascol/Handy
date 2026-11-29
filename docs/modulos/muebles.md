@@ -173,6 +173,7 @@ Con un muro seleccionado, "cocina" arma de una vez una cocina lineal sobre el tr
 | "cocina con nevera y lavavajillas" | Con sitio para esos dos aparatos |
 | "cocina con electrodomésticos" | Con nevera, lavavajillas y horno |
 | "cocina con nevera y horno" | Con nevera y con el horno en su mueble. Si en el muro no hay punto de gas, la estufa eléctrica va encima de ese mueble. Ver "Horno sin punto de gas" |
+| "cocina con nevera y horno de torre" | Con nevera y, a su lado, una torre con el horno a la altura de la vista. Ver "Horno de torre" |
 | "cocina con nevera de 185 cm de alto" | Con la nevera de ese alto, y el mueble puente acomodado a ella. Ver "Mueble puente sobre la nevera" |
 | "cocina con nevera sin puente" | Con nevera y sin el mueble puente que va sobre ella |
 | "cocina con nevera, lavavajillas y tomas" | Con sitio para esos dos aparatos, y además con sus tomas. Ver "Tomas de la cocina" |
@@ -186,6 +187,7 @@ Cómo decide:
    - La **nevera** va en una punta de la cocina, con 25 mm de aire a cada lado. No lleva mesón encima. Si la cocina lleva altos, sobre ella va su mueble puente.
    - El **lavavajillas** va pegado al módulo del lavaplatos, bajo el mesón y con un mueble a cada lado.
    - El **horno** va dentro de un mueble propio de 60 cm, "Bajo horno", junto al módulo de la estufa. Si en la fila no hay punto de gas, ese mueble es la zona de cocción: va lejos del lavaplatos y de la nevera, y la estufa eléctrica o de inducción va encima. Ver "Horno sin punto de gas".
+   - El **horno de torre** va en una torre de 60 cm junto a la nevera, con el horno a la altura de la vista. Ver "Horno de torre".
    - La **estufa de piso** va sobre el punto de gas, en lugar del módulo de la estufa.
    - Lo que no cabe no se coloca: la cocina sale sin ese aparato y la respuesta dice por qué.
 3. **Llena el resto** con módulos iguales de hasta 80 cm: más ancho, la repisa se pandea. Junto a la estufa o al horno va una cajonera para ollas y cubiertos, si queda un módulo de 40 cm o más; lo demás, puertas. Un mueble de puertas pegado a la nevera, o a otro aparato que sobresalga del frente de los muebles, mide 60 cm o menos y lleva una sola puerta que abre hacia el otro lado, para que no choque con él. El módulo del lavaplatos, que es de dos puertas, queda al menos a 15 cm de la nevera; el hueco que sobre se tapa con una regleta.
@@ -203,7 +205,8 @@ Los aparatos se nombran después de la palabra "cocina": "cocina con nevera, lav
 | --- | --- | --- |
 | nevera, refrigerador, nevecón, frigorífico | Nevera | El ancho: "cocina con nevera de 90 cm". La punta: "cocina con nevera a la derecha", "cocina con nevera pegada a la izquierda". El alto: "cocina con nevera de 185 cm de alto" |
 | lavavajillas, lavaplatos eléctrico | Lavavajillas | El ancho: "cocina con nevecón de 91 y lavavajillas de 45" |
-| horno | Horno | Nada: va en un mueble de 60 cm |
+| horno, horno bajo | Horno | Nada: va en un mueble de 60 cm |
+| horno de torre, horno en torre, torre de horno, torre para el horno, horno en columna, torre | Horno en torre | Nada: la torre es de 60 cm. Ver "Horno de torre" |
 | estufa de piso, estufa con horno | Estufa de piso | El ancho: "cocina con estufa de piso de 76 cm" |
 | con electrodomésticos, con aparatos | Nevera, lavavajillas y horno | Dejar uno por fuera: "cocina con electrodomésticos sin horno" |
 
@@ -214,7 +217,7 @@ Los aparatos se nombran después de la palabra "cocina": "cocina con nevera, lav
 - El ancho se lee pegado al nombre ("nevera de 90 cm") o después de una o dos palabras, y entonces con la unidad: "nevera grande de 90 cm", "estufa de piso a gas de 76 cm". Lo que describe al aparato no es su ancho: "de 2 puertas", "de 300 litros", "de 4 fuegos", "de 2 niveles", "de 1,8 m de alto". Ese último, junto a la nevera, es su alto.
 - Entre el nombre de la nevera y su punta caben el ancho y pocas palabras más: "cocina con nevera de 90 cm de ancho a la derecha". "nevera que abra a la derecha" habla de la puerta, no de la punta.
 - Para dejar un aparato por fuera valen "sin", "no", "nada de" y el "no" después del nombre: "cocina con horno, no me pongas nevera", "cocina con horno pero nevera no", "cocina sin nada de electrodomésticos". "No olvides el horno" lo pide.
-- Microondas, lavadora, secadora y horno de torre no entran en la orden. Con "cocina con horno y microondas" la cocina sale igual, y la respuesta termina recordando que lo demás se pone aparte: clic en el muro y su nombre.
+- Microondas, lavadora y secadora no entran en la orden. Con "cocina con horno y microondas" la cocina sale igual, y la respuesta termina recordando que lo demás se pone aparte: clic en el muro y su nombre. La torre de otra cosa tampoco: "torre de microondas", "microondas en torre", "torre de lavadora", "lavadora y secadora en torre", "torre de despensa", "torre despensera" o "torre para la nevera" no ponen horno, y la respuesta dice que lo demás va aparte. Si nombra la nevera, la nevera sí va.
 
 Medidas y sitio de cada uno:
 
@@ -224,6 +227,7 @@ Medidas y sitio de cada uno:
 | Lavavajillas | 600 | 450 a 600 | Junto a "Bajo lavaplatos", en el piso, bajo el mesón | Punto de lavaplatos |
 | Horno | 600, el de su mueble | No se le dice | Dentro de "Bajo horno". Con punto de gas en la fila, junto a "Bajo estufa"; sin él, en un tramo libre, a 300 mm o más del lavaplatos y de la nevera, con su puerta libre. El aparato se dibuja entre los costados del mueble: 564 de ancho, a 118 mm del piso | Con punto de gas en la fila, que haya salido el módulo de la estufa. Sin él, nada más |
 | Estufa de piso | 600 | 500 a 900 | Sobre el punto de gas. No sale "Bajo estufa" | Punto de gas |
+| Horno de torre | 600, el de la torre | No se le dice | En una torre junto a la nevera nueva; sin ella, en la punta más lejana del lavaplatos. El aparato va en la caja del medio: 564 de ancho, a 738 mm del piso | Que la punta esté libre a toda la altura de la torre |
 
 Un ancho fuera de esos límites detiene la orden y no coloca nada: "cocina con nevera de 2,4 m" responde "Nevera: el ancho va de 500 a 1000 mm; pediste 2400." Si ese ancho de nevera solo puede ser un alto, de 1400 a 2100 mm, la respuesta enseña a decirlo: "cocina con nevera de 1,85 m" responde "Nevera: el ancho va de 500 a 1000 mm; pediste 1850. ¿Es el alto? Di "nevera de 185 cm de alto"."
 
@@ -239,8 +243,9 @@ La nevera sale de 1750 mm de alto. Se le puede decir otro, de 1400 a 2100 mm: "c
 | Lavavajillas | No hay punto de lavaplatos en el tramo. O no cabe junto al lavaplatos con un mueble al otro lado: por eso nunca queda en la punta de la cocina |
 | Horno | Con punto de gas en la fila: no salió el módulo de la estufa, o no hay 60 cm libres a su lado. Sin punto de gas: no hay un tramo libre donde quepan sus 60 cm a 30 cm o más del lavaplatos y de la nevera, o en todos los sitios donde cabe algo del cuarto queda a menos de 80 cm de su puerta. O hay una estufa de piso, que ya trae horno: la que pediste, o una que ya estaba en la fila o pegada a ella. Sin punto de gas en la fila, también la que pediste y ya estaba en el muro, aunque quede lejos |
 | Estufa de piso | No hay punto de gas en el tramo. No cabe sobre él: si la pediste más ancha de 60 cm, queda "Bajo estufa" en su lugar. O la cocina quedaría sin ningún mueble |
+| Horno de torre | El cuarto es más bajo que la torre. No queda un mueble de 30 cm a su lado. O ninguna punta sirve: ver "Horno de torre". Con una estufa de piso sobra, como el horno bajo |
 
-**Qué va primero.** El orden es siempre el mismo. Primero se acomodan los módulos del lavaplatos y de la estufa sobre sus puntos. Después los aparatos: nevera, estufa de piso, lavavajillas y horno. La nevera, el lavavajillas y el horno no les quitan el sitio a esos módulos. Y el horno, que va de último, no mueve la nevera ni el lavavajillas.
+**Qué va primero.** El orden es siempre el mismo. Primero se acomodan los módulos del lavaplatos y de la estufa sobre sus puntos. Después los aparatos: nevera, estufa de piso, lavavajillas y horno. La nevera, el lavavajillas y el horno no les quitan el sitio a esos módulos. El horno de torre va justo después de la nevera: los módulos del lavaplatos y de la estufa se acomodan en lo que queda, y la torre no les quita el sitio. Y el horno, que va de último, no mueve la nevera ni el lavavajillas.
 
 **Un ejemplo completo.** En un muro de 4 m, con un clic en el muro, se escriben una tras otra: "punto de lavaplatos a 1,2 m de la izquierda", "punto de gas a 1,1 m de la derecha" y "cocina con nevera y lavavajillas". Cada punto queda seleccionado al crearlo; otro punto de agua o de gas, o la cocina, escritos ahí van al mismo muro. Handy responde:
 
@@ -316,6 +321,55 @@ La nevera, el módulo del lavaplatos y el lavavajillas quedan donde quedan sin p
 En los tres, los altos saltan el tramo del "Bajo horno".
 
 **Cuando no cabe** no se coloca, la cocina sale sin horno y el motivo dice cuánto pide y cuánto hay. En un muro de 2,4 m con el punto de lavaplatos en el centro, "cocina con nevera y horno" responde: "Horno: sin colocar. Pide 600 mm, a 300 o más del lavaplatos y de la nevera. Hay 125 mm libres a la izquierda del lavaplatos y 725 a la derecha." Sin lavaplatos dice el tramo más largo: "Horno: sin colocar. Pide 600 mm, a 300 o más de la nevera. El tramo libre más largo mide 550 mm." Si cabe pero en todos los sitios algo estorba su puerta, dice qué: "Horno: sin colocar. Donde cabe, Alacena quedaría a menos de 800 mm de su frente y la puerta no abriría."
+
+### Horno de torre
+
+El horno a la altura de la vista, en una torre junto a la nevera. Se pide con "cocina con nevera y horno de torre".
+
+| Escribes | Sale |
+| --- | --- |
+| "cocina con horno de torre", "cocina con horno en torre", "cocina con torre de horno", "cocina con torre para el horno", "cocina con horno en columna", "cocina con torre" | El horno en torre |
+| "cocina con nevera y horno de torre", "cocina con nevera, lavavajillas, horno de torre y tomas" | Con nevera y el horno en torre, y lo demás de la frase |
+| "cocina con horno", "cocina con horno bajo" | El horno bajo el mesón, en su mueble, como siempre |
+| "cocina sin torre", "cocina con horno sin torre" | Sin torre. Con "horno", bajo el mesón |
+| "cocina con torre de microondas", "cocina con torre de lavadora", "cocina con nevera en torre" | Sin horno: esa torre no es la del horno. La respuesta dice que lo demás va aparte |
+
+Lo demás de la orden se lee igual con la torre que sin ella: los otros aparatos, sus anchos, la punta y el alto de la nevera, el arranque, el largo, "sin altos", las tomas y el puente.
+
+**Cómo es.** Tres cajas de 60 cm de ancho y 60 de fondo, apiladas, unidas con minifix como el resto de la cocina. Cajas pequeñas: se arman y se suben fácil.
+
+| Caja | Del piso | Alto | Cómo es |
+| --- | --- | --- | --- |
+| "Torre · bajo" | 0 | 720 | Zócalo de 100, 2 puertas y 1 repisa. Junto a la nevera, una sola puerta que abre hacia el otro lado |
+| "Torre · horno" | 720 | 660 | Abierta y sin repisas: lleva el horno, de 564 de ancho, a 738 mm del piso |
+| "Torre · alto" | 1380 | 820 | 2 puertas y 1 repisa, o una sola junto a la nevera. Llega a la tapa de los altos, a 2200 mm |
+
+La caja de arriba solo va si la cocina lleva altos y caben en el cuarto. Sin ella, la torre termina en 1380: con "sin altos", o en un cuarto de menos de 2,2 m de alto. En la respuesta la torre sale una vez, "Torre de horno 600 (con Horno)", y en la cuenta como "1 torre".
+
+**Dónde va.**
+
+1. Junto a la nevera nueva, del lado de la fila: nevera en la punta, luego la torre, luego los muebles. Así los altos quedan juntos. Entre la nevera y la torre no hacen falta los 30 cm de la estufa: el horno va aislado en su caja.
+2. Sin nevera nueva, en la punta de la fila más lejana del lavaplatos. Sin lavaplatos, a la derecha.
+3. La punta tiene que estar libre a toda la altura de la torre: sin ventana, puerta, paso, columna ni otro mueble. No va delante de un punto de agua, desagüe o gas, ni tapa una toma o un interruptor. Una toma detrás del horno sí sirve: es la suya. Y no puede dejar sin sitio al módulo del lavaplatos ni al de la estufa.
+4. Si esa punta no sirve, prueba la otra y lo cuenta: "Torre de horno: a la izquierda, estorba una ventana, una puerta u otro mueble. Va a la derecha."
+
+Para la fila es un hueco alto, como la nevera: el mesón no pasa por ella, encima no va alto y los muebles la rodean. No sobresale del frente de los bajos: el bajo vecino conserva sus dos puertas. El alto vecino sí lleva una sola puerta que abre hacia el otro lado, y una nota lo dice. El puente de la nevera también, si mide 60 cm o menos.
+
+**Lo demás.**
+
+- Con punto de gas, el módulo de la estufa sale como siempre, sobre el gas. El horno ya no va a su lado.
+- Sin punto de gas, la torre no es la zona de cocción. Una nota lo dice: "Torre de horno: no hay punto de gas, así que la estufa es eléctrica o de inducción. Va sobre cualquier bajo de 600 o más: la cocina no le marca sitio." Si la fila no dejó ningún bajo de 600 o más, fuera del lavaplatos, la nota no lo promete: "En esta cocina no queda un bajo de 600 o más para ella. Para darle sitio, deshaz y pide la cocina más larga, o "con horno", sin torre: la estufa va sobre el mueble del horno."
+- Otra nota recuerda el recorte y el anclaje: "Torre de horno: al fondo de la caja del horno se le hace un recorte para el enchufe y la ventilación. La torre se fija al muro para que no se vuelque."
+- Con tomas, la del horno va detrás de él, a 1000 mm del piso, en el eje de la torre. No cuenta como tapada.
+- Las cajas entran al despiece y al precio como cualquier mueble, y un "deshacer" se lleva la torre con el resto de la cocina.
+
+**Un ejemplo.** En un muro de 4 m, con "punto de lavaplatos a 1,6 m de la izquierda" y "punto de gas a 3,2 m de la izquierda", "cocina con nevera y horno de torre" responde:
+
+> Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s), 1 torre y 5 alto(s). De izquierda a derecha: Nevera 700 · Torre de horno 600 (con Horno) · Bajo lavaplatos 800 · Cajonera de cocina 750 · Bajo estufa 600 · Bajo 1 500. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 475 · Alto 3 475 · Alto 4 500.
+
+La torre queda de 750 a 1350, con el horno de 768 a 1332. El puente va sobre la nevera, de 0 a 750, y los altos empiezan donde termina la torre.
+
+**Cuando no cabe** no se coloca y la cocina sale como sin horno. No se cambia a horno bajo por su cuenta: el motivo dice por qué en cada punta y cómo pedir el horno bajo. Por ejemplo: "Horno de torre: sin colocar. En las dos puntas, estorba una ventana, una puerta u otro mueble. Si te sirve el horno bajo el mesón, deshaz y pide la cocina "con horno", sin torre." En un muro corto: "Horno de torre: sin colocar. La torre pide 600 mm y un mueble de 300 a su lado, y junto a la nevera quedan 550 mm." En un cuarto bajo: "Horno de torre: sin colocar. La torre mide 1380 mm de alto y el cuarto 1300." Todos terminan con la misma pista del horno bajo.
 
 ### Mueble puente sobre la nevera
 
@@ -398,6 +452,7 @@ Todas son tomas con protección GFCI. Salen de dos clases.
 | Toma · nevera | 1200 mm | Detrás de la nevera, en su eje |
 | Toma · lavavajillas | 300 mm | Detrás del lavavajillas, en su eje |
 | Toma · horno | 300 mm | Detrás del horno, dentro de "Bajo horno" |
+| Toma · horno, en torre | 1000 mm | Detrás del horno, en el eje de la torre |
 
 - Si el aparato ya tiene una toma a un metro o menos, no se le pone otra.
 - Los aparatos que ya estaban en el muro no reciben toma: solo los que coloca la cocina.
@@ -443,7 +498,11 @@ Qué más pasa:
 Es un punto de partida, no un diseño cerrado.
 
 - Solo cocinas en línea sobre un muro, sin esquinas en L ni islas automáticas.
-- No hay horno de torre: el horno va siempre bajo el mesón, en su mueble.
+- La torre solo lleva el horno: no hay torre con microondas, ni de una sola pieza con costados enteros, ni cajones bajo el horno.
+- La torre va siempre en una punta de la fila. Si no cabe en ninguna, el horno no se coloca: no pasa solo a horno bajo.
+- Junto a la nevera, la caja de abajo y la de arriba llevan una sola puerta que abre hacia el otro lado, para que abra entera. En la punta contra el muro, sin nevera, llevan dos y la del lado del muro puede rozar; el aviso lo dice, como en cualquier módulo de esa punta.
+- El puente de una nevera de más de 55 cm mide más de 60 cm y lleva dos puertas: la del lado de la torre no abre del todo, porque la caja de arriba sale más que él. El aviso lo dice.
+- La torre de otra cosa se reconoce por lo que guarda: lavadora, secadora, lavado, microondas, despensa, despensera, alacena, escobero, nevera, congelador, vinoteca, cafetera o lavavajillas. Una "torre" de otro nombre se lee como la del horno.
 - Sin punto de gas, la zona de cocción solo sale pidiendo el horno. "cocina con estufa de inducción" a secas no la marca: la respuesta dice cómo pedirla.
 - La estufa eléctrica no se dibuja ni se cotiza. La cocina deja su mueble, el hueco de la campana y la nota del calado; no pone su toma ni su circuito, y la campana tampoco.
 - El horno sin punto de gas pide 30 cm hasta el lavaplatos y hasta la nevera. En un muro corto puede quedar sin colocar, y la nevera no cambia de punta para hacerle sitio.

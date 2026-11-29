@@ -26,7 +26,7 @@ El centro de Handy es el duplicado virtual de los espacios del autor, sobre el q
 - [x] Herramientas MCP `world_*` para que la IA cree, consulte, coloque, revise, cotice y exporte.
 - [x] Intérprete de órdenes en español acotado a la selección (`runCommand`) y funciones para modificar habitaciones, aberturas y muebles con validación.
 - [x] Visor web: clic para seleccionar muro, abertura, mueble o habitación; barra de órdenes; precio en la esquina; avisos; deshacer; importar y exportar; tema claro y oscuro; actualización en vivo cuando la IA cambia el mundo.
-- [x] Pruebas de navegador en el repo (`pnpm e2e`): 34 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
+- [x] Pruebas de navegador en el repo (`pnpm e2e`): 35 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
 - [x] Plano de corte real: piezas acomodadas en tableros con ancho de disco, refilado y veta; despiece imprimible y CSV para la tienda (botón Despiece, `world_cutplan`). La cotización usa esos tableros, no un porcentaje.
 - [x] Pisos: baldosas dibujadas en la habitación, piezas enteras y cortes, cajas según la tienda, pega por formato y material, boquilla, guardaescobas; sumado al precio del mundo (`world_floor_plan`).
 - [x] Más muebles con el mismo generador: divisiones verticales (cuerpos iguales), cajones con correderas (frente visible o interiores tras puertas), barra de colgar con maletero, puertas de 2 por cuerpo. Con eso salen closets, cajoneras y bibliotecas con divisiones. Reglas nuevas: barra larga, closet poco profundo, cajón ancho.
@@ -80,7 +80,8 @@ Ver `docs/modulos/metal.md`.
 - [x] La cocina pone sus tomas, si se le piden: una detrás de cada aparato nuevo (nevera, lavavajillas, horno) y las del mesón, una cada 1,2 m, lejos del gas y fuera del lavaplatos y de la estufa. Todas con protección GFCI, sumadas al precio y deshechas con la cocina. La toma detrás de un horno empotrado ya no cuenta como tapada (`world_kitchen` con `outlets`, orden "cocina con nevera y tomas").
 - [x] Mueble puente sobre la nevera: la cocina con altos cierra el muro sobre cada nevera de la fila, con 50 mm de aire encima de ella y hasta la tapa de los altos. Se acomoda al alto real de la nevera, entra al precio y se va con el mismo "deshacer". Si no le quedan 300 mm o estorba algo, no se pone y dice por qué (`world_kitchen` con `bridge` y `height` en la nevera, órdenes "cocina con nevera de 185 cm de alto" y "cocina con nevera sin puente"). Y horno sin punto de gas: en una cocina eléctrica o de inducción el horno va igual en su mueble, lejos del lavaplatos y de la nevera, con la estufa encima, sin alto ni toma de mesón sobre él; si no cabe, dice cuánto pide y cuánto hay (`world_kitchen` con `oven`, orden "cocina con nevera y horno").
 - [ ] Cocina: esquinas en L, isla automática, calados dibujados y mesón por metro en otro material.
-- [ ] Cocina con electrodomésticos, lo que falta: costado de remate para que el lavavajillas pueda ir en la punta y horno de torre.
+- [x] Horno de torre: "cocina con nevera y horno de torre" pone junto a la nevera tres cajas apiladas con el horno a la altura de la vista, sin mesón ni alto encima. Si no cabe en ninguna punta, dice por qué y cómo pedir el horno bajo. Entra al precio y se va con el mismo "deshacer" (`world_kitchen` con `tower` en el horno).
+- [ ] Cocina con electrodomésticos, lo que falta: costado de remate para que el lavavajillas pueda ir en la punta.
 - [ ] Asistente de decisiones: cajón vs tapa con pistón, 15 vs 18 mm, telescópica vs oculta, con precio y movimiento de cada opción.
 
 - [ ] Menú de tres secciones: Espacios, Muebles, Objetos.
