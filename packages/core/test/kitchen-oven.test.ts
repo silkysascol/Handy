@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addFixture, addPoint, addRoom, APPLIANCES, buildKitchen, checkWorld, createWorld, describeKitchen, housed, mergedModel, placeCabinet, planKitchen, runCommand,
+  addFixture, addOpening, addPoint, addRoom, APPLIANCES, buildKitchen, checkWorld, createWorld, describeKitchen, housed, mergedModel, placeCabinet, planKitchen, runCommand,
   type KitchenApplianceOption, type KitchenOptions, type KitchenPlan, type Selection, type World,
 } from "../src/index.js";
 
@@ -297,6 +297,111 @@ describe("horno sin punto de gas: su mueble es la zona de cocción", () => {
     addPoint(dryer.w, dryer.room.id, { kind: "gas", wall: "north", offset: 1300 });
     const behind = planKitchen(dryer.w, { ...dryer.o, appliances: T("oven") });
     expect([ovenAt(behind), behind.notes.includes(COOK)]).toEqual([3100, true]);
+  });
+
+  it("una estufa de piso pedida trae horno aunque ya estuviera en el muro, lejos de la fila", () => {
+    // Estufa de piso en la punta derecha (3400 a 4000), lavaplatos a 1 m y cocina de 2,4 m: la estufa queda fuera de la fila.
+    const { w, north } = kitchen();
+    runCommand(w, north, "estufa de piso a 0 cm de la derecha");
+    runCommand(w, north, "punto de lavaplatos a 1 m de la izquierda");
+    const r = runCommand(w, north, "cocina de 2,4 m con estufa de piso y horno");
+    expect(r.ok, r.message).toBe(true);
+    expect(r.message).toContain("Estufa de piso: ya está en este muro. Queda en su sitio. Horno: sin colocar. La estufa de piso ya trae horno.");
+    expect(r.message).not.toContain(COOK);
+    expect(w.items.some((i) => i.name === "Bajo horno" || i.name === "Horno")).toBe(false);
+    // Con punto de gas en la fila nada cambia: el horno busca sitio junto al módulo de la estufa, como siempre.
+    const gas = kitchen();
+    runCommand(gas.w, gas.north, "estufa de piso a 0 cm de la derecha");
+    runCommand(gas.w, gas.north, "punto de lavaplatos a 1 m de la izquierda");
+    runCommand(gas.w, gas.north, "punto de gas a 2 m de la izquierda");
+    const g = runCommand(gas.w, gas.north, "cocina de 2,4 m con estufa de piso y horno");
+    expect(g.message).toContain("Estufa de piso: ya está en este muro. Queda en su sitio. Horno: sin colocar. Pide 600 mm junto al módulo de la estufa.");
+    // Sin pedirla, una estufa de piso del muro que no toca la fila no trae horno: el horno va como zona de cocción.
+    const far = kitchen(6000);
+    put(far.w, "range", 5400);
+    const plan = planKitchen(far.w, { ...far.o, appliances: T("oven") });
+    expect([plan.from, plan.length, ovenAt(plan)]).toEqual([0, 4000, 3100]);
+    expect(plan.notes).toContain(COOK);
+  });
+
+  it("su puerta no queda contra lo que ya estaba al frente, si hay otro sitio; si no lo hay, no se coloca y lo dice", () => {
+    // Nevera del muro oeste, a 70 cm de la esquina: queda frente al rincón izquierdo del muro norte. El lavaplatos a 1,5 m y la nevera nueva a la derecha.
+    const { w, room, north } = kitchen();
+    runCommand(w, { kind: "wall", roomId: room.id, wall: "west" }, "nevera a 70 cm de la derecha");
+    runCommand(w, north, "punto de lavaplatos a 1,5 m de la izquierda");
+    const r = runCommand(w, north, "cocina con nevera a la derecha y horno");
+    expect(r.ok, r.message).toBe(true);
+    // El lado preferido (izquierda del lavaplatos) tendría la nevera a 150 mm de la puerta: va al otro lado, a 300 de la nevera nueva.
+    expect(row(w)).toEqual([["Bajo 1", 0, 550], ["Bajo 2", 550, 550], ["Bajo lavaplatos", 1100, 800], ["Cajonera de cocina", 1900, 450], ["Bajo horno", 2350, 600], ["Bajo 3", 2950, 300], ["Nevera", 3275, 700]]);
+    expect(issues(w, /front-clearance/)).toEqual([]);
+    // Un mueble del muro de enfrente a más de 800 mm del frente no estorba.
+    const wide = kitchen(1500);
+    placeCabinet(wide.w, { roomId: "cocina", wall: "south", offset: 0, name: "Alacena", params: { width: 1500, height: 2000, depth: 600 } });
+    expect(ovenAt(planKitchen(wide.w, { roomId: "cocina", wall: "north", appliances: T("oven") }))).toBe(600);
+    // En un cuarto de 1700 de fondo queda a 550: en ningún sitio queda libre su frente. No se coloca y el motivo dice qué estorba.
+    const tight = createWorld("Casa");
+    addRoom(tight, { name: "Cocina", width: 1500, depth: 1700, height: 2400 });
+    placeCabinet(tight, { roomId: "cocina", wall: "south", offset: 0, name: "Alacena", params: { width: 1500, height: 2000, depth: 600 } });
+    const none = planKitchen(tight, { roomId: "cocina", wall: "north", appliances: T("oven") });
+    expect(none.skipped).toEqual([{ type: "oven", reason: "Horno: sin colocar. Donde cabe, Alacena quedaría a menos de 800 mm de su frente y la puerta no abriría." }]);
+    expect(ovenAt(none)).toBeUndefined();
+  });
+
+  it("no va delante de un punto de agua o desagüe si hay otro sitio; si no lo hay, lo dice", () => {
+    // Un segundo punto de agua a 2,5 m, bajo el mesón. El sitio de siempre (2275) quedaría delante: va después de él.
+    const { w, north } = kitchen();
+    runCommand(w, north, "punto de lavaplatos a 1,2 m de la izquierda");
+    runCommand(w, north, "punto de agua a 2,5 m de la izquierda");
+    const r = runCommand(w, north, "cocina con nevera y horno");
+    expect(r.ok, r.message).toBe(true);
+    expect(row(w)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Bajo 1", 1675, 432], ["Bajo 2", 2107, 433], ["Bajo horno", 2540, 600], ["Cajonera de cocina", 3140, 430], ["Bajo 3", 3570, 430]]);
+    expect(r.message).not.toMatch(/queda delante/);
+    // Lavaplatos en 0 a 800 y cocina de 1700: el horno solo cabe en 1100, delante del punto de agua de 1500. Va ahí y la nota lo dice.
+    const only = kitchen(4000, 400);
+    addPoint(only.w, only.room.id, { kind: "water", wall: "north", offset: 1500, height: 550 });
+    const plan = planKitchen(only.w, { ...only.o, length: 1700, appliances: T("oven") });
+    expect(ovenAt(plan)).toBe(1100);
+    expect(plan.notes).toContain("Bajo horno: queda delante del punto de agua de 1500 mm. No cupo en otro sitio.");
+    expect(planKitchen(kitchen(4000, 400).w, { ...only.o, length: 1700, appliances: T("oven") }).notes.join(" ")).not.toMatch(/queda delante/);
+  });
+
+  it("con el punto de gas en el borde de la cocina, la nota no dice que no hay: dice que queda fuera", () => {
+    const { w, room, o } = kitchen();
+    addPoint(w, room.id, { kind: "gas", wall: "north", offset: 3000 });
+    const plan = planKitchen(w, { ...o, length: 3000, appliances: T("oven") });
+    expect(plan.modules.filter((m) => m.role !== "upper").map((m) => [m.name, m.offset, m.params.width, m.params.doors])).toEqual([["Bajo 1", 0, 700, 2], ["Bajo 2", 700, 700, 2], ["Cajonera de cocina", 1400, 700, undefined], ["Bajo horno", 2100, 600, 0], ["Bajo 3", 2700, 300, 0]]);
+    expect(plan.notes).toContain("Bajo horno: el punto de gas de 3000 mm queda en el borde, fuera de la cocina. Por eso la estufa va encima, eléctrica o de inducción, con su calado en el mesón y su propio circuito. Si tu estufa es de gas, deshaz y pide la cocina de modo que ese punto quede dentro.");
+    expect(plan.notes).not.toContain(COOK);
+    // Un punto más lejos del borde no abre ningún mueble: la nota es la de siempre.
+    const far = kitchen();
+    addPoint(far.w, far.room.id, { kind: "gas", wall: "north", offset: 3100 });
+    expect(planKitchen(far.w, { ...far.o, length: 3000, appliances: T("oven") }).notes).toContain(COOK);
+  });
+
+  it("en una cocina corta sin altos, la nota dice que fue por la campana, no por una ventana", () => {
+    // 850 mm: remate de 250 y el mueble del horno. A los lados de la campana sobran 250.
+    const short = planKitchen(kitchen().w, { roomId: "cocina", wall: "north", length: 850, appliances: T("oven") });
+    expect(short.modules.some((m) => m.role === "upper")).toBe(false);
+    expect(short.notes).toContain("No quedó tramo para muebles altos: a los lados de la campana sobran menos de 300 mm.");
+    expect(short.notes.join(" ")).not.toMatch(/una ventana u otro mueble/);
+    // Si de verdad hay una ventana a esa altura, la nota es la de siempre.
+    const win = kitchen();
+    addOpening(win.w, win.room.id, { wall: "north", type: "window", offset: 0, width: 4000, height: 600, sill: 1300 });
+    expect(planKitchen(win.w, { roomId: "cocina", wall: "north", appliances: T("oven") }).notes).toContain("No quedó tramo libre para muebles altos: una ventana u otro mueble ocupa esa altura.");
+  });
+
+  it("reglas finas: el lado lo decide el lavaplatos, los 300 se miden desde el hueco de la nevera y una nevera suelta lejos del muro no es de la fila", () => {
+    // Fila de 6 m con el lavaplatos en 1200 a 2000 y una nevera que ya estaba en 2200 a 2900: queda a la derecha del lavaplatos, aunque a la izquierda del centro de la fila. El horno va a la izquierda.
+    const side = kitchen(6000, 1600);
+    put(side.w, "fridge", 2200);
+    expect(ovenAt(planKitchen(side.w, { ...side.o, length: 6000, appliances: T("oven") }))).toBe(0);
+    // Muro de 3,7 m con la nevera nueva a la derecha: su hueco empieza en 2950 y el horno queda a 300 justos de él.
+    const gap = kitchen(3700, 1200);
+    expect(ovenAt(planKitchen(gap.w, { ...gap.o, appliances: [{ type: "fridge", side: "right" }, { type: "oven" }] }))).toBe(2050);
+    // Una nevera a 700 mm del muro no se mete en los bajos: no es de las que el horno separa 300, solo estorba al frente de la puerta.
+    const away = kitchen();
+    placeCabinet(away.w, { roomId: "cocina", wall: "north", offset: 3000, gap: 700, params: { width: 700, height: 1750, depth: 700 }, appliance: { type: "fridge" } });
+    expect(ovenAt(planKitchen(away.w, { ...away.o, appliances: T("oven") }))).toBe(2167);
   });
 
   it("no mueve la nevera, el módulo del lavaplatos ni el lavavajillas", () => {

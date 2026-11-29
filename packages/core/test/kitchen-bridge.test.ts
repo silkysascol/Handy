@@ -24,6 +24,8 @@ const NOTE = (at: number) => `Puente nevera: queda a ${at} mm del piso, con 50 m
 const fridge = (w: World, offset: number, width = 700, height = 1750, name?: string) => placeCabinet(w, { roomId: "cocina", wall: "north", offset, name, params: { width, height, depth: 700 }, appliance: { type: "fridge" } });
 /** Los puentes del plan: arranque, ancho, altura sobre el piso y alto. */
 const spans = (plan: KitchenPlan) => plan.modules.filter((m) => m.name === NAME).map((m) => [m.offset, m.params.width, m.elevation, m.params.height]);
+/** Lo que dice el puente cuando es el único alto: la nota de que no hubo tramo para altos habla del resto del muro. */
+const ONLY = "Puente nevera: es el único alto. En el resto del muro no cupieron otros.";
 const bridgeNotes = (plan: KitchenPlan) => plan.notes.filter((n) => n.startsWith(`${NAME}: `));
 const uppers = (w: World) => w.items.filter((i) => i.elevation === 1500).sort((a, b) => a.offset - b.offset).map((i) => [i.name, i.offset, i.params.width]);
 /** Avisos con los que el puente nunca debe nacer. */
@@ -368,8 +370,63 @@ describe("mueble puente sobre la nevera", () => {
     expect(only.modules.filter((m) => m.role === "upper").map((m) => m.name)).toEqual([NAME]);
     expect(only.points.length).toBeGreaterThan(0);
     expect(only.notes).not.toContain("Al colgar los altos, no perfores en la vertical de las tomas: por ahí sube la tubería.");
-    expect(bridgeNotes(only)).toEqual([NOTE(1800), "Puente nevera: al colgarlo, no perfores en la vertical de las tomas: por ahí sube la tubería."]);
+    expect(bridgeNotes(only)).toEqual([NOTE(1800), ONLY, "Puente nevera: al colgarlo, no perfores en la vertical de las tomas: por ahí sube la tubería."]);
     expect(without(only)).toEqual(planKitchen(alone.w, { ...alone.o, appliances: FRIDGE, outlets: true, bridge: false }));
+  });
+
+  it("si es el único alto, lo dice: la nota de que no hubo tramo para altos es del resto del muro", () => {
+    // Ventana de 800 a 4000, de 1300 a 2100: el único alto que cabe es el puente, sobre la nevera.
+    const { w, room, north } = kitchen();
+    addOpening(w, room.id, { wall: "north", type: "window", offset: 800, width: 3200, height: 800, sill: 1300 });
+    const r = runCommand(w, north, "cocina con nevera");
+    expect(r.ok, r.message).toBe(true);
+    expect(r.message).toContain("y 1 alto(s).");
+    expect(r.message).toContain("Altos: Puente nevera 750.");
+    // La nota de siempre se queda, y el puente aclara que es el único.
+    expect(r.message).toContain("No quedó tramo libre para muebles altos: una ventana u otro mueble ocupa esa altura. " + NOTE(1800) + " " + ONLY);
+    // Con otros altos no lo dice, y sin puente tampoco.
+    expect(bridgeNotes(planKitchen(kitchen().w, { ...kitchen().o, appliances: FRIDGE }))).toEqual([NOTE(1800)]);
+    const off = kitchen();
+    addOpening(off.w, off.room.id, { wall: "north", type: "window", offset: 800, width: 3200, height: 800, sill: 1300 });
+    expect(planKitchen(off.w, { ...off.o, appliances: FRIDGE, bridge: false }).notes.some((n) => n.startsWith(NAME))).toBe(false);
+    // Dos puentes solos: "son los únicos".
+    const two = kitchen();
+    fridge(two.w, 0);
+    fridge(two.w, 3300);
+    addOpening(two.w, two.room.id, { wall: "north", type: "window", offset: 800, width: 2400, height: 800, sill: 1300 });
+    const both = planKitchen(two.w, { ...two.o });
+    expect(spans(both)).toEqual([[0, 700, 1800, 400], [3300, 700, 1800, 400]]);
+    expect(bridgeNotes(both).at(-1)).toBe("Puente nevera: son los únicos altos. En el resto del muro no cupieron otros.");
+  });
+
+  it("el ensayo de cada puente no arrastra el anterior: si uno no cabe, el siguiente se mira sin él", () => {
+    // Dos neveras que ya estaban, una en cada punta, con una ventana alta sobre la primera. La primera no lleva puente; la segunda sí.
+    const { w, room, o } = kitchen();
+    addOpening(w, room.id, { wall: "north", type: "window", offset: 100, width: 500, height: 300, sill: 1900 });
+    fridge(w, 0, 700, 1750, "Nevera A");
+    fridge(w, 3300, 700, 1750, "Nevera B");
+    const plan = planKitchen(w, o);
+    expect(spans(plan)).toEqual([[3300, 700, 1800, 400]]);
+    expect(bridgeNotes(plan)).toEqual(["Puente nevera: sin poner. Sobre Nevera A, taparía una ventana.", "Puente nevera: queda a 1800 mm del piso, con 50 mm de aire sobre Nevera B."]);
+  });
+
+  it("el ensayo lleva los aparatos nuevos de la misma cocina: el aviso que ya daba la nevera nueva no es del puente", () => {
+    // Cuarto angosto, de 1698 mm. En el muro oeste ya hay una nevera alta, frente a donde va la nueva del muro este.
+    // Ya con la nevera nueva puesta le quedan 298 mm al frente: el puente, que va encima de la nueva, no cambia eso y sí se pone.
+    const w = createWorld("Casa");
+    const room = addRoom(w, { name: "Cocina", width: 1698, depth: 4436, height: 2400 });
+    addOpening(w, room.id, { wall: "east", type: "pass", offset: 88, width: 703, height: 2004 });
+    addPoint(w, room.id, { kind: "water", wall: "east", offset: 3713, height: 2244 });
+    addPoint(w, room.id, { kind: "outlet", wall: "east", offset: 1317, height: 1200 });
+    addPoint(w, room.id, { kind: "water", wall: "west", offset: 1581, height: 1100 });
+    addPoint(w, room.id, { kind: "outlet", wall: "west", offset: 2129, height: 1931 });
+    addPoint(w, room.id, { kind: "gas", wall: "west", offset: 1026, height: 700 });
+    placeCabinet(w, { roomId: room.id, wall: "east", offset: 3963, gap: 50, params: { width: 396, height: 850, depth: 600 }, appliance: { type: "range" } });
+    placeCabinet(w, { roomId: room.id, wall: "west", offset: 3506, params: { width: 930, height: 1959, depth: 700 }, appliance: { type: "fridge" } });
+    const plan = planKitchen(w, { roomId: room.id, wall: "east", appliances: [{ type: "fridge", side: "right" }] });
+    expect(plan.appliances.map((a) => [a.name, a.offset])).toEqual([["Nevera", 816]]);
+    expect(spans(plan)).toEqual([[791, 750, 1800, 400]]);
+    expect(bridgeNotes(plan)).toEqual([NOTE(1800)]);
   });
 
   it("nada a medias: el plan no toca el mundo, y si algo falla no queda ni el puente", () => {
