@@ -177,6 +177,7 @@ Con un muro seleccionado, "cocina" arma de una vez una cocina lineal sobre el tr
 | "cocina con nevera de 185 cm de alto" | Con la nevera de ese alto, y el mueble puente acomodado a ella. Ver "Mueble puente sobre la nevera" |
 | "cocina con nevera sin puente" | Con nevera y sin el mueble puente que va sobre ella |
 | "cocina con nevera, lavavajillas y tomas" | Con sitio para esos dos aparatos, y además con sus tomas. Ver "Tomas de la cocina" |
+| "cocina en L" | En dos muros, con un esquinero en la esquina. Ver "Cocina en L" |
 
 Se pueden juntar: "cocina de 2,4 m con nevera a la derecha sin altos".
 
@@ -509,11 +510,77 @@ Qué más pasa:
 - **Si no sale ninguna**, lo dice. "No puse tomas nuevas: las que ya están en el muro alcanzan." sale solo cuando el mesón ya tiene las suyas. Si sobre el mesón no quedó sitio libre, dice eso, y si además los aparatos ya tenían toma: "No puse tomas nuevas: los aparatos ya tienen una a menos de un metro y sobre el mesón no quedó sitio libre."
 - **Nada a medias.** Si algo falla al colocar, no quedan muebles, aparatos ni tomas.
 
+### Cocina en L
+
+Con un muro seleccionado, "cocina en L" arma la cocina en dos muros que se encuentran en una esquina. El muro seleccionado es el **principal**; el vecino, el **de giro**.
+
+| Escribes | Sale |
+| --- | --- |
+| "cocina en L", "cocina en ele", "cocina en forma de L", "cocina esquinera" | La L hacia el lado de siempre: el muro vecino con más tramo libre desde la esquina; si empatan, la derecha |
+| "cocina en L hacia la derecha", "cocina en L a la izquierda", "cocina en L girando a la derecha" | La L hacia ese lado, mirando el muro desde dentro del cuarto |
+| "cocina en L hacia el oeste", "cocina en L girando al muro este" | La L hacia ese muro, si es vecino del seleccionado. Si no lo es, la respuesta dice cuáles son |
+| "cocina en L de 3 m y 2 m", "cocina en L de 3 x 2 m", "cocina en L de 3 m y de 2 m", "cocina en L de 3 m de largo y 2 m" | 3 m en el muro seleccionado y 2 m en el de giro, contando la esquina en los dos |
+| "cocina en L con nevera, lavavajillas y tomas", "cocina en L sin altos" | La L con lo de siempre: aparatos, tomas, puente, torre, "sin altos" |
+| "cocina", "cocina con nevera", "cocina de 3 m" | En línea, como siempre |
+
+"L" va en mayúscula o en minúscula. El lado y los largos van justo después de "en L", en cualquier orden: "cocina en L a la izquierda de 3 m y 2 m". "en L" también puede ir más adelante: "cocina de 3 m en L" pide 3 m en el muro seleccionado, y "cocina con nevera en L" es la L con nevera. "de 60 cm de fondo" o "de 2 m de alto" no son largos, como en la cocina en línea. Lo demás se lee igual que en la cocina en línea. Con la habitación o un mueble seleccionados, la respuesta pide el muro, como siempre.
+
+Qué lado es cuál. Parado dentro del cuarto, mirando el muro seleccionado: la esquina de la derecha es la que comparte con el muro de su derecha. Desde el muro norte, la derecha es el este y la izquierda el oeste; desde el este, la derecha es el sur; desde el sur, el oeste; desde el oeste, el norte.
+
+**La esquina.** Se resuelve con un esquinero ciego, el más sencillo y barato de armar:
+
+| Mueble | Medidas | Cómo es |
+| --- | --- | --- |
+| Bajo esquinero | 1000 de ancho, en el muro principal, hasta la esquina | Sus 650 del lado de la esquina quedan ciegos: los tapa el brazo de giro. Una puerta de 350 del lado del cuarto, con la bisagra del lado contrario a la esquina, y una repisa con un refuerzo de canto bajo su frente, para que no se pandee |
+| Alto esquinero | 700 de ancho, en el muro principal, hasta la esquina | Sus 400 del lado de la esquina quedan ciegos. Una puerta de 300 con la bisagra del lado contrario a la esquina, y una repisa |
+
+- El brazo de giro arranca sus bajos a 650 de la esquina: los 600 de fondo de los bajos y 50 de holgura. Arranca sus altos a 400: los 350 de fondo y 50 de holgura; pero si en esos 250 de más hay un punto del muro a la altura de los altos (una toma, un interruptor), los altos arrancan a 650, como los bajos, para no taparlo. Esos 50 se tapan con una regleta del mismo tablero, y una nota lo dice.
+- El primer mueble del brazo de giro, junto al esquinero, lleva una sola puerta que abre hacia el otro lado. Así ninguna de las dos puertas choca con la otra.
+- Si entre la esquina y el primer módulo del brazo de giro no cabe un mueble, el de la estufa llega hasta los 650 con su gas dentro; el del lavaplatos, que tiene puertas, se corre para dejar un mueble de 300 junto al esquinero, si su desagüe sigue a 150 mm o más de cada costado y ese mueble no tapa ningún punto del muro (agua, gas, una toma o un interruptor). Si nada de eso se puede, el hueco es más ancho que 50 y la nota de la regleta dice cuánto.
+- **Mesón en dos piezas.** El del muro principal llega hasta la esquina. El del brazo de giro arranca en el canto del primero, a 638 de la esquina (600 de fondo, 18 de puerta y 20 de vuelo), y se une a tope con él. Una nota dice cómo: con herraje de unión de mesón por debajo. El corte a 45° queda para quien lo haga en piedra.
+
+En el escenario de referencia, un cuarto de 3000 x 2600 con el desagüe a 1,2 m de la izquierda del muro norte y el gas a 1,2 m de la izquierda del muro este, "cocina en L hacia la derecha" da:
+
+| Muro | Bajos | Altos |
+| --- | --- | --- |
+| Norte, de 0 a 3000 | Bajo 1 de 0 a 800, Bajo lavaplatos de 800 a 1600 (su desagüe en 1200), Bajo 2 de 1600 a 2000, Bajo esquinero de 2000 a 3000 | Tres altos hasta 2300 y el Alto esquinero de 2300 a 3000 |
+| Este, de 650 a 2600 | Bajo estufa de 650 a 1250 (su gas en 1200), Cajonera de cocina de 1250 a 1925, Bajo 3 de 1925 a 2600 | Libre sobre la estufa para la campana; dos altos de 1250 a 2600 |
+
+**Cada brazo** sale con las reglas de la cocina en línea sobre su tramo: el lavaplatos sobre su desagüe y la estufa sobre su gas, estén en el brazo que estén, y respeta ventanas, puertas, columnas y lo que ya esté puesto. Los módulos se numeran de izquierda a derecha en toda la L.
+
+**Largos.** Cada brazo usa su tramo libre desde la esquina, hasta 4 m, contando la esquina. El principal pide al menos 1000, lo que mide el esquinero, y el de giro al menos 950: los 650 y un módulo de 300. Si pides más de lo que hay, la cocina queda del largo que da el tramo y una nota lo dice.
+
+**Aparatos.** Se piden igual que en línea. Cada uno va al brazo donde las reglas de siempre lo acomodan: primero el principal y luego el de giro.
+
+- El horno sin torre y la estufa de piso van primero al brazo que tiene el punto de gas. Así la estufa del gas y el horno quedan juntos.
+- La nevera y la torre van siempre en la punta libre de un brazo, nunca en la esquina. La torre va al brazo de la nevera.
+- El lavavajillas va junto al lavaplatos, en el brazo que lo tenga.
+- Si un aparato no cabe en ningún brazo, sale el motivo de hoy, una vez, en el brazo donde se probó primero.
+
+**Cuándo no se arma.** Es un error, no se coloca nada, y la respuesta dice qué estorba y en qué muro, y que se puede pedir la cocina en línea:
+
+| Si | La respuesta dice |
+| --- | --- |
+| En la esquina hay una puerta, un paso, una ventana baja, una columna, un mueble o un aparato, en los 1000 del principal o en los 650 del de giro | "No se puede armar la cocina en L: en la esquina del muro norte con el muro este estorba una puerta, en el muro este. Puedes pedir la cocina en línea: escribe "cocina"." |
+| El esquinero taparía un punto de agua, desagüe o gas. El de gas cuenta a cualquier altura: arriba lo taparía el alto esquinero | Lo mismo, con el nombre del punto: "… estorba Gas · estufa, en el muro norte. …" |
+| La esquina le quita el sitio al módulo del lavaplatos o de la estufa: la cocina en línea sobre ese tramo lo pondría sobre su punto, y el brazo de la L no | "No se puede armar la cocina en L hacia la derecha: la esquina no deja sitio al módulo de la estufa sobre el punto de gas de 1800 mm, en el muro norte. Puedes pedir la cocina en línea: escribe "cocina"." |
+| Después de los 650, el brazo de giro no da ni para un módulo de 300 | "No se puede armar la cocina en L hacia la derecha: el muro este no da ni para un módulo de 300 mm después de los 650 de la esquina. Desde ella hay 900 mm libres. Puedes pedir la cocina en línea: escribe "cocina"." |
+
+Si no dices el lado, Handy prueba primero las esquinas que sirven. Una ventana alta en la esquina no estorba a los bajos: la L se arma y solo el alto esquinero no se pone, con una nota.
+
+Nombrar un muro que no es vecino del seleccionado, como "cocina en L hacia el sur" desde el norte, también es un error: "La cocina en L gira hacia un muro vecino del muro norte: el este, a la derecha, o el oeste, a la izquierda."
+
+**Es una cocina como las demás.** El esquinero entra al despiece, al precio, al manual de armado (el refuerzo de la repisa se pega antes de ponerla) y al 3D. Un "deshacer" se lleva los dos brazos y deja seleccionado el muro.
+
 ### Límites de la cocina
 
 Es un punto de partida, no un diseño cerrado.
 
-- Solo cocinas en línea sobre un muro, sin esquinas en L ni islas automáticas.
+- Cocinas en línea sobre un muro, o en L sobre dos muros con un esquinero ciego. No hay islas, penínsulas ni cocinas en U.
+- La esquina de la L es siempre un esquinero ciego: no hay esquinero con carrusel ni con bandejas extraíbles, ni mesón cortado a 45°. El esquinero lleva una sola puerta y una repisa: si se le piden cajones, divisiones u otra puerta, la orden se rechaza y dice por qué.
+- En la L, el arranque solo se puede pedir con la esquina a la derecha: "cocina en L a 50 cm de la izquierda" va de ahí hasta la esquina. Con la esquina a la izquierda, se pide el largo.
+- En la L, la punta de la nevera no se escoge: va en la punta libre.
+- El esquinero no mira si en el muro de giro, a la altura de los altos y pegado a la esquina, hay una ventana: el alto que llega a la esquina la puede tapar, como en la cocina en línea.
 - La torre solo lleva el horno: no hay torre con microondas, ni de una sola pieza con costados enteros, ni cajones bajo el horno.
 - La torre va siempre en una punta de la fila. Si no cabe en ninguna, el horno no se coloca: no pasa solo a horno bajo.
 - Junto a la nevera, la caja de abajo y la de arriba llevan una sola puerta que abre hacia el otro lado, para que abra entera. En la punta contra el muro, sin nevera, llevan dos y la del lado del muro puede rozar; el aviso lo dice, como en cualquier módulo de esa punta.

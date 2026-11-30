@@ -1,7 +1,7 @@
 import type { CabinetParams } from "./generators/cabinet.js";
 import { APPLIANCES, NEED_NAME, missingConnections } from "./appliances.js";
 import { addPoint, POINT_HEIGHT } from "./electrical.js";
-import { blockBox, blockOnWall, checkWorld, distanceToWall, effectiveOpenings, freeWallRuns, getRoom, itemBox, placeCabinet, spanOnWall, wallLength, WALL_NAMES, type ElectricPoint, type PlacedItem, type Room, type WallSide, type World, type WorldIssue } from "./world.js";
+import { blockBox, blockOnWall, checkWorld, distanceToWall, effectiveOpenings, freeWallRuns, frontDepth, getRoom, itemBox, placeCabinet, spanOnWall, wallLength, WALL_NAMES, type ElectricPoint, type PlacedItem, type Room, type WallSide, type World, type WorldIssue } from "./world.js";
 
 /**
  * Cocina lineal por módulos sobre un muro: bajos con mesón y altos, acomodados a los puntos de agua y gas
@@ -12,7 +12,7 @@ export interface KitchenOptions {
   wall: WallSide;
   /** Dónde arranca, desde la izquierda del muro. Por defecto, el inicio del tramo libre más largo. */
   from?: number;
-  /** Largo de la cocina, aparatos incluidos. Por defecto, todo el tramo libre, hasta 4 m. */
+  /** Largo de la cocina, aparatos incluidos. Por defecto, todo el tramo libre, hasta 4 m. En la L, el del brazo de este muro, contando la esquina. */
   length?: number;
   /** Con muebles altos. Por defecto sí. */
   uppers?: boolean;
@@ -22,7 +22,16 @@ export interface KitchenOptions {
   outlets?: boolean;
   /** Con mueble puente sobre cada nevera de la fila. Por defecto sí. Solo cuenta si la cocina lleva altos y caben en el cuarto. */
   bridge?: boolean;
+  /**
+   * Cocina en L: sigue por el muro vecino de una de las dos esquinas de este muro. Sin esto, la cocina va en línea.
+   * `side` es la esquina, mirando el muro desde dentro; por defecto, la del muro vecino con más tramo libre desde ella, y en empate la derecha.
+   * `length` es el largo del brazo de ese muro, contando la esquina; por defecto, su tramo libre desde ella, hasta 4 m.
+   * `from`, si se da, es la punta libre del brazo de este muro, y solo con la esquina a la derecha.
+   */
+  corner?: KitchenCornerOption;
 }
+
+export interface KitchenCornerOption { side?: "left" | "right"; length?: number }
 
 /** Lo que la cocina acomoda: nevera, lavavajillas, horno y estufa de piso. */
 export type KitchenApplianceType = "fridge" | "dishwasher" | "oven" | "range";
@@ -43,7 +52,13 @@ export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" |
 export interface KitchenAppliance { type: string; name: string; offset: number; elevation: number; params: { width: number; height: number; depth: number }; /** Ya estaba en el muro: no se coloca otra vez. */ existingId?: string }
 /** Toma nueva de la cocina, con protección GFCI. `for` es el nombre del aparato al que sirve; las del mesón no lo llevan. */
 export interface KitchenPoint { name: string; offset: number; height: number; for?: string }
-export interface KitchenPlan { wall: WallSide; from: number; length: number; modules: KitchenModule[]; /** Aparatos nuevos y los que ya estaban dentro de la fila, por `offset`. */ appliances: KitchenAppliance[]; skipped: { type: KitchenApplianceType; reason: string }[]; /** Tomas nuevas, de izquierda a derecha: primero las de los aparatos y luego las del mesón. Vacío si no se pidieron. */ points: KitchenPoint[]; notes: string[] }
+export interface KitchenPlan {
+  wall: WallSide; from: number; length: number; modules: KitchenModule[]; /** Aparatos nuevos y los que ya estaban dentro de la fila, por `offset`. */ appliances: KitchenAppliance[]; skipped: { type: KitchenApplianceType; reason: string }[]; /** Tomas nuevas, de izquierda a derecha: primero las de los aparatos y luego las del mesón. Vacío si no se pidieron. */ points: KitchenPoint[]; notes: string[];
+  /** Cocina en L: el brazo del muro de giro, con sus módulos, aparatos y tomas. Este plan es el del muro seleccionado. */
+  turn?: KitchenPlan;
+  /** Cocina en L: la esquina (`side`, mirando el muro seleccionado desde dentro), el muro de giro y lo que se dice de la esquina. */
+  corner?: { side: "left" | "right"; wall: WallSide; notes: string[] };
+}
 
 /**
  * Medidas de costumbre: bajos de 90 cm de alto y 60 de fondo; altos de 70 x 35, a 1,5 m del piso.
@@ -73,7 +88,7 @@ const SIDE = { left: "izquierda", right: "derecha" } as const;
 type Side = "left" | "right";
 type Skipped = KitchenPlan["skipped"][number];
 type WallPoint = ElectricPoint & { offset: number };
-interface Fixed { role: "sink" | "stove" | "oven" | "panel"; offset: number; width: number }
+interface Fixed { role: "sink" | "stove" | "oven" | "panel" | "corner"; offset: number; width: number }
 /** Hueco fijo de la fila: un aparato que ya estaba o uno nuevo. `a`-`b` es lo reservado y `boxA`-`boxB` el volumen. */
 interface Slot { kind: "old" | "new"; type: string; name: string; a: number; b: number; boxA: number; boxB: number; top: number; reach: number; item?: PlacedItem }
 type Try = { why: string } | { why?: undefined; a: number; l: number; h: number };
@@ -259,6 +274,23 @@ function towerBoxes(offset: number, top: number, hinge?: Side): KitchenModule[] 
   ];
 }
 
+/**
+ * Cocina en L con esquinero ciego. Abajo, el esquinero mide 1000 y llega a la esquina; el brazo de giro arranca a 650 de ella (los 600 del fondo de sus bajos y 50 de holgura).
+ * Arriba, el alto esquinero mide 700 y el brazo de giro arranca a 400 (los 350 de fondo de sus altos y 50). Cada esquinero queda ciego en lo que tapa el otro brazo con su holgura,
+ * y su puerta va en el resto, con la bisagra del lado contrario a la esquina: así abre sin tocar los frentes del otro muro.
+ */
+const CORNER = { base: 1000, upper: 700, start: KITCHEN.baseDepth + 50, upStart: KITCHEN.upperDepth + 50 } as const;
+const CORNER_BASE = "Bajo esquinero", CORNER_UPPER = "Alto esquinero";
+/** Un brazo de la cocina en L: su tramo, en qué punta está la esquina, y qué tiene el otro brazo en ella. */
+interface Arm {
+  role: "main" | "turn"; end: Side; from: number; to: number;
+  /** Brazo de giro: hay un alto del muro principal que llega a la esquina. */
+  upper?: boolean;
+  /** Brazo de giro: hasta dónde llega el mesón del muro principal, medido desde la esquina. */
+  edge?: number;
+}
+const NO_DRAIN = 'No hay punto de lavaplatos en este tramo: todos los bajos salieron de puertas. Ponlo con "punto de lavaplatos a 1,5 m de la izquierda" y vuelve a pedir la cocina.';
+
 /** Una nevera que lleva puente: el tramo del muro que ocupa el mueble y hasta dónde llega ella. Sin `name` es la nevera nueva del plan, y `asked` dice si su alto se pidió. */
 interface Bridged { a: number; b: number; top: number; name?: string; asked?: boolean }
 
@@ -310,12 +342,13 @@ function planBridges(world: World, room: Room, wired: Room, wall: WallSide, frid
   return { modules, said, turned };
 }
 
-/** Calcula la cocina sin tocar el mundo. Lanza un error si el pedido no es válido o si en ese muro no cabe ni un módulo. */
+/** Calcula la cocina sin tocar el mundo. Lanza un error si el pedido no es válido o si en ese muro no cabe ni un módulo. Con `corner`, la cocina en L. */
 export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
-  const room = getRoom(world, opts.roomId);
-  const head: string[] = [], rest: string[] = [], pre: Skipped[] = [];
+  return opts.corner ? planCorner(world, opts) : planRow(world, opts);
+}
 
-  // Pedido: un aparato por tipo, con anchos válidos. Se valida antes de mirar el muro.
+/** Pedido: un aparato por tipo, con anchos válidos. Se valida antes de mirar el muro. */
+function wantedOf(opts: KitchenOptions): Map<KitchenApplianceType, KitchenApplianceOption> {
   const wanted = new Map<KitchenApplianceType, KitchenApplianceOption>();
   for (const a of opts.appliances ?? []) {
     if (!TYPES.includes(a.type)) throw new Error(`La cocina no acomoda "${a.type}". Acomoda: nevera (fridge), lavavajillas (dishwasher), horno (oven) y estufa de piso (range).`);
@@ -324,34 +357,54 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     if (a.type === "fridge" && a.height !== undefined && !(a.height >= FRIDGE_HEIGHT[0] && a.height <= FRIDGE_HEIGHT[1])) throw new Error(`${APPLIANCES.fridge.label}: el alto va de ${FRIDGE_HEIGHT[0]} a ${FRIDGE_HEIGHT[1]} mm; pediste ${a.height}.`);
     if (!wanted.has(a.type)) wanted.set(a.type, a);
   }
+  return wanted;
+}
 
-  // Tramo: se escoge como hoy y luego se extiende a través de los aparatos apoyados en este muro.
-  const through = world.items.filter((i) => i.roomId === room.id && i.kind === "appliance" && i.wall === opts.wall && (i.gap ?? 0) <= 50 && i.elevation < KITCHEN.baseHeight);
+/** Los aparatos que se apoyan en el muro y por los que la cocina puede pasar: los que ya estaban pegados a él, bajo el mesón. */
+const throughOf = (world: World, room: Room, wall: WallSide) => world.items.filter((i) => i.roomId === room.id && i.kind === "appliance" && i.wall === wall && (i.gap ?? 0) <= 50 && i.elevation < KITCHEN.baseHeight);
+
+/** La cocina en línea sobre un muro, o con `arm`, uno de los dos brazos de la cocina en L, con su tramo ya escogido. */
+function planRow(world: World, opts: KitchenOptions, arm?: Arm): KitchenPlan {
+  const room = getRoom(world, opts.roomId);
+  const head: string[] = [], rest: string[] = [], pre: Skipped[] = [];
+  const wanted = wantedOf(opts);
+
+  // Tramo: se escoge como hoy y luego se extiende a través de los aparatos apoyados en este muro. El de un brazo de la L ya viene escogido.
+  const through = throughOf(world, room, opts.wall);
   const runOpts = { height: KITCHEN.baseHeight, elevation: 0, minLength: KITCHEN.minModule };
-  const runs = freeWallRuns(world, room.id, runOpts).filter((r) => r.wall === opts.wall);
-  const run = opts.from !== undefined ? runs.find((r) => opts.from! >= r.from && opts.from! < r.to) : runs.slice().sort((a, b) => b.length - a.length)[0];
+  const runs = arm ? [] : freeWallRuns(world, room.id, runOpts).filter((r) => r.wall === opts.wall);
+  const run = arm ? { wall: opts.wall, from: arm.from, to: arm.to, length: arm.to - arm.from } : opts.from !== undefined ? runs.find((r) => opts.from! >= r.from && opts.from! < r.to) : runs.slice().sort((a, b) => b.length - a.length)[0];
   if (!run) throw new Error(`En el ${WALL_NAMES[opts.wall]} de ${room.name} no hay un tramo libre de al menos ${KITCHEN.minModule} mm${opts.from !== undefined ? ` a partir de ${opts.from} mm` : ""}. Mueve lo que estorba o escoge otro muro.`);
   const view: World = through.length ? { ...world, items: world.items.filter((i) => !through.includes(i)) } : world;
-  const wide = through.length ? freeWallRuns(view, room.id, runOpts).filter((r) => r.wall === opts.wall).find((r) => r.from <= run.from && r.to >= run.to) ?? run : run;
+  const wide = through.length && !arm ? freeWallRuns(view, room.id, runOpts).filter((r) => r.wall === opts.wall).find((r) => r.from <= run.from && r.to >= run.to) ?? run : run;
   const old: Slot[] = through.map((i): Slot => ({ kind: "old", type: i.appliance?.type ?? "", name: i.name, a: i.offset, b: i.offset + i.params.width, boxA: i.offset, boxB: i.offset + i.params.width, top: i.elevation + i.params.height, reach: (i.gap ?? 0) + i.params.depth, item: i }))
     .sort((x, y) => x.a - y.a);
   // Arranca en el tramo ancho solo si desde ahí alcanza a cubrir la cocina que hoy saldría; si no, donde hoy.
   const cap = (len: number) => Math.min(opts.length ?? Math.min(len, 4000), len);
-  let from = opts.from ?? (wide.from + cap(wide.to - wide.from) >= run.from + cap(run.to - run.from) ? wide.from : run.from);
+  let from = arm ? arm.from : opts.from ?? (wide.from + cap(wide.to - wide.from) >= run.from + cap(run.to - run.from) ? wide.from : run.from);
   // La fila empieza y termina en un mueble: un aparato en la punta queda fuera, como vecino.
   for (let s: Slot | undefined; (s = old.find((o) => o.b > from && o.a - from < KITCHEN.minModule));) from = s.b;
   // Si el arranque pedido cae junto a un aparato y después de él ya no hay tramo, es el error de "no hay tramo", no una cocina de 0 mm.
-  if (opts.from !== undefined && from !== opts.from && wide.to - from < KITCHEN.minModule) throw new Error(`En el ${WALL_NAMES[opts.wall]} de ${room.name} no hay un tramo libre de al menos ${KITCHEN.minModule} mm a partir de ${opts.from} mm. Mueve lo que estorba o escoge otro muro.`);
-  if (opts.from !== undefined && from !== opts.from) rest.push(`La cocina arranca a ${from} mm de la izquierda, después de un electrodoméstico que ya estaba.`);
+  if (!arm && opts.from !== undefined && from !== opts.from && wide.to - from < KITCHEN.minModule) throw new Error(`En el ${WALL_NAMES[opts.wall]} de ${room.name} no hay un tramo libre de al menos ${KITCHEN.minModule} mm a partir de ${opts.from} mm. Mueve lo que estorba o escoge otro muro.`);
+  if (!arm && opts.from !== undefined && from !== opts.from) rest.push(`La cocina arranca a ${from} mm de la izquierda, después de un electrodoméstico que ya estaba.`);
   const avail = wide.to - from;
-  let length = Math.min(opts.length ?? Math.min(avail, 4000), avail);
+  let length = arm ? avail : Math.min(opts.length ?? Math.min(avail, 4000), avail);
   let to = from + length;
   for (let s: Slot | undefined; (s = old.find((o) => o.a < to && o.b > from && (o.b > to || to - o.b < KITCHEN.minModule)));) to = s.a;
   length = to - from;
   // La nota va después del recorte: dice el largo que de verdad quedó, también cuando lo corta un aparato que ya estaba.
-  if (opts.length && opts.length > length) head.push(`Pediste ${opts.length} mm y el tramo libre da ${length}: la cocina quedó de ${length} mm.`);
+  if (!arm && opts.length && opts.length > length) head.push(`Pediste ${opts.length} mm y el tramo libre da ${length}: la cocina quedó de ${length} mm.`);
   if (length < KITCHEN.minModule) throw new Error(`Una cocina de ${length} mm no da ni para un módulo de ${KITCHEN.minModule}.`);
   const inRow = old.filter((s) => s.a >= from && s.b <= to);
+  // En un brazo de la L, lo que queda de cada brazo fuera del esquinero. En el de giro, el esquinero del otro muro sobresale junto a su primer módulo, y su alto junto al primer alto:
+  // sus puertas abren hacia el otro lado y el lavaplatos se aparta, como junto a un aparato que sobresale.
+  const [rowLo, rowHi] = arm?.role === "main" ? (arm.end === "right" ? [from, to - CORNER.base] : [from + CORNER.base, to]) : [from, to];
+  const wallLen = wallLength(room, opts.wall), at0 = (w: number) => (arm?.end === "right" ? wallLen - w : 0);
+  const corners: Slot[] = arm?.role === "turn" ? [
+    { kind: "old", type: "corner", name: CORNER_BASE, a: at0(FRONT), b: at0(FRONT) + FRONT, boxA: at0(FRONT), boxB: at0(FRONT) + FRONT, top: KITCHEN.baseHeight, reach: CORNER.base },
+    ...(arm.upper ? [{ kind: "old" as const, type: "corner", name: CORNER_UPPER, a: at0(UPPER_FRONT), b: at0(UPPER_FRONT) + UPPER_FRONT, boxA: at0(UPPER_FRONT), boxB: at0(UPPER_FRONT) + UPPER_FRONT, top: KITCHEN.upperElevation + KITCHEN.upperHeight, reach: CORNER.upper }] : []),
+  ] : [];
+  old.push(...corners);
 
   // Neveras que no son de la fila y de las que el horno sin punto de gas también se aleja: la de un muro vecino que llega hasta la esquina, o una separada del muro que se mete en el fondo de los bajos.
   const strays = world.items.filter((i) => i.roomId === room.id && i.appliance?.type === "fridge" && i.elevation < KITCHEN.baseHeight && !through.includes(i)).map((i) => itemBox(room, i)).filter((box) => distanceToWall(room, opts.wall, box) < KITCHEN.baseDepth).map((box) => { const [a, b] = spanOnWall(room, opts.wall, box); return { a, b }; });
@@ -426,40 +479,57 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
         if (sink && cross(stoveAt, stoveAt + stoveW, sink.offset, sink.offset + sink.width)) said.push("El punto de gas queda encima del módulo del lavaplatos: no puse módulo de estufa. Separa los puntos al menos 70 cm.");
         else if (gs[1] - gs[0] >= (sink && ds === gs ? sink.width : 0) + stoveW) fixed.push({ role: "stove", offset: stoveAt, width: stoveW });
       }
-      if (!drain) said.push('No hay punto de lavaplatos en este tramo: todos los bajos salieron de puertas. Ponlo con "punto de lavaplatos a 1,5 m de la izquierda" y vuelve a pedir la cocina.');
+      if (!drain) said.push(NO_DRAIN);
+      // En el brazo de giro, lo que queda entre la esquina y el primer módulo, si no da para un mueble, no se deja: el módulo de la estufa llega a la esquina
+      // con su gas dentro, y el del lavaplatos, que tiene puertas, se corre para dejar un mueble de 300 junto a ella si su desagüe sigue a 150 mm o más de cada costado.
+      if (arm?.role === "turn" && (arm.end === "left" ? lo === from : hi === to)) {
+        const edge = arm.end === "left" ? lo : hi, gap = (f: Fixed) => (arm.end === "left" ? f.offset - edge : edge - f.offset - f.width);
+        const near = fixed.slice().sort((x, y) => gap(x) - gap(y))[0];
+        const g = near ? gap(near) : 0, others = fixed.filter((f) => f !== near);
+        const fits = (at: number, w: number, p: WallPoint, seg: [number, number] | undefined, margin: number) => !!seg && at >= seg[0] && at + w <= seg[1] && p.offset >= at + margin && p.offset <= at + w - margin && !others.some((f) => cross(at, at + w, f.offset, f.offset + f.width));
+        if (near && g > 0 && g < KITCHEN.minModule) {
+          if (near.role === "stove" && gas) { const at = arm.end === "left" ? edge : edge - near.width; if (fits(at, near.width, gas, gs, 1)) near.offset = at; }
+          else if (near.role === "sink" && drain) {
+            // El mueble de 300 que queda junto a la esquina no puede tapar otro punto del muro (agua, gas, una toma, un interruptor): en el hueco de la regleta quedaba a la vista.
+            const at = arm.end === "left" ? edge + KITCHEN.minModule : edge - KITCHEN.minModule - near.width, [z0, z1] = arm.end === "left" ? [edge, at] : [at + near.width, edge];
+            const hides = wallPoints.some((p) => (p.height ?? 0) < KITCHEN.baseHeight + COVER_UP && p.offset > z0 - COVER && p.offset < z1 + COVER && !(p.offset >= at && p.offset <= at + near.width));
+            if (!hides && fits(at, near.width, drain, ds, KITCHEN.doorClear)) near.offset = at;
+          }
+        }
+      }
       return { fixed, said, shortGas: gs && stoveAt === undefined ? gs[1] - gs[0] : undefined };
     };
 
     // Nevera: en una punta.
-    let lo = from, hi = to, fridgeSide: Side | undefined;
+    let lo = rowLo, hi = rowHi, fridgeSide: Side | undefined;
     const slots: Slot[] = inRow.map((s) => ({ ...s })); // huecos de la fila: los que estaban y los nuevos
     if (want.has("fridge")) {
       const spec = APPLIANCES.fridge, ask = want.get("fridge")!;
       const w = ask.width ?? spec.width, tallness = Math.round(ask.height ?? spec.height), slotW = w + 2 * KITCHEN.fridgeAir;
       const params = { width: w, height: tallness, depth: spec.depth };
       if (room.height < tallness) skip("fridge", `Nevera: sin colocar. Mide ${tallness} mm de alto y el cuarto ${room.height}.`);
-      else if (length - slotW < KITCHEN.minModule) skip("fridge", `Nevera: sin colocar. Pide ${slotW} mm y la cocina mide ${length}: no quedaría ni un mueble de ${KITCHEN.minModule}.`);
+      else if (rowHi - rowLo - slotW < KITCHEN.minModule) skip("fridge", `Nevera: sin colocar. Pide ${slotW} mm y ${arm?.role === "main" ? `fuera del esquinero quedan ${rowHi - rowLo}` : `la cocina mide ${rowHi - rowLo}`}: no quedaría ni un mueble de ${KITCHEN.minModule}.`);
       else {
-        const base = anchors(from, to).fixed;
-        const plugged = (side: Side) => !missingConnections(room, "fridge", boxAt((side === "left" ? from : to - slotW) + KITCHEN.fridgeAir, 0, params)).length;
+        const base = anchors(rowLo, rowHi).fixed;
+        const plugged = (side: Side) => !missingConnections(room, "fridge", boxAt((side === "left" ? rowLo : rowHi - slotW) + KITCHEN.fridgeAir, 0, params)).length;
         const sink0 = base.find((f) => f.role === "sink"), stove0 = base.find((f) => f.role === "stove");
         const cook = stove0 ? stove0.offset + stove0.width / 2 : inRow.filter((s) => s.type === "range").map((s) => (s.a + s.b) / 2)[0];
         // Punta natural: nevera, lavaplatos, estufa. Sin puntos, la derecha solo si es la única con toma cerca.
         const natural: Side = sink0 && cook !== undefined ? (cook > sink0.offset ? "left" : "right")
-          : cook !== undefined ? (cook - from < to - cook ? "right" : "left")
-            : sink0 ? (drain!.offset - from <= to - drain!.offset ? "left" : "right")
+          : cook !== undefined ? (cook - rowLo < rowHi - cook ? "right" : "left")
+            : sink0 ? (drain!.offset - rowLo <= rowHi - drain!.offset ? "left" : "right")
               : plugged("right") && !plugged("left") ? "right" : "left";
         const tall = freeWallRuns(view, room.id, { height: tallness, elevation: 0 }).filter((r) => r.wall === opts.wall);
         const known = new Set(checkWorld(world).map((i) => i.message));
         const WHY: Record<string, string> = { "blocks-door": "taparía una puerta", "blocks-window": "taparía una ventana", "hits-block": "hay una columna", "items-overlap": "ya hay otro mueble", "door-clearance": "quedaría frente a una puerta" };
         /** Una punta no sirve por la primera razón que falle. */
         const probe = (side: Side): Try => {
-          const a = side === "left" ? from : to - slotW, b = a + slotW;
+          const a = side === "left" ? rowLo : rowHi - slotW, b = a + slotW;
           if (inRow.some((s) => cross(a, b, s.a, s.b))) return { why: "ya hay otro aparato" };
           if (!tall.some((r) => r.from <= a && r.to >= b)) return { why: "estorba una ventana, una puerta u otro mueble" };
           if (wallPoints.some((p) => (p.kind === "water" || p.kind === "drain" || p.kind === "gas") && p.offset >= a && p.offset <= b)) return { why: "quedaría encima de un punto de agua o de gas" };
           if (wallPoints.some((p) => p.kind === "switch" && p.offset > a + KITCHEN.fridgeAir - COVER && p.offset < b - KITCHEN.fridgeAir + COVER && (p.height ?? 0) < tallness + COVER_UP)) return { why: "taparía un interruptor" };
-          const [l, h] = side === "left" ? [b, to] : [from, a];
+          const [l, h] = side === "left" ? [b, rowHi] : [rowLo, a];
           const fx = anchors(l, h, side).fixed;
           const sink = fx.find((f) => f.role === "sink"), stove = fx.find((f) => f.role === "stove");
           if (sink0 && !sink) return { why: "deja sin sitio el módulo del lavaplatos" };
@@ -477,9 +547,10 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
           } catch { return { why: "no cabe en el cuarto" }; }
           return { a, l, h };
         };
-        const first = ask.side ?? natural, order = [first, other(first)];
+        // En un brazo de la L, solo en la punta libre: en la esquina va el esquinero.
+        const first = arm ? other(arm.end) : ask.side ?? natural, order = arm ? [first] : [first, other(first)];
         const tries = order.map(probe), k = tries.findIndex((t) => t.why === undefined), pick = tries[k];
-        if (!pick || pick.why !== undefined) skip("fridge", `Nevera: sin colocar. ${tries[0].why === tries[1].why ? `En las dos puntas, ${tries[0].why}` : `A la ${SIDE[order[0]]}, ${tries[0].why}. A la ${SIDE[order[1]]}, ${tries[1].why}`}. Ponla en otro muro: clic en el muro y escribe "nevera". O deshaz, ponla primero en este muro y pide la cocina otra vez.`);
+        if (!pick || pick.why !== undefined) skip("fridge", `Nevera: sin colocar. ${tries.length < 2 ? `En la punta libre, ${tries[0].why}` : tries[0].why === tries[1].why ? `En las dos puntas, ${tries[0].why}` : `A la ${SIDE[order[0]]}, ${tries[0].why}. A la ${SIDE[order[1]]}, ${tries[1].why}`}. Ponla en otro muro: clic en el muro y escribe "nevera". O deshaz, ponla primero en este muro y pide la cocina otra vez.`);
         else {
           fridgeSide = order[k];
           if (k > 0) notes.push(`Nevera: a la ${SIDE[order[0]]}, ${tries[0].why}. Va a la ${SIDE[order[1]]}.`);
@@ -500,7 +571,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       else {
         const base = anchors(lo, hi, fridgeSide).fixed, sink0 = base.find((f) => f.role === "sink"), stove0 = base.find((f) => f.role === "stove");
         const mid = sink0 ? sink0.offset + sink0.width / 2 : drain?.offset;
-        const first: Side = fridgeSide ?? (mid !== undefined && mid - lo > hi - mid ? "left" : "right");
+        const first: Side = arm ? other(arm.end) : fridgeSide ?? (mid !== undefined && mid - lo > hi - mid ? "left" : "right");
         const tall = freeWallRuns(view, room.id, { height: top, elevation: 0 }).filter((r) => r.wall === opts.wall);
         // Ensayo en una copia del mundo con la nevera nueva: los avisos con los que nacería la torre.
         const cold = appliances.find((x) => x.type === "fridge"), trial: World = { ...world, items: [...world.items] };
@@ -529,8 +600,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
           trial.items.length = count;
           return why ? { why } : { a, l, h };
         };
-        const order = [first, other(first)], tries = order.map(probe), k = tries.findIndex((t) => t.why === undefined), pick = tries[k];
-        if (!pick || pick.why !== undefined) skip("oven", `Horno de torre: sin colocar. ${tries[0].why === tries[1].why ? `En las dos puntas, ${tries[0].why}` : `A la ${SIDE[order[0]]}, ${tries[0].why}. A la ${SIDE[order[1]]}, ${tries[1].why}`}. ${TOWER_LOW}`);
+        const order = arm ? [first] : [first, other(first)], tries = order.map(probe), k = tries.findIndex((t) => t.why === undefined), pick = tries[k];
+        if (!pick || pick.why !== undefined) skip("oven", `Horno de torre: sin colocar. ${tries.length < 2 ? `En la punta libre, ${tries[0].why}` : tries[0].why === tries[1].why ? `En las dos puntas, ${tries[0].why}` : `A la ${SIDE[order[0]]}, ${tries[0].why}. A la ${SIDE[order[1]]}, ${tries[1].why}`}. ${TOWER_LOW}`);
         else {
           if (k > 0) notes.push(`${TOWER_NAME}: a la ${SIDE[order[0]]}, ${tries[0].why}. Va a la ${SIDE[order[1]]}.`);
           tower = { a: pick.a, top };
@@ -546,6 +617,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     // Módulos que mandan.
     const { fixed, said, shortGas } = anchors(lo, hi, edgeFridge);
     notes.push(...said);
+    // El esquinero, en la punta de la esquina del muro principal: llega hasta ella.
+    if (arm?.role === "main") fixed.push({ role: "corner", offset: arm.end === "right" ? to - CORNER.base : from, width: CORNER.base });
     const sink = fixed.find((f) => f.role === "sink");
     let stove = fixed.find((f) => f.role === "stove");
     const stops = () => [...slots.map((s) => ({ a: s.a, b: s.b, cab: false, top: s.top })), ...fixed.map((f) => ({ a: f.offset, b: f.offset + f.width, cab: true, top: KITCHEN.baseHeight }))];
@@ -593,6 +666,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
             const free = side === "left" ? x - (next ? next.b : lo) : (next ? next.a : hi) - y;
             // Cierra contra la punta de la fila o contra un aparato alto (nevera, torre). Junto a una estufa de piso, una lavadora u otro aparato bajo no: el mesón seguiría y la fila cambiaría.
             if (next && (next.cab || next.top <= KITCHEN.baseHeight)) return undefined;
+            // En el brazo de giro, la punta de la esquina no es punta: ahí va la regleta junto al esquinero.
+            if (!next && arm?.role === "turn" && side === arm.end) return undefined;
             if (free < BOARD || free >= KITCHEN.minModule) return undefined;
             const at = side === "left" ? x - BOARD : y, trial: World = { ...world, items: [...world.items] };
             try { placeCabinet(trial, { roomId: room.id, wall: opts.wall, offset: x, name: spec.label, params: { width: w, height: spec.height, depth: spec.depth }, appliance: { type: "dishwasher" } }); } catch { /* se ensaya sin él */ }
@@ -715,12 +790,12 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     const proudNear = (x: number, dir: -1 | 1) => proud.some((s) => s.reach > FRONT && near(s, x, dir));
     const base = { height: KITCHEN.baseHeight, depth: KITCHEN.baseDepth, joinery: "minifix" as const, plinthHeight: PLINTH };
     const modules: KitchenModule[] = [];
-    let plain = 0, turned = false, towerTurn = false, bare = false, gasOpen = false;
+    let plain = 0, turned = false, towerTurn = false, bare = false, gasOpen = false, cornerTurn = false;
     const isCook = (e?: typeof rowEls[number]) => !!e && (e.fixed ? e.fixed.role === "stove" || e.fixed.role === "oven" : e.slot.type === "range");
-    /** Puertas del módulo que toca un aparato que sobresale: una sola, con la bisagra al otro lado; entre dos, ninguna. */
-    const doorsFor = (w: number, touchL: boolean, touchR: boolean): Pick<CabinetParams, "doors" | "hingeSide"> => {
+    /** Puertas del módulo que toca un aparato que sobresale: una sola, con la bisagra al otro lado; entre dos, ninguna. `byCorner`: lo que sobresale es el esquinero del otro muro. */
+    const doorsFor = (w: number, touchL: boolean, touchR: boolean, byCorner = false): Pick<CabinetParams, "doors" | "hingeSide"> => {
       if (touchL && touchR) { bare = true; return { doors: 0 }; }
-      if (touchL || touchR) turned = true;
+      if (touchL || touchR) { if (byCorner) cornerTurn = true; else turned = true; }
       return touchL ? { doors: 1, hingeSide: "right" } : touchR ? { doors: 1 } : { doors: w <= 500 ? 1 : 2 };
     };
     // En una fila con aparatos, un punto de gas o de agua puede quedar donde no cabe su módulo, o al borde del relleno vecino: ese módulo se acomoda a él.
@@ -733,6 +808,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       if (gap <= 0) return;
       if (gap < KITCHEN.minModule) { notes.push(`Queda un remate de ${gap} mm a ${start} mm de la izquierda: se tapa con una regleta del mismo tablero.`); return; }
       const proudL = proudNear(start, -1), proudR = proudNear(end, 1);
+      // Lo que sobresale junto a una punta es solo el esquinero: la nota es la suya.
+      const onlyCorner = (x: number, dir: -1 | 1) => !proud.some((s) => s.type !== "corner" && s.reach > FRONT && near(s, x, dir));
       let x = start;
       splitBeside(gap, proudL, proudR).forEach((w, i, all) => {
         // Sobre el gas, abierto, con la válvula a la mano; sobre el agua o el desagüe, sin cajones, y sobre el desagüe, sin repisa.
@@ -743,7 +820,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
         const drawers = stoveSide !== null && w >= 400 && i === (stoveSide === "after" ? all.length - 1 : 0) && !modules.some((m) => m.role === "drawers") && !open && !wet.length;
         modules.push(drawers
           ? { name: "Cajonera de cocina", role: "drawers", offset: x, elevation: 0, params: { ...base, width: w, drawers: 3, drawerHeight: 240 } }
-          : { name: `Bajo ${++plain}`, role: "base", offset: x, elevation: 0, params: { ...base, width: w, ...(open ? { doors: 0 } : doorsFor(w, proudL && i === 0, proudR && i === all.length - 1)), shelves: noShelf ? 0 : 1 } });
+          : { name: `Bajo ${++plain}`, role: "base", offset: x, elevation: 0, params: { ...base, width: w, ...(open ? { doors: 0 } : doorsFor(w, proudL && i === 0, proudR && i === all.length - 1, (proudL && i === 0 && onlyCorner(start, -1)) || (proudR && i === all.length - 1 && onlyCorner(end, 1)))), shelves: noShelf ? 0 : 1 } });
         x += w;
       });
     };
@@ -755,6 +832,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
         ? { name: "Bajo lavaplatos", role: "sink", offset: f.offset, elevation: 0, params: { ...base, width: f.width, doors: 2, shelves: 0 } }
         // El costado: de pie, del piso al mesón y al ras de los frentes.
         : f.role === "panel" ? { name: END_PANEL, role: "panel", offset: f.offset, elevation: 0, params: { width: f.width, height: KITCHEN.baseHeight, depth: FRONT, panelOnly: true } }
+        // El esquinero: ciego del lado de la esquina, una puerta en el resto con la bisagra del otro lado, y una repisa.
+        : f.role === "corner" ? { name: CORNER_BASE, role: "base", offset: f.offset, elevation: 0, params: { ...base, width: f.width, doors: 1, ...(arm!.end === "left" ? { hingeSide: "right" as const } : {}), blind: { side: arm!.end, width: CORNER.start }, shelves: 1 } }
         // Abiertos: el del horno lleva el aparato dentro y el de la estufa deja la válvula de gas a la mano y ventilada.
         : f.role === "oven" ? { name: "Bajo horno", role: "oven", offset: f.offset, elevation: 0, params: { ...base, width: f.width, doors: 0, shelves: 0 } }
           : { name: "Bajo estufa", role: "stove", offset: f.offset, elevation: 0, params: { ...base, width: f.width, doors: 0, shelves: 1 } });
@@ -780,6 +859,19 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       t.forEach((m, i) => { m.params = i === 0 ? { ...m.params, countertop: { span } } : { ...m.params, underCountertop: true }; });
       return span;
     });
+    // En el brazo de giro, el mesón que llega a la esquina sigue hasta el canto del mesón del otro muro, para unirse a tope con él.
+    if (arm?.role === "turn" && arm.edge !== undefined) {
+      const full = tramos.filter((t) => t.length), k = arm.end === "left" ? 0 : full.length - 1, t = full[k];
+      const tip = arm.end === "left" ? line[0] : line[line.length - 1];
+      if (t && tip?.m && t.includes(tip.m)) {
+        const extra = arm.end === "left" ? tip.m.offset - arm.edge : wallLen - arm.edge - tip.m.offset - tip.m.params.width;
+        if (extra > 0) {
+          const c = t[0].params.countertop!;
+          t[0].params = { ...t[0].params, countertop: arm.end === "left" ? { ...c, lead: extra } : { ...c, span: c.span! + extra } };
+          spans[k] += extra;
+        }
+      }
+    }
     // Las cajas de la torre entran en la fila después del mesón, que no pasa por ella.
     if (tower) {
       const pl = proudNear(tower.a, -1), pr = proudNear(tower.a + TOWER.width, 1), hinge: Side | undefined = pl !== pr ? (pl ? "right" : "left") : undefined;
@@ -800,30 +892,50 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
         const stoveM = modules.find((m) => m.role === "stove");
         // Sin mueble: sobre la estufa va la campana, también cuando va sobre el mueble del horno, y los aparatos que llegan a menos de 30 cm de esa altura ocupan su hueco entero.
         const holes = [...(stoveM ? [[stoveM.offset, stoveM.offset + stoveM.params.width]] : []), ...(hob ? [[hob.offset, hob.offset + hob.width]] : []), ...slots.filter((s) => s.type === "range" || s.top > KITCHEN.upperElevation - 300).map((s) => [s.a, s.b])].sort((x, y) => x[0] - y[0]);
+        // En la L: el muro principal lleva sus altos hasta la esquina, el último esquinero; el de giro los arranca a 400 de ella.
+        let upLo = from, upHi = to, cornerUp: KitchenModule | undefined;
+        if (arm?.role === "turn") {
+          // Los 250 mm de más hacia la esquina, salvo que ahí el alto tape un punto del muro que arrancando donde los bajos no tapaba.
+          // Con los bordes del aviso: un alto tapa lo que queda a menos de 40 mm de sus costados. Lo que tapa el de 400 y no el de 650 va de (z0, z1] a la izquierda y de [z0, z1) a la derecha.
+          const [z0, z1] = arm.end === "left" ? [from - CORNER.start + CORNER.upStart - COVER, from - COVER] : [to + COVER, to + CORNER.start - CORNER.upStart + COVER];
+          const inside = (x: number) => (arm.end === "left" ? x > z0 && x <= z1 : x >= z0 && x < z1);
+          const top = KITCHEN.upperElevation + KITCHEN.upperHeight, hides = wallPoints.some((p) => p.height !== undefined && inside(p.offset) && p.height > KITCHEN.upperElevation - COVER_UP && p.height < top + COVER_UP);
+          if (!hides) { if (arm.end === "left") upLo = from - CORNER.start + CORNER.upStart; else upHi = to + CORNER.start - CORNER.upStart; }
+        }
+        if (arm?.role === "main") {
+          const c0 = arm.end === "right" ? to - CORNER.upper : from, c1 = c0 + CORNER.upper;
+          if (high.some((r) => r.from <= c0 && r.to >= c1)) {
+            cornerUp = { name: CORNER_UPPER, role: "upper", offset: c0, elevation: KITCHEN.upperElevation, params: { width: CORNER.upper, height: KITCHEN.upperHeight, depth: KITCHEN.upperDepth, doors: 1, ...(arm.end === "left" ? { hingeSide: "right" as const } : {}), blind: { side: arm.end, width: CORNER.upStart }, shelves: 1, joinery: "minifix" } };
+            if (arm.end === "right") upHi = c0; else upLo = c1;
+          } else notes.push(`${CORNER_UPPER}: sin poner. En la esquina, a la altura de los altos, estorba una ventana u otro mueble.`);
+        }
+        if (cornerUp && arm!.end === "left") modules.push(cornerUp);
         const pieces: [number, number][] = [];
         for (const r of high) {
-          let a = Math.max(r.from, from);
-          const b = Math.min(r.to, to);
+          let a = Math.max(r.from, upLo);
+          const b = Math.min(r.to, upHi);
           for (const [h0, h1] of holes) { if (!(a < h1 && h0 < b)) continue; pieces.push([a, h0]); a = h1; }
           pieces.push([a, b]);
         }
         const tallNear = (x: number, dir: -1 | 1) => proud.some((s) => s.top > KITCHEN.upperElevation && s.reach > UPPER_FRONT && near(s, x, dir));
         const byTower = (x: number, dir: -1 | 1) => slots.some((s) => s.type === "tower" && near(s, x, dir));
+        const onlyCorner = (x: number, dir: -1 | 1) => !proud.some((s) => s.type !== "corner" && s.top > KITCHEN.upperElevation && s.reach > UPPER_FRONT && near(s, x, dir));
         for (const [a, b] of pieces) {
           if (b - a < KITCHEN.minModule) continue;
           const tl = tallNear(a, -1), tr = tallNear(b, 1);
           let x = a;
           splitBeside(b - a, tl, tr).forEach((w, i, all) => {
-            const L = tl && i === 0, R = tr && i === all.length - 1, was = turned, doors = doorsFor(w, L, R);
+            const L = tl && i === 0, R = tr && i === all.length - 1, was = turned, doors = doorsFor(w, L, R, (L && onlyCorner(a, -1)) || (R && onlyCorner(b, 1)));
             // Junto a la torre la nota es otra: la torre no es un aparato.
             if (tower && (L || R) && doors.doors === 1 && (!L || byTower(a, -1)) && (!R || byTower(b, 1))) { towerTurn = true; turned = was; }
             modules.push({ name: `Alto ${++n}`, role: "upper", offset: x, elevation: KITCHEN.upperElevation, params: { width: w, height: KITCHEN.upperHeight, depth: KITCHEN.upperDepth, ...doors, shelves: 1, joinery: "minifix" } }); x += w;
           });
         }
+        if (cornerUp && arm!.end === "right") modules.push(cornerUp);
         if (stoveM || hob || slots.some((s) => s.type === "range")) notes.push("Sobre la estufa dejé libre para la campana.");
         // Con la zona de cocción, si el muro estaba libre a esa altura, lo que no dejó altos fue el hueco de la campana, no una ventana.
         const open = hob && high.some((r) => Math.min(r.to, to) - Math.max(r.from, from) >= KITCHEN.minModule);
-        if (!n) notes.push(open ? "No quedó tramo para muebles altos: a los lados de la campana sobran menos de 300 mm." : "No quedó tramo libre para muebles altos: una ventana u otro mueble ocupa esa altura.");
+        if (!n && !cornerUp) notes.push(open ? "No quedó tramo para muebles altos: a los lados de la campana sobran menos de 300 mm." : "No quedó tramo libre para muebles altos: una ventana u otro mueble ocupa esa altura.");
         if (opts.bridge !== false) bridgeAt = notes.length;
       }
     }
@@ -831,6 +943,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     if (turned) notes.push(towerTurn ? "Junto a un aparato que sobresale o a la torre, el mueble lleva una sola puerta que abre hacia el otro lado." : "Junto a un aparato que sobresale, el mueble lleva una sola puerta que abre hacia el otro lado.");
     else if (towerTurn) notes.push("Junto a la torre, el alto lleva una sola puerta que abre hacia el otro lado.");
     if (bare) notes.push("Entre dos aparatos que sobresalen, el mueble va abierto, sin puertas.");
+    if (cornerTurn) notes.push("Junto al esquinero, el primer mueble lleva una sola puerta que abre hacia el otro lado: así no choca con él.");
     if (hob) {
       // Un punto de gas en el borde de la cocina, fuera de ella, no da módulo de estufa, pero el mueble de esa punta va abierto por él: la nota no dice que no hay.
       const edgeGas = wallPoints.find((p) => p.kind === "gas" && !onWall.includes(p) && !behind(p) && p.offset > from - COVER && p.offset < to + COVER && (p.height ?? 0) < KITCHEN.baseHeight + COVER_UP);
@@ -897,18 +1010,232 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
   return { wall: opts.wall, from, length, modules: out.modules, appliances: out.appliances, skipped, points: out.points, notes: [...head, ...skipped.map((s) => s.reason), ...rest, ...out.notes] };
 }
 
-/** Coloca la cocina en el mundo: primero los muebles, luego los aparatos nuevos y al final las tomas del plan. Si algo no se puede colocar, no queda nada. */
+// ---------- Cocina en L ----------
+
+/** El muro vecino de cada esquina, mirando el muro desde dentro: a la derecha el siguiente en el sentido del reloj, que la toca con su punta izquierda; a la izquierda el anterior, con su punta derecha. */
+const NEXT: Record<WallSide, WallSide> = { north: "east", east: "south", south: "west", west: "north" };
+const PREV: Record<WallSide, WallSide> = { north: "west", west: "south", south: "east", east: "north" };
+const turnWallOf = (wall: WallSide, side: Side): WallSide => (side === "right" ? NEXT[wall] : PREV[wall]);
+const cap1 = (x: string) => `${x.charAt(0).toUpperCase()}${x.slice(1)}`;
+
+/**
+ * Lo que ocupa los primeros `depth` mm de un muro desde su punta `end`, a la altura de los bajos: el más cercano a la esquina. Puertas, pasos, ventanas bajas, columnas y muebles;
+ * y los puntos de agua o gas que el esquinero taparía: los de sus primeros `cover` mm.
+ */
+function inCorner(world: World, room: Room, wall: WallSide, end: Side, depth: number, cover = depth): string | undefined {
+  const len = wallLength(room, wall), [z0, z1] = end === "right" ? [len - depth, len] : [0, depth], top = KITCHEN.baseHeight;
+  const [c0, c1] = end === "right" ? [len - cover, len] : [0, cover];
+  const away = (a: number, b: number) => (end === "right" ? len - b : a);
+  const found: { d: number; what: string }[] = [];
+  for (const o of effectiveOpenings(world, room, wall)) {
+    if ((o.type === "window" && o.sill >= top) || !cross(o.offset, o.offset + o.width, z0, z1)) continue;
+    found.push({ d: away(o.offset, o.offset + o.width), what: o.type === "window" ? "una ventana" : o.type === "door" ? "una puerta" : "un paso" });
+  }
+  for (const b of room.blocks ?? []) { const span = blockOnWall(room, b, wall); if (span && cross(span[0], span[1], z0, z1)) found.push({ d: away(span[0], span[1]), what: b.name }); }
+  for (const i of world.items) {
+    if (i.roomId !== room.id) continue;
+    const box = itemBox(room, i), [a, b] = spanOnWall(room, wall, box);
+    if (distanceToWall(room, wall, box) <= 50 && box.min[1] < top && cross(a, b, z0, z1)) found.push({ d: away(a, b), what: i.name });
+  }
+  // Un punto de agua o de gas tapado por el esquinero, o a menos de 40 mm de su borde, como lo cuentan los avisos. El de gas, a cualquier altura:
+  // arriba lo taparía el alto esquinero, y la cocina en línea pone debajo de él el módulo de la estufa, sin alto encima.
+  for (const p of room.points ?? []) {
+    if (p.wall === wall && p.offset !== undefined && (p.kind === "drain" || p.kind === "water" || p.kind === "gas") && (p.kind === "gas" || (p.height ?? 0) < top + COVER_UP) && p.offset > c0 - COVER && p.offset < c1 + COVER) found.push({ d: away(p.offset, p.offset), what: p.name });
+  }
+  return found.sort((x, y) => x.d - y.d)[0]?.what;
+}
+
+/** Tramo libre de un muro desde su punta `end`, a la altura de los bajos. Con `wide`, pasa a través de los aparatos que ya estaban apoyados en él, como la cocina en línea. */
+function fromCorner(world: World, room: Room, wall: WallSide, end: Side, wide = false): number {
+  const len = wallLength(room, wall), through = wide ? throughOf(world, room, wall) : [];
+  const view: World = through.length ? { ...world, items: world.items.filter((i) => !through.includes(i)) } : world;
+  const run = freeWallRuns(view, room.id, { height: KITCHEN.baseHeight, elevation: 0 }).find((r) => r.wall === wall && (end === "right" ? r.to === len : r.from === 0));
+  return run?.length ?? 0;
+}
+
+/** Una copia del mundo con la cocina de `plan` ya puesta, para calcular el otro brazo contra ella. */
+function withPlan(world: World, roomId: string, plan: KitchenPlan): World {
+  const copy: World = { ...world, rooms: world.rooms.map((r) => (r.id === roomId ? { ...r, points: [...(r.points ?? [])] } : r)), items: [...world.items] };
+  placePlan(copy, roomId, plan);
+  return copy;
+}
+
+/** Pone en el mundo los muebles, los aparatos nuevos y las tomas de un plan, en ese orden. */
+function placePlan(world: World, roomId: string, plan: KitchenPlan): { items: PlacedItem[]; points: ElectricPoint[] } {
+  const items = [
+    ...plan.modules.map((m) => placeCabinet(world, { roomId, wall: plan.wall, offset: m.offset, elevation: m.elevation, name: m.name, params: m.params })),
+    ...plan.appliances.filter((a) => !a.existingId).map((a) => placeCabinet(world, { roomId, wall: plan.wall, offset: a.offset, elevation: a.elevation, name: a.name, params: a.params, appliance: { type: a.type } })),
+  ];
+  const points = plan.points.map((p) => addPoint(world, roomId, { kind: "outlet", name: p.name, wall: plan.wall, offset: p.offset, height: p.height, gfci: true }));
+  return { items, points };
+}
+
+/**
+ * Cocina en L: un brazo en el muro seleccionado, hasta la esquina, con el esquinero; y otro en el muro vecino, desde 650 mm de la esquina.
+ * Cada brazo sale con las reglas de la cocina en línea sobre su tramo. Cada aparato va al primer brazo donde cabe: el principal y luego el de giro.
+ * El horno sin torre y la estufa de piso prueban primero el brazo que tiene el punto de gas, y la torre va al brazo de la nevera.
+ */
+function planCorner(world: World, opts: KitchenOptions): KitchenPlan {
+  const room = getRoom(world, opts.roomId), wall = opts.wall, len = wallLength(room, wall), ask = opts.corner!;
+  const asked = [...wantedOf(opts).values()];
+  const L = (w: WallSide) => WALL_NAMES[w];
+  const inLine = 'Puedes pedir la cocina en línea: escribe "cocina".';
+  /** Los dos brazos hacia ese lado: el principal hasta la esquina y el de giro desde 650 de ella, con sus largos. Lanza un error si los largos pedidos no sirven. */
+  const armsOf = (side: Side) => {
+    const turnWall = turnWallOf(wall, side), turnEnd = other(side), turnLen = wallLength(room, turnWall), notes: string[] = [];
+    if (opts.length !== undefined && opts.length < CORNER.base) throw new Error(`La cocina en L pide al menos ${CORNER.base} mm en el ${L(wall)}: lo que mide el esquinero. Pediste ${opts.length}.`);
+    if (ask.length !== undefined && ask.length < CORNER.start + KITCHEN.minModule) throw new Error(`La cocina en L pide al menos ${CORNER.start + KITCHEN.minModule} mm en el ${L(turnWall)}: ${CORNER.start} desde la esquina y un módulo de ${KITCHEN.minModule}. Pediste ${ask.length}.`);
+    const mainFree = fromCorner(world, room, wall, side, true), turnFree = fromCorner(world, room, turnWall, turnEnd, true);
+    let mainLen: number;
+    if (opts.from !== undefined) {
+      // El arranque pedido es la punta libre del brazo principal: con la esquina a la derecha, desde ahí hasta ella.
+      if (side === "left") throw new Error('Con la esquina a la izquierda, la cocina arranca en ella: di su largo, por ejemplo "cocina en L de 3 m y 2 m".');
+      if (opts.length !== undefined) throw new Error("En la cocina en L el brazo de este muro llega hasta la esquina: di su largo o desde dónde arranca, no los dos.");
+      if (opts.from < len - mainFree) throw new Error(`En el ${L(wall)} de ${room.name} no hay un tramo libre desde ${opts.from} mm hasta la esquina. Mueve lo que estorba o pide la cocina más corta.`);
+      if (len - opts.from < CORNER.base) throw new Error(`La cocina en L pide al menos ${CORNER.base} mm en el ${L(wall)}: lo que mide el esquinero. Desde ${opts.from} mm quedan ${len - opts.from}.`);
+      mainLen = len - opts.from;
+    } else mainLen = Math.min(opts.length ?? Math.min(mainFree, 4000), mainFree);
+    const turnTotal = Math.min(ask.length ?? Math.min(turnFree, 4000), turnFree);
+    if (opts.length && opts.length > mainLen) notes.push(`Pediste ${opts.length} mm en el ${L(wall)} y el tramo libre desde la esquina da ${mainLen}: ese brazo quedó de ${mainLen} mm.`);
+    if (ask.length && ask.length > turnTotal) notes.push(`Pediste ${ask.length} mm en el ${L(turnWall)} y el tramo libre desde la esquina da ${turnTotal}: ese brazo quedó de ${turnTotal} mm.`);
+    const mainArm: Arm = { role: "main", end: side, from: side === "right" ? len - mainLen : 0, to: side === "right" ? len : mainLen };
+    const turnArm: Arm = { role: "turn", end: turnEnd, from: turnEnd === "left" ? CORNER.start : turnLen - turnTotal, to: turnEnd === "left" ? turnTotal : turnLen - CORNER.start };
+    // El tramo de cada brazo contando la esquina: el de la cocina en línea con la que se compara.
+    const turnLine: [number, number] = turnEnd === "left" ? [0, turnTotal] : [turnLen - turnTotal, turnLen];
+    return { turnWall, turnEnd, turnLen, notes, mainArm, turnArm, turnLine };
+  };
+  /**
+   * El punto de agua o de gas cuyo módulo (el del lavaplatos o el de la estufa) la cocina en línea pone sobre ese tramo y el brazo no, porque la esquina le quita el sitio.
+   * Se compara sin aparatos ni altos: esos módulos salen de los puntos y del tramo libre.
+   */
+  const lost = (w: WallSide, arm: Arm, line: [number, number]): string | undefined => {
+    const bare: KitchenOptions = { roomId: room.id, wall: w, uppers: false, appliances: [], outlets: false, bridge: false };
+    let inArm: KitchenPlan, inRow: KitchenPlan;
+    try { inArm = planRow(world, bare, { ...arm }); inRow = planRow(world, { ...bare, from: line[0], length: line[1] - line[0] }); } catch { return undefined; }
+    for (const role of ["sink", "stove"] as const) {
+      const m = inRow.modules.find((x) => x.role === role);
+      if (!m || inArm.modules.some((x) => x.role === role)) continue;
+      const kinds = role === "sink" ? ["drain", "water"] : ["gas"];
+      const p = (room.points ?? []).filter((q) => q.wall === w && q.offset !== undefined && kinds.includes(q.kind) && q.offset >= m.offset && q.offset <= m.offset + m.params.width).sort((x, y) => kinds.indexOf(x.kind) - kinds.indexOf(y.kind))[0];
+      if (!p) continue;
+      return `la esquina no deja sitio al módulo ${role === "sink" ? "del lavaplatos" : "de la estufa"} sobre ${p.kind === "gas" ? "el punto de gas" : p.kind === "drain" ? "el desagüe" : "el punto de agua"} de ${p.offset} mm, en el ${L(w)}`;
+    }
+    return undefined;
+  };
+  /** Por qué no se arma la L en esa esquina, o nada si se puede. */
+  const why = (side: Side): string | undefined => {
+    const turn = turnWallOf(wall, side), end = other(side);
+    const there = `No se puede armar la cocina en L: en la esquina del ${L(wall)} con el ${L(turn)}`;
+    const a = inCorner(world, room, wall, side, CORNER.base);
+    if (a) return `${there} estorba ${a}, en el ${L(wall)}. ${inLine}`;
+    const b = inCorner(world, room, turn, end, CORNER.start, FRONT);
+    if (b) return `${there} estorba ${b}, en el ${L(turn)}. ${inLine}`;
+    const free = fromCorner(world, room, turn, end);
+    if (free < CORNER.start + KITCHEN.minModule) return `No se puede armar la cocina en L hacia la ${SIDE[side]}: el ${L(turn)} no da ni para un módulo de ${KITCHEN.minModule} mm después de los ${CORNER.start} de la esquina. Desde ella hay ${free} mm libres. ${inLine}`;
+    // Los largos que no sirven se dicen después, con la esquina ya escogida.
+    let arms: ReturnType<typeof armsOf>;
+    try { arms = armsOf(side); } catch { return undefined; }
+    const c = lost(wall, arms.mainArm, [arms.mainArm.from, arms.mainArm.to]) ?? lost(turn, arms.turnArm, arms.turnLine);
+    if (c) return `No se puede armar la cocina en L hacia la ${SIDE[side]}: ${c}. ${inLine}`;
+    return undefined;
+  };
+  // La esquina: la pedida, o la del muro de giro con más tramo libre desde ella; en empate, la derecha. Entre las que sirven, si alguna sirve.
+  const options = (["right", "left"] as Side[]).map((side) => ({ side, bad: why(side), free: fromCorner(world, room, turnWallOf(wall, side), other(side)) }));
+  const best = (xs: typeof options) => xs.slice().sort((x, y) => y.free - x.free)[0];
+  // Con el arranque pedido, la esquina es la de la derecha: la cocina va desde él hasta ella.
+  const choice = ask.side ? options.find((o) => o.side === ask.side)! : opts.from !== undefined ? options.find((o) => o.side === "right")! : best(options.filter((o) => !o.bad)) ?? best(options);
+  if (choice.bad) throw new Error(choice.bad);
+  const side = choice.side, { turnWall, turnEnd, turnLen, notes, mainArm, turnArm } = armsOf(side);
+
+  // A qué brazo va cada aparato. Lo que ya está en el muro de giro y no en el principal se queda allá; el horno y la estufa de piso, al brazo del gas.
+  type Which = "main" | "turn";
+  const gasIn = (w: WallSide, a: Arm) => (room.points ?? []).some((p) => p.wall === w && p.kind === "gas" && p.offset !== undefined && p.offset > a.from && p.offset < a.to);
+  const onWall = (w: WallSide, type: string) => throughOf(world, room, w).some((i) => i.appliance?.type === type);
+  const range = asked.some((a) => a.type === "range");
+  const assign = new Map<KitchenApplianceType, Which>(), tried = new Map<KitchenApplianceType, Set<Which>>(), firstWhy = new Map<KitchenApplianceType, string>();
+  const put = (type: KitchenApplianceType, at: Which) => { assign.set(type, at); (tried.get(type) ?? tried.set(type, new Set()).get(type)!).add(at); };
+  for (const a of asked) {
+    const cook = a.type === "range" || (a.type === "oven" && !a.tower);
+    put(a.type, !onWall(wall, a.type) && onWall(turnWall, a.type) ? "turn" : cook && !gasIn(wall, mainArm) && gasIn(turnWall, turnArm) ? "turn" : "main");
+  }
+  // Con estufa de piso el horno sobra, en el brazo que sea: va con ella para que lo diga. La torre va junto a la nevera.
+  const follow = (type: KitchenApplianceType, lead: KitchenApplianceType) => { if (assign.has(type) && assign.has(lead) && assign.get(type) !== assign.get(lead)) put(type, assign.get(lead)!); };
+  const towered = asked.some((a) => a.type === "oven" && a.tower);
+  if (range) follow("oven", "range"); else if (towered) follow("oven", "fridge");
+  const FINAL = /ya está en este muro|ya trae horno/;
+  let main!: KitchenPlan, turn!: KitchenPlan;
+  for (let round = 0; round < 8; round++) {
+    const pick = (at: Which) => asked.filter((a) => assign.get(a.type) === at);
+    main = planRow(world, { ...opts, from: undefined, length: undefined, corner: undefined, appliances: pick("main") }, mainArm);
+    // El brazo de giro se calcula con el principal ya puesto: ve su esquinero, sus altos y sus tomas.
+    const esq = main.modules.find((m) => m.name === CORNER_BASE)!;
+    const carrier = main.modules.find((m) => m.params.countertop && m.offset <= esq.offset && m.offset + m.params.countertop.span! >= esq.offset + esq.params.width);
+    turnArm.edge = carrier ? frontDepth(carrier.params) + (carrier.params.countertop!.overhang ?? 20) : undefined;
+    turnArm.upper = main.modules.some((m) => m.role === "upper" && (side === "right" ? m.offset + m.params.width === len : m.offset === 0));
+    turn = planRow(withPlan(world, room.id, main), { ...opts, wall: turnWall, from: undefined, length: undefined, corner: undefined, appliances: pick("turn") }, turnArm);
+    let moved = false;
+    for (const a of asked) {
+      const at = assign.get(a.type)!, skip = (at === "main" ? main : turn).skipped.find((x) => x.type === a.type), next: Which = at === "main" ? "turn" : "main";
+      if (!skip || FINAL.test(skip.reason) || tried.get(a.type)!.has(next) || (a.type === "oven" && range)) continue;
+      if (!firstWhy.has(a.type)) firstWhy.set(a.type, skip.reason);
+      put(a.type, next); moved = true;
+    }
+    if (range) follow("oven", "range");
+    // La torre va al brazo donde quedó la nevera, si allí no se ha probado.
+    const fridgeAt = assign.get("fridge"), fridgeIn = fridgeAt && !(fridgeAt === "main" ? main : turn).skipped.some((x) => x.type === "fridge");
+    if (towered && !range && fridgeIn && assign.get("oven") !== fridgeAt && !tried.get("oven")!.has(fridgeAt)) { put("oven", fridgeAt); moved = true; }
+    if (!moved) break;
+  }
+
+  // Lo que no cupo en ningún brazo se dice una vez, con el motivo del primero que se probó y en ese brazo.
+  for (const [type, was] of firstWhy) {
+    const at = assign.get(type)!, last = at === "main" ? main : turn, first = at === "main" ? turn : main, x = last.skipped.find((k) => k.type === type);
+    if (!x) continue;
+    last.skipped = last.skipped.filter((k) => k !== x);
+    last.notes = last.notes.filter((n) => n !== x.reason);
+    first.skipped.push({ type, reason: was });
+    first.notes.unshift(was);
+  }
+  // Notas de un brazo que el otro desmiente: la falta de lavaplatos si el otro lo tiene, y la estufa eléctrica de la torre si el otro tiene la del gas.
+  const has = (plan: KitchenPlan, role: KitchenModule["role"]) => plan.modules.some((m) => m.role === role);
+  if (has(turn, "sink")) main.notes = main.notes.filter((n) => n !== NO_DRAIN);
+  else turn.notes = turn.notes.filter((n) => n !== NO_DRAIN); // si a los dos les falta, lo dice el principal
+  for (const [a, b] of [[main, turn], [turn, main]]) if (has(b, "stove") || b.appliances.some((x) => x.type === "range")) a.notes = a.notes.filter((n) => !n.startsWith(`${TOWER_NAME}: no hay punto de gas`));
+
+  // Lo que queda entre el esquinero y el primer mueble del brazo de giro: los 50 de holgura, y lo que sobre si ahí no cupo un módulo. Todo va con una regleta.
+  const near = (x: { offset: number; params: { width: number } }) => (turnEnd === "left" ? x.offset : turnLen - x.offset - x.params.width);
+  const floor = [...turn.modules.filter((m) => m.elevation === 0), ...turn.appliances.filter((a) => a.elevation < KITCHEN.baseHeight)];
+  const first = Math.min(...floor.map(near));
+  if (first > CORNER.start) {
+    const at = turnEnd === "left" ? CORNER.start : turnLen - first;
+    turn.notes = turn.notes.filter((n) => n !== `Queda un remate de ${first - CORNER.start} mm a ${at} mm de la izquierda: se tapa con una regleta del mismo tablero.`);
+  }
+  const corner = [
+    ...notes,
+    `${CORNER_BASE}: llega hasta la esquina y queda ciego del lado del ${L(turnWall)}. Su puerta abre hacia el cuarto.`,
+    `Entre el esquinero y el primer mueble del ${L(turnWall)} quedan ${first - KITCHEN.baseDepth} mm: se tapan con una regleta del mismo tablero.`,
+  ];
+  // El mesón del brazo de giro llega hasta el canto del otro solo si arranca en la esquina con un mueble debajo.
+  const joined = turn.modules.some((m) => m.params.countertop && (turnEnd === "left" ? (m.params.countertop.lead ?? 0) > 0 : m.offset + m.params.countertop.span! === turnLen - turnArm.edge!));
+  if (joined) corner.push("Mesón: va en dos piezas, una por muro, unidas a tope en la esquina con herraje de unión de mesón por debajo. Si lo haces en piedra, el corte a 45° lo hace quien lo corte.");
+
+  // Los módulos se numeran de izquierda a derecha en toda la L.
+  const [left, right] = side === "right" ? [main, turn] : [turn, main];
+  for (const kind of ["Bajo", "Alto"]) {
+    const re = new RegExp(`^${kind} (\\d+)$`), count = left.modules.filter((m) => re.test(m.name)).length;
+    for (const m of right.modules) { const k = m.name.match(re); if (k) m.name = `${kind} ${Number(k[1]) + count}`; }
+  }
+  return { ...main, turn, corner: { side, wall: turnWall, notes: corner } };
+}
+
+/** Coloca la cocina en el mundo: primero los muebles, luego los aparatos nuevos y al final las tomas del plan; en la L, un brazo y luego el otro. Si algo no se puede colocar, no queda nada. */
 export function buildKitchen(world: World, opts: KitchenOptions): { plan: KitchenPlan; items: PlacedItem[]; points: ElectricPoint[] } {
   const plan = planKitchen(world, opts);
   const room = getRoom(world, opts.roomId);
   const before = world.items.length, pointsBefore = room.points;
   try {
-    const items = [
-      ...plan.modules.map((m) => placeCabinet(world, { roomId: opts.roomId, wall: opts.wall, offset: m.offset, elevation: m.elevation, name: m.name, params: m.params })),
-      ...plan.appliances.filter((a) => !a.existingId).map((a) => placeCabinet(world, { roomId: opts.roomId, wall: opts.wall, offset: a.offset, elevation: a.elevation, name: a.name, params: a.params, appliance: { type: a.type } })),
-    ];
-    const points = plan.points.map((p) => addPoint(world, opts.roomId, { kind: "outlet", name: p.name, wall: opts.wall, offset: p.offset, height: p.height, gfci: true }));
-    return { plan, items, points };
+    const one = placePlan(world, opts.roomId, plan), two = plan.turn ? placePlan(world, opts.roomId, plan.turn) : { items: [], points: [] };
+    return { plan, items: [...one.items, ...two.items], points: [...one.points, ...two.points] };
   } catch (e) {
     world.items.length = before;
     // `addPoint` cambia la lista por una nueva: devolver la de antes deja los puntos como estaban, también si no había lista.
@@ -917,8 +1244,21 @@ export function buildKitchen(world: World, opts: KitchenOptions): { plan: Kitche
   }
 }
 
-/** La cocina dicha en una frase por módulo. Con aparatos, la fila se dice de izquierda a derecha. */
+/** La cocina dicha en una frase por módulo. Con aparatos, la fila se dice de izquierda a derecha. En la L, una frase por brazo. */
 export function describeKitchen(plan: KitchenPlan): string[] {
+  if (plan.turn && plan.corner) return describeCorner(plan, plan.turn, plan.corner);
+  const { bases, uppers, row, parts, outlets } = rowOf(plan);
+  return [
+    `Cocina de ${plan.length} mm en el ${WALL_NAMES[plan.wall]}, desde ${plan.from} mm de la izquierda: ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}` : parts[0]}.`,
+    plan.appliances.length ? `De izquierda a derecha: ${row.join(" · ")}.` : `Bajos: ${bases.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`,
+    ...(uppers.length ? [`Altos: ${uppers.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`] : []),
+    ...(outlets.length ? [`Tomas nuevas, con protección GFCI: ${outlets.join("; ")}.`] : []),
+    ...plan.notes,
+  ];
+}
+
+/** Las partes de un tramo de cocina: los bajos, los altos, la fila de izquierda a derecha, el resumen y las tomas. */
+function rowOf(plan: KitchenPlan) {
   const bases = plan.modules.filter((m) => m.role !== "upper" && m.role !== "tower" && m.role !== "panel"), uppers = plan.modules.filter((m) => m.role === "upper");
   // La torre se dice una vez, por la caja de abajo, aunque sean dos o tres cajas. El costado no es un bajo: se cuenta aparte.
   const towers = plan.modules.filter((m) => m.role === "tower" && m.elevation === 0), panels = plan.modules.filter((m) => m.role === "panel");
@@ -931,18 +1271,36 @@ export function describeKitchen(plan: KitchenPlan): string[] {
     ...towers.map((m) => ({ at: m.offset, text: `${TOWER_NAME} ${m.params.width}${housed(m) ? ` (con ${housed(m)!.name})` : ""}` })),
     ...panels.map((m) => ({ at: m.offset, text: `Costado ${m.params.width}` })),
     ...plan.appliances.filter((a) => ![...bases, ...towers].some((m) => housed(m) === a)).map((a) => ({ at: a.offset, text: `${a.name} ${a.params.width}${a.existingId ? " (ya estaba)" : ""}` })),
-  ].sort((x, y) => x.at - y.at);
+  ].sort((x, y) => x.at - y.at).map((r) => r.text);
   // Tomas nuevas: la de cada aparato con su sitio y su altura, y las del mesón juntas.
   const own = plan.points.filter((p) => p.for), counter = plan.points.filter((p) => !p.for);
   const outlets = [
     ...own.map((p, i) => `${p.for!.toLowerCase()} a ${p.offset}${i ? "" : " mm de la izquierda"} y ${p.height}${i ? "" : " del piso"}`),
     ...(counter.length ? [`${counter.length} sobre el mesón a ${counter[0].height} del piso, a ${listed(counter.map((p) => p.offset))} mm${own.length ? "" : " de la izquierda"}`] : []),
   ];
+  return { bases, uppers, row, parts, outlets };
+}
+
+/**
+ * La cocina en L: el largo de cada brazo contando la esquina, una frase por brazo de izquierda a derecha con su muro, sus bajos y sus altos,
+ * las tomas de cada brazo, lo de la esquina y las notas de cada brazo con su muro. Una nota que sale igual en los dos brazos se dice una vez.
+ */
+function describeCorner(main: KitchenPlan, turn: KitchenPlan, corner: NonNullable<KitchenPlan["corner"]>): string[] {
+  const reach = (p: KitchenPlan) => (p === main ? p.length : p.length + CORNER.start);
+  const arms = corner.side === "right" ? [main, turn] : [turn, main];
+  const said = (p: KitchenPlan) => {
+    const { row, uppers } = rowOf(p);
+    return `${cap1(WALL_NAMES[p.wall])}, de ${p.from} a ${p.from + p.length} mm: ${row.join(" · ")}${uppers.length ? `; altos: ${uppers.map((m) => `${m.name} ${m.params.width}`).join(" · ")}` : ""}.`;
+  };
+  const both = main.notes.filter((n) => turn.notes.includes(n));
+  const own = (p: KitchenPlan) => p.notes.filter((n) => !both.includes(n)).map((n) => `${cap1(WALL_NAMES[p.wall])}: ${n}`);
   return [
-    `Cocina de ${plan.length} mm en el ${WALL_NAMES[plan.wall]}, desde ${plan.from} mm de la izquierda: ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}` : parts[0]}.`,
-    plan.appliances.length ? `De izquierda a derecha: ${row.map((r) => r.text).join(" · ")}.` : `Bajos: ${bases.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`,
-    ...(uppers.length ? [`Altos: ${uppers.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`] : []),
-    ...(outlets.length ? [`Tomas nuevas, con protección GFCI: ${outlets.join("; ")}.`] : []),
-    ...plan.notes,
+    `Cocina en L de ${reach(arms[0])} y ${reach(arms[1])} mm, con la esquina entre el ${WALL_NAMES[arms[0].wall]} y el ${WALL_NAMES[arms[1].wall]}.`,
+    ...arms.map(said),
+    ...arms.flatMap((p) => { const { outlets } = rowOf(p); return outlets.length ? [`Tomas nuevas en el ${WALL_NAMES[p.wall]}, con protección GFCI: ${outlets.join("; ")}.`] : []; }),
+    ...corner.notes,
+    ...both,
+    ...own(arms[0]),
+    ...own(arms[1]),
   ];
 }

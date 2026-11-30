@@ -49,6 +49,11 @@ export interface CabinetParams {
    * Su ancho es el espesor del tablero; no lleva caja, fondo, puertas, cajones ni repisas. Se fija al piso con dos escuadras.
    */
   panelOnly?: boolean;
+  /**
+   * Esquinero ciego: ese lado del frente no lleva puerta, porque lo tapan los muebles del otro muro de la esquina.
+   * Va con una sola puerta en el resto del frente. Si su repisa pasa de 800 mm, lleva un refuerzo debajo del canto del frente.
+   */
+  blind?: { side: "left" | "right"; width: Millimeters };
   materialId?: string;
   backMaterialId?: string;
   edgeMaterialId?: string;
@@ -64,6 +69,8 @@ export interface CountertopOptions {
   roundAll?: boolean;
   /** Largo total cuando la cubierta sigue sobre los módulos vecinos de la derecha (mesón corrido). Por defecto, el ancho del mueble. */
   span?: Millimeters;
+  /** Cuánto arranca antes del costado izquierdo del mueble: el mesón de una esquina que llega a tope hasta el canto del otro. Se suma al largo. */
+  lead?: Millimeters;
 }
 
 /** Límites del radio de una esquina redondeada: menos de 10 mm no se nota, y no puede pasar de la mitad del lado corto. */
@@ -116,6 +123,9 @@ const DEFAULT_MATERIALS: Material[] = [
 
 
 
+/** Repisa más larga que esto, en un esquinero ciego, lleva refuerzo; y el alto de ese listón. */
+const BLIND_SHELF_MAX = 800, RAIL_HEIGHT = 60;
+
 /** Cantidad de uniones (cam/tornillo) por junta según la profundidad del mueble. */
 
 
@@ -156,6 +166,10 @@ export function generateCabinet(params: CabinetParams): FurnitureModel {
   if (dividers < 0 || bayW < 150) throw new Error(`Demasiadas divisiones: cada cuerpo quedaría de ${bayW} mm. Deja al menos 150 mm por cuerpo.`);
   if (doors < 0 || doors > 8 || (doors > 2 && doors !== 2 * bays)) {
     throw new Error(`Con ${bays} cuerpo(s) usa 0, 1, 2 o ${2 * bays} puertas (2 por cuerpo); pediste ${doors}.`);
+  }
+  // Sin cajones: saldrían de todo el ancho por detrás de una puerta angosta y chocarían con el otro muro.
+  if (params.blind && (doors !== 1 || dividers > 0 || drawers > 0 || params.blind.width < 0 || W - params.blind.width < 150)) {
+    throw new Error(`Un esquinero ciego lleva una sola puerta, sin divisiones ni cajones, y al menos 150 mm de frente para ella: mide ${W} y su lado ciego ${params.blind.width}.`);
   }
   const y0 = plinth + t; // piso interior
   const y1 = H - t; // techo interior
@@ -229,6 +243,16 @@ export function generateCabinet(params: CabinetParams): FurnitureModel {
         notes: `Separación aprox. ${Math.round(firstGap)} mm; ajustar a múltiplos de ${R.system32Pitch} mm.`,
       });
       hardware.push({ id: "shelf-pin-5", name: "Soporte de repisa 5 mm", qty: inst.length * 4, category: "shelf-pin" });
+      // En el esquinero la repisa es larga: un listón de canto bajo su frente la mantiene derecha.
+      if (params.blind && bayW - 2 * R.shelfSideClearance > BLIND_SHELF_MAX) {
+        const rails = inst.map((u) => ({ placement: place(u.placement.x, u.placement.y - RAIL_HEIGHT, zBack + shelfDepth - t, "z", "x") }));
+        panels.push({
+          id: "shelf-rail", name: "Refuerzo de repisa", height: bayW - 2 * R.shelfSideClearance, width: RAIL_HEIGHT, thickness: t, materialId, qty: rails.length, grain: "along-height", edgeBanding: { top: false, bottom: true, left: false, right: false }, edgeMaterialId,
+          placement: rails[0].placement, instances: rails.length > 1 ? rails : undefined,
+          notes: "De canto, bajo el frente de la repisa: se encola y se atornilla desde arriba.",
+        });
+        hardware.push({ id: "shelf-rail-screw", name: "Tornillo 3,5 x 30 mm para el refuerzo de repisa", qty: rails.length * 4, category: "screw" });
+      }
     }
   }
 
@@ -283,15 +307,17 @@ export function generateCabinet(params: CabinetParams): FurnitureModel {
   // Puertas con bisagra cazoleta (overlay completo). Se alternan los ejes: izquierda, derecha, ...
   if (doors > 0) {
     const doorH = H - plinth - 2 * R.doorGap;
-    const doorW = Math.floor((W - R.doorGap * (doors + 1)) / doors);
+    // En el esquinero ciego la puerta cubre solo el frente que no tapa el otro muro.
+    const blindW = params.blind?.width ?? 0, doorX = params.blind?.side === "left" ? blindW : 0;
+    const doorW = Math.floor((W - blindW - R.doorGap * (doors + 1)) / doors);
     const hinge = (i: number) => ({ kind: "hinge" as const, axis: (doors === 1 && params.hingeSide ? params.hingeSide : i % 2 === 0 ? "left" : "right") as "left" | "right", maxAngleDeg: 110, softClose: false });
     panels.push({
       id: "door", name: doors === 1 ? "Puerta" : doors === 2 ? "Puerta (par)" : "Puerta", height: doorH, width: doorW, thickness: t, materialId, qty: doors, grain: "along-height",
       edgeBanding: { top: true, bottom: true, left: true, right: true }, edgeMaterialId,
-      placement: place(R.doorGap, plinth + R.doorGap, D, "z"),
+      placement: place(doorX + R.doorGap, plinth + R.doorGap, D, "z"),
       motion: hinge(0),
       instances: doors > 1 ? Array.from({ length: doors }, (_, i) => ({ placement: place(R.doorGap + i * (doorW + R.doorGap), plinth + R.doorGap, D, "z"), motion: hinge(i) })) : undefined,
-      notes: doors > 1 ? "Ejes alternados: la primera abre con bisagras a la izquierda, la siguiente a la derecha." : undefined,
+      notes: doors > 1 ? "Ejes alternados: la primera abre con bisagras a la izquierda, la siguiente a la derecha." : params.blind ? `Cubre los ${W - blindW} mm del frente que no quedan ciegos.` : undefined,
     });
     hardware.push({ id: "hinge-35", name: "Bisagra cazoleta 35 mm con base", qty: hingesPerDoor(doorH) * doors, category: "hinge", spec: { cup: 35, overlay: "full" } });
     hardware.push({ id: "handle", name: "Tirador o manilla", qty: doors, category: "handle" });
@@ -348,15 +374,15 @@ export function generateCabinet(params: CabinetParams): FurnitureModel {
 /** La cubierta sobre un mueble de ancho `W`, con su cara de abajo a `H` del piso. `front` es el fondo hasta el plano de los frentes. */
 function countertopPanel(c: CountertopOptions, W: number, front: number, H: number, t: number, materialId: string, edgeMaterialId: string, fixing: string): Panel {
   const depth = front + (c.overhang ?? 20);
-  // Un mesón corrido arranca en este módulo y sigue sobre los vecinos de su derecha.
-  const span = Math.max(W, c.span ?? W);
+  // Un mesón corrido arranca en este módulo y sigue sobre los vecinos de su derecha. En una esquina puede arrancar un poco antes, hasta el canto del otro mesón.
+  const lead = Math.max(0, c.lead ?? 0), span = Math.max(W, c.span ?? W) + lead;
   if (c.cornerRadius) assertCornerRadius(c.cornerRadius, span, depth);
   const all = !!c.roundAll;
   return {
     id: "countertop", name: span > W ? "Mesón corrido" : "Cubierta", height: span, width: depth, thickness: t, materialId, qty: 1, grain: "along-height",
     // "right" es el canto del frente y "left" el de atrás, que solo se enchapa si el mueble va suelto.
     edgeBanding: { top: true, bottom: true, left: all, right: true }, edgeMaterialId,
-    placement: { x: 0, y: H, z: 0, normal: "y" },
+    placement: { x: lead ? -lead : 0, y: H, z: 0, normal: "y" },
     ...(c.cornerRadius ? { cornerRadius: c.cornerRadius, roundedCorners: all ? "all" as const : "front" as const } : {}),
     notes: `Vuela ${c.overhang ?? 20} mm del frente. ${fixing}${c.cornerRadius ? ` Redondear ${all ? "las 4 esquinas" : "las 2 esquinas del frente"} a R${c.cornerRadius} después del corte.` : ""}`,
   };

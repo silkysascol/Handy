@@ -435,4 +435,60 @@ describe("Handy MCP server", () => {
     expect((await call("world_describe")).text).toContain("Costado de remate (id: costado-de-remate): 18 x 900 x 618, en muro norte de 82 a 100; costado de remate: un solo tablero de pie, sin caja ni puertas");
     await client.close();
   });
+
+  it("cocina en L: corner la arma en dos muros, la propuesta dice los dos brazos y con apply devuelve los ids de cada uno", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "handy-"));
+    const store = new WorldStore(join(dir, "casa.world.json"));
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = createHandyServer(undefined, store);
+    await server.connect(serverT);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientT);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { text: (r.content as Array<{ text: string }>)[0].text, isError: r.isError, data: r.structuredContent as Record<string, any> };
+    };
+    type Module = { name: string; offset: number; params: { width: number; blind?: { side: string; width: number } } };
+    const tool = (await client.listTools()).tools.find((t) => t.name === "world_kitchen")!;
+    expect(tool.description).toContain("Con corner arma una cocina en L");
+    expect(tool.inputSchema.properties).toHaveProperty("corner");
+    await call("world_create", { name: "Casa" });
+    await call("world_add_room", { name: "Cocina", width: 3000, depth: 2600 });
+    await call("world_add_fixture", { roomId: "cocina", fixture: "lavaplatos", wall: "north", offset: 1200 });
+    await call("world_add_fixture", { roomId: "cocina", fixture: "estufa", wall: "east", offset: 1200 });
+    // Sin apply: la propuesta, con los dos brazos, sin tocar el mundo.
+    const proposal = await call("world_kitchen", { roomId: "cocina", wall: "north", corner: { side: "right" } });
+    expect(proposal.isError, proposal.text).toBeFalsy();
+    expect(proposal.data.applied).toBe(false);
+    expect(proposal.data.plan).toMatchObject({ wall: "north", from: 0, length: 3000, corner: { side: "right", wall: "east" }, turn: { wall: "east", from: 650, length: 1950 } });
+    expect(proposal.data.plan.modules.find((m: Module) => m.name === "Bajo esquinero")).toMatchObject({ offset: 2000, params: { width: 1000, blind: { side: "right", width: 650 } } });
+    expect(proposal.text.split("\n").slice(0, 3)).toEqual([
+      "Cocina en L de 3000 y 2600 mm, con la esquina entre el muro norte y el muro este.",
+      "Muro norte, de 0 a 3000 mm: Bajo 1 800 · Bajo lavaplatos 800 · Bajo 2 400 · Bajo esquinero 1000; altos: Alto 1 766 · Alto 2 766 · Alto 3 768 · Alto esquinero 700.",
+      "Muro este, de 650 a 2600 mm: Bajo estufa 600 · Cajonera de cocina 675 · Bajo 3 675; altos: Alto 4 675 · Alto 5 675.",
+    ]);
+    expect((await call("world_describe")).data.world.items).toEqual([]);
+    // Con apply: los ids de cada brazo por separado, y todos juntos como siempre.
+    const placed = await call("world_kitchen", { roomId: "cocina", wall: "north", corner: { side: "right" }, apply: true });
+    expect(placed.isError, placed.text).toBeFalsy();
+    expect(placed.data.arms.map((a: { wall: string }) => a.wall)).toEqual(["north", "east"]);
+    expect(placed.data.arms[0].itemIds).toContain("bajo-esquinero");
+    expect(placed.data.arms[1].itemIds).toContain("bajo-estufa");
+    expect(placed.data.itemIds).toEqual([...placed.data.arms[0].itemIds, ...placed.data.arms[1].itemIds]);
+    expect(placed.text).toContain("Colocados en el muro este: bajo-estufa, cajonera-de-cocina, bajo-3, alto-4, alto-5.");
+    expect(placed.data.issues.filter((i: { code: string }) => /items-overlap|blocks-|hits-block|point-covered/.test(i.code))).toEqual([]);
+    expect((await call("world_describe")).text).toContain("Bajo esquinero (id: bajo-esquinero): 1000 x 900 x 600, en muro norte de 2000 a 3000; 1 puerta(s) (esquinero ciego: 650 mm sin puerta del lado derecho)");
+    // Lo que estorba en la esquina es un error, y no coloca nada.
+    await call("world_add_room", { name: "Patio", width: 3000, depth: 2600 });
+    await call("world_add_opening", { roomId: "patio", wall: "east", type: "door", offset: 100, width: 800, height: 2050 });
+    const before = (await call("world_describe")).data.world.items.length;
+    const blocked = await call("world_kitchen", { roomId: "patio", wall: "north", corner: { side: "right" }, apply: true });
+    expect([blocked.isError, blocked.text]).toEqual([true, 'No se puede armar la cocina en L: en la esquina del muro norte con el muro este estorba una puerta, en el muro este. Puedes pedir la cocina en línea: escribe "cocina".']);
+    expect((await call("world_describe")).data.world.items.length).toBe(before);
+    // Sin corner, en línea como siempre.
+    const line = await call("world_kitchen", { roomId: "patio", wall: "north" });
+    expect(line.data.plan.turn).toBeUndefined();
+    expect(line.text).toMatch(/^Cocina de \d+ mm en el muro norte/);
+    await client.close();
+  });
 });

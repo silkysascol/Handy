@@ -25,7 +25,9 @@ export function validateFurniture(model: FurnitureModel): Issue[] {
     // El entrepaño fijo sobre cajones va unido a ambos lados y no carga como una repisa suelta.
     if (p.id === "shelf" || p.id === "shelf-top") {
       const limit = SHELF_SPAN_LIMITS[p.thickness] ?? 800;
-      if (p.height > limit) {
+      // Una repisa con su refuerzo bajo el canto del frente ya no se pandea.
+      const railed = p.id === "shelf" && (model.panels.find((x) => x.id === "shelf-rail")?.qty ?? 0) >= p.qty;
+      if (p.height > limit && !railed) {
         issues.push({
           level: "warning",
           code: "shelf-sag",

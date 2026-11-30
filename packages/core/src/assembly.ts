@@ -270,10 +270,12 @@ function buildOps(model: FurnitureModel, parts: AssemblyPart[], joints: JointSet
     const heights = (fs: Fastening[]) => [...new Set(fs.flatMap((f) => f.points.map((p) => Math.round(p[1]))))].sort((a, b) => a - b);
     if (has("shelf")) {
       const fs = fx("shelf-pin");
-      op({ group: "repisas", phase: "interior", title: "Pon las repisas", partIds: ["shelf"], hardware: take(["shelf-pin"]), points: fs.flatMap((f) => f.points), minutes: 3 * qtyOf("shelf") + 2,
-        brief: "Mete cuatro soportes por repisa a la misma altura y apoya cada repisa encima.", short: `${qtyOf("shelf")} repisa(s) sobre soportes`,
-        detail: [`Cada repisa lleva 4 soportes: 2 en cada lado, a 50 mm del frente y del fondo de la repisa.`, `Alturas de los soportes, medidas desde el piso del cuarto: ${heights(fs).join(" · ")} mm.`, "Mete los soportes a presión en los agujeros de 5 mm. Si no hay agujero, perfora 10 mm de fondo, con un tope de cinta en la broca para no atravesar.", `Mete cada ${N("shelf")} inclinada y bájala sobre sus cuatro soportes.`],
-        checks: ["Cada repisa apoya en sus cuatro soportes y no baila."] });
+      // La repisa larga del esquinero lleva su refuerzo: se le pega y atornilla antes de meterla.
+      const rail = has("shelf-rail");
+      op({ group: "repisas", phase: "interior", title: "Pon las repisas", partIds: rail ? ["shelf", "shelf-rail"] : ["shelf"], hardware: [...take(["shelf-pin"]), ...(rail ? takeId("shelf-rail-screw") : [])], tools: rail ? ["taladro atornillador", "broca de 3 mm", "cola blanca"] : [], points: fs.flatMap((f) => f.points), minutes: 3 * qtyOf("shelf") + 2 + (rail ? 10 * qtyOf("shelf-rail") : 0),
+        brief: `${rail ? "Pega el refuerzo bajo el frente de cada repisa. " : ""}Mete cuatro soportes por repisa a la misma altura y apoya cada repisa encima.`, short: `${qtyOf("shelf")} repisa(s) sobre soportes${rail ? ", con refuerzo" : ""}`,
+        detail: [...(rail ? [`Pon cada ${N("shelf-rail")} de canto bajo la repisa, a ras del canto del frente. Encólalo y atorníllalo desde arriba con 4 tornillos de 30 mm, perforando antes con broca de 3 mm.`] : []), `Cada repisa lleva 4 soportes: 2 en cada lado, a 50 mm del frente y del fondo de la repisa.`, `Alturas de los soportes, medidas desde el piso del cuarto: ${heights(fs).join(" · ")} mm.`, "Mete los soportes a presión en los agujeros de 5 mm. Si no hay agujero, perfora 10 mm de fondo, con un tope de cinta en la broca para no atravesar.", `Mete cada ${N("shelf")} inclinada y bájala sobre sus cuatro soportes.`],
+        checks: ["Cada repisa apoya en sus cuatro soportes y no baila.", ...(rail ? ["El refuerzo queda a ras del frente y no se ve torcido."] : [])] });
     }
     if (has("rod")) {
       const fs = fx("rod");
@@ -371,7 +373,7 @@ export function buildAssemblyPlan(model: FurnitureModel, level: AssemblyLevel = 
 /** Desde dónde llega cada pieza a su lugar (mm), para dibujarla separada con una flecha. */
 const ARRIVES_FROM: Record<string, Vec3> = {
   bottom: [260, 0, 0], top: [260, 0, 0], plinth: [260, 0, 0], divider: [0, 0, 420], "shelf-fixed": [0, 0, 420], "shelf-top": [0, 0, 420],
-  back: [420, 0, 0], "side-right": [320, 0, 0], shelf: [0, 0, 420], rod: [0, 0, 420],
+  back: [420, 0, 0], "side-right": [320, 0, 0], shelf: [0, 0, 420], "shelf-rail": [0, 0, 420], rod: [0, 0, 420],
   "drawer-side": [0, 0, 480], "drawer-end": [0, 0, 480], "drawer-bottom": [0, 0, 480], "drawer-front": [0, 0, 480], door: [0, 0, 320], deck: [0, 280, 0], countertop: [0, 280, 0],
 };
 

@@ -44,7 +44,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_add_point` | Toma, interruptor o punto de datos en un muro, o luz en el techo, a la altura habitual de su tipo. Para mover o quitar: `world_command` con `roomId` y `pointId`. |
 | `world_electrical` | Puntos de una habitación, franjas donde no perforar, estimado de cajas, tubería y cable, y avisos. Con `spread: true` reparte tomas. |
 | `world_add_fixture` | Puntos de agua, desagüe y gas de un aparato (lavaplatos, lavamanos, lavadora, lavadero, sanitario, ducha, calentador, estufa) a sus alturas habituales. Los puntos sueltos van con `world_add_point` (`water`, `drain`, `gas`). |
-| `world_kitchen` | Propone una cocina lineal por módulos sobre un muro y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Sin punto de gas en la fila, el horno va con la estufa eléctrica encima. Con `tower: true` en el horno, va en una torre junto a la nevera. Si el lavavajillas no tiene sitio para un mueble al otro lado porque ahí termina la fila, va en la punta con un costado de remate: un tablero de 18 mm con `role: "panel"` que la cierra y sostiene el mesón. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Si lleva altos, pone un mueble puente sobre cada nevera, salvo con `bridge: false`. Detalle abajo. |
+| `world_kitchen` | Propone una cocina por módulos sobre un muro, o en L sobre dos con `corner`, y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Sin punto de gas en la fila, el horno va con la estufa eléctrica encima. Con `tower: true` en el horno, va en una torre junto a la nevera. Si el lavavajillas no tiene sitio para un mueble al otro lado porque ahí termina la fila, va en la punta con un costado de remate: un tablero de 18 mm con `role: "panel"` que la cierra y sostiene el mesón. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Si lleva altos, pone un mueble puente sobre cada nevera, salvo con `bridge: false`. Con `corner` la cocina va en L, con un esquinero en la esquina. Detalle abajo. |
 | `world_place_appliance` | Nevera, estufa, lavadora, lavavajillas, horno, microondas o secadora como volumen de referencia, con sus avisos de conexiones y espacio al frente. |
 | `world_set_site` | Ciudad o coordenadas de la casa y hacia dónde mira de verdad el muro norte del modelo. |
 | `world_sun` | Por ventana: horas de sol directo, horario, alcance y muebles asoleados, en una fecha o en solsticios y equinoccio. |
@@ -99,7 +99,27 @@ Con `apply: true`, `itemIds` trae primero los muebles y después los aparatos nu
 - Las tomas solo salen al armar la cocina. Para una cocina ya armada, o para interruptores, luces y la toma de la campana, está `world_add_point`.
 - Lavadora, secadora y microondas van aparte, con `world_place_appliance`.
 
-Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", las del puente en "Mueble puente sobre la nevera" y las de las tomas en "Tomas de la cocina".
+### Cocina en L (`world_kitchen` con `corner`)
+
+`corner` es `{ side?, length? }`. Sin él, la cocina va en línea, como siempre.
+
+| Campo | Valores | Para qué |
+| --- | --- | --- |
+| `side` | `left`, `right`, opcional | La esquina, mirando el muro desde dentro. Por defecto, la del muro vecino con más tramo libre desde ella; en empate, la derecha |
+| `length` | mm, opcional, desde 950 | Largo del brazo del muro vecino, contando la esquina. Por defecto, su tramo libre desde ella, hasta 4000 |
+
+`length` de siempre es el largo del brazo del muro elegido, también contando la esquina: al menos 1000. `from` solo vale con la esquina a la derecha: el brazo va de ahí hasta ella.
+
+Ejemplo: `{ "roomId": "cocina", "wall": "north", "corner": { "side": "right", "length": 2000 }, "length": 3000, "appliances": [{ "type": "fridge" }] }`.
+
+- `plan` es el brazo del muro elegido, con el formato de siempre. Lleva el "Bajo esquinero" (`role: "base"`, 1000 de ancho, hasta la esquina) y, si cabe, el "Alto esquinero" (`role: "upper"`, 700). Los dos traen `params.blind: { side, width }`: el lado ciego y cuánto mide (650 abajo, 400 arriba).
+- `plan.turn` es el brazo del muro de giro, con el mismo formato: sus bajos arrancan a 650 de la esquina y sus altos a 400. Su primer mesón trae `countertop.lead` si arranca antes de su módulo, hasta el canto del otro mesón.
+- `plan.corner` es `{ side, wall, notes }`: la esquina, el muro de giro y las notas de la esquina (el esquinero, la regleta y la unión del mesón).
+- Con `apply: true`, `itemIds` trae los de los dos brazos, primero los del muro elegido, y `arms` los trae por muro: `[{ wall, itemIds, pointIds }]`.
+- Cada aparato va al primer brazo donde cabe: el del muro elegido y luego el otro. El horno sin torre y la estufa de piso van primero al brazo del punto de gas. La nevera y la torre van en una punta libre, nunca en la esquina. Lo que no cabe en ninguno queda en `skipped` del brazo donde se probó primero.
+- Si en la esquina hay una puerta, una columna, un mueble o un punto de agua o gas (el de gas, a cualquier altura), si la esquina le quita el sitio al módulo del lavaplatos o de la estufa de un punto, o si el muro vecino no da para un módulo de 300 después de los 650, es un error: no coloca nada, dice qué estorba y en qué muro, y que la cocina en línea sigue disponible. Para la IA eso es repetir la llamada sin `corner`, o con el otro `side`.
+
+Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", las del puente en "Mueble puente sobre la nevera", las de las tomas en "Tomas de la cocina" y las de la L en "Cocina en L".
 
 ## Previsto
 

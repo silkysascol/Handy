@@ -3,7 +3,7 @@ import { defaultFloorSpec, planFloor, type FloorSpec } from "./flooring.js";
 import type { FrameOptions } from "./generators/frame.js";
 import { profileBySide } from "./profiles.js";
 import { compassName, setSite } from "./sun.js";
-import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type KitchenApplianceOption, type KitchenApplianceType, type KitchenOptions } from "./kitchen.js";
+import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type KitchenApplianceOption, type KitchenApplianceType, type KitchenCornerOption, type KitchenOptions } from "./kitchen.js";
 import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
@@ -222,17 +222,20 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
   if (isKitchenOrder(t)) {
     // Las palabras del puente y las de tomas se apartan primero: lo demás de la orden se lee igual con ellas que sin ellas.
     const span = kitchenBridge(t);
-    const { outlets, counted, unread, rest } = kitchenOutlets(span.rest);
+    const { outlets, counted, unread, rest: said0 } = kitchenOutlets(span.rest);
+    // "en L" y lo que la acompaña (la esquina y los dos largos) se apartan: lo demás se lee como en la cocina en línea.
+    const { corner, main, rest, error } = kitchenCorner(said0, sel.wall);
+    if (error) return fail(error);
     const ask = kitchenAsk(rest);
     // El arranque se lee sin los sitios de los aparatos: "nevera pegada a la izquierda" no ancla la cocina.
     const start = parseAnchor(ask.clean);
     // Un "ancho" de nevera que solo puede ser un alto ("nevera de 1,85 m") no se arma: la respuesta enseña cómo decir el alto.
     const tallWidth = ask.appliances.find((a) => a.type === "fridge" && a.height === undefined && a.width !== undefined && a.width >= 1400 && a.width <= 2100)?.width;
     if (tallWidth !== undefined) return fail(`Nevera: el ancho va de 500 a 1000 mm; pediste ${tallWidth}. ¿Es el alto? Di "nevera de ${tallWidth % 10 ? `${tallWidth} mm` : `${tallWidth / 10} cm`} de alto".`);
-    const opts: KitchenOptions = { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets, bridge: span.bridge };
+    const opts: KitchenOptions = { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: main ?? kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets, bridge: span.bridge, ...(corner ? { corner } : {}) };
     // Una estufa eléctrica nombrada sin el horno no marca dónde se cocina. Si al pedir también el horno su mueble saldría como zona de cocción, la respuesta lo dice. Se ensaya antes de armar, sobre el mundo de ahora.
     const electric = namesElectricStove(rest) && !ask.appliances.some((a) => a.type === "oven" || a.type === "range");
-    const hint = electric && (() => { try { const trial = planKitchen(world, { ...opts, appliances: [...ask.appliances, { type: "oven" }] }).modules; return trial.some((m) => m.role === "oven") && !trial.some((m) => m.role === "stove"); } catch { return false; } })();
+    const hint = electric && (() => { try { const plan = planKitchen(world, { ...opts, appliances: [...ask.appliances, { type: "oven" }] }), trial = [...plan.modules, ...(plan.turn?.modules ?? [])]; return trial.some((m) => m.role === "oven") && !trial.some((m) => m.role === "stove"); } catch { return false; } })();
     const { plan, items } = buildKitchen(world, opts);
     const said = describeKitchen(plan).join(" ") + (ask.others ? ` ${KITCHEN_OTHERS}` : "") + (counted ? ` ${OUTLET_COUNT_NOTE}` : "") + (hint ? ` ${COOK_HINT}` : "");
     // Los muebles van primero: queda seleccionado el primer módulo, como siempre. Si la orden nombró tomas y no se leyeron como pedido, la respuesta enseña cómo pedirlas.
@@ -576,6 +579,58 @@ function kitchenLength(t: string): number | undefined {
   const m = t.match(new RegExp(String.raw`\bcocina(?: lineal| recta| integral)?(?: de| en(?= [\d.]+ ?(?:mm|milimetros?|cm|centimetros?|metros?|mts?|m)\b))? ${NUM}(?!\.?\d) ?${UNIT}\b(.*)`));
   return m && !/^ ?de (?:fondo|profundidad|alto|altura)\b/.test(m[3]) ? toMm(Number(m[1]), m[2]) : undefined;
 }
+/** La cocina en L, justo después de "cocina": "en L", "en ele", "en forma de L", "esquinera". */
+const KITCHEN_CORNER = /^cocina (?:en (?:forma de )?(?:l|ele)|esquinera)\b/;
+/** "en L" más adelante en la orden de cocina: "cocina de 3 m en L", "cocina con nevera en L". */
+const CORNER_LATER = / en (?:forma de )?(?:l|ele)\b/;
+/** La esquina de la L: "hacia la derecha", "a la izquierda", "girando a la derecha"; o el muro de giro, "hacia el oeste", "girando al muro este". "hacia este muro" no es un muro. */
+const CORNER_SIDE = /^,? (?:(?:girando|doblando|volteando|que gira|que dobla) )?(?:(?:hacia|a) la (derecha|izquierda)\b|(?:hacia|al|a)(?: el| la)? (?:(?:muro|pared) (?:del? )?)?(norte|sur|este|oriente|oeste|occidente)\b(?! (?:muro|pared|lado)\b))/;
+/**
+ * Los largos de la L, contando la esquina: "de 3 m y 2 m", "de 3 x 2 m", "de 3 y 2 m", "de 3 m y de 2 m", "de 3 m de largo y 2 m". Uno solo es el del muro seleccionado.
+ * El segundo número va con su unidad o al final de esa parte. "de 60 cm de fondo" no es un largo, como en la cocina en línea.
+ */
+const CORNER_LENGTHS = new RegExp(String.raw`^,? de ${NUM}(?!\.?\d) ?${UNIT}(?: de largo)?(?: ?(?:y|x|por) ?(?:de )?${NUM}(?!\.?\d) ?${UNIT}(?: de largo)?(?=$|[,.;]| (?:hacia|a la|al|girando|doblando|volteando|que|con|sin|y|pero)\b))?(?=$|[ ,.;])`);
+const NOT_LENGTH = /^ ?(?:de )?(?:fondo|profundidad|alto|altura)\b/;
+/** Lo que se puede decir del muro vecino, mirando el seleccionado desde dentro: a la derecha el siguiente en el sentido del reloj, a la izquierda el anterior. */
+const NEXT_WALL: Record<WallSide, WallSide> = { north: "east", east: "south", south: "west", west: "north" };
+const PREV_WALL: Record<WallSide, WallSide> = { north: "west", west: "south", south: "east", east: "north" };
+/**
+ * Si la orden de cocina la pide en L: la esquina, el largo del muro de giro, el del muro seleccionado y la frase sin esas palabras, para leer lo demás como siempre.
+ * Con `wall`, un muro nombrado como giro se vuelve el lado; si no es vecino de `wall`, `error` lo explica.
+ */
+function kitchenCorner(t: string, wall?: WallSide): { corner?: KitchenCornerOption; main?: number; rest: string; error?: string } {
+  const at = kitchenAt(t);
+  if (at < 0) return { rest: t };
+  const head = t.slice(at).match(KITCHEN_CORNER), later = head ? null : t.slice(at).match(CORNER_LATER);
+  if (!head && !later) return { rest: t };
+  // Lo que va antes de "en L" se lee como siempre: "cocina de 3 m en L" pide 3 m en el muro seleccionado.
+  const [lead, start] = head ? [`${t.slice(0, at)}cocina`, at + head[0].length] : [t.slice(0, at + later!.index!), at + later!.index! + later![0].length];
+  let tail = t.slice(start), side: KitchenCornerOption["side"], main: number | undefined, turn: number | undefined, read = true, error: string | undefined;
+  while (read) {
+    read = false;
+    const s = side === undefined ? tail.match(CORNER_SIDE) : null;
+    if (s) {
+      if (s[1]) side = s[1] === "derecha" ? "right" : "left";
+      else if (wall) {
+        const named = WALL_WORD[s[2]];
+        if (named === NEXT_WALL[wall]) side = "right";
+        else if (named === PREV_WALL[wall]) side = "left";
+        else error ??= `La cocina en L gira hacia un muro vecino del ${WALL_NAMES[wall]}: el ${WALL_NAMES[NEXT_WALL[wall]].replace("muro ", "")}, a la derecha, o el ${WALL_NAMES[PREV_WALL[wall]].replace("muro ", "")}, a la izquierda.`;
+      }
+      tail = tail.slice(s[0].length); read = true; continue;
+    }
+    const l = main === undefined ? tail.match(CORNER_LENGTHS) : null;
+    if (l && !NOT_LENGTH.test(tail.slice(l[0].length))) {
+      const unit = l[2] ?? l[4];
+      main = toMm(Number(l[1]), unit);
+      if (l[3] !== undefined) turn = toMm(Number(l[3]), l[4] ?? unit);
+      tail = tail.slice(l[0].length); read = true;
+    }
+  }
+  return { corner: { ...(side ? { side } : {}), ...(turn !== undefined ? { length: turn } : {}) }, main, rest: `${lead}${tail}`.replace(/\s+/g, " ").trim(), ...(error ? { error } : {}) };
+}
+/** La frase sin las palabras de la cocina en L, para lo que se responde con otra cosa seleccionada. */
+const withoutCorner = (t: string) => kitchenCorner(t).rest;
 const KITCHEN_OTHERS = "La cocina solo acomoda nevera, lavavajillas, horno y estufa de piso. Lo demás se pone aparte: clic en el muro y escribe su nombre.";
 
 /** Las tomas, dichas en plural: "tomas", "tomas eléctricas", "tomacorrientes", "enchufes", "puntos eléctricos". "tomas de agua" son otra cosa, y "toma" a secas puede ser el verbo ("toma todo el muro"). */
@@ -941,7 +996,9 @@ function roomCommand(world: World, sel: Extract<Selection, { kind: "room" }>, t:
     return done(`${made.length} toma(s) repartidas en ${room.name} a ${POINT_HEIGHT.outlet} mm del piso: ${made.map((m) => `${WALL_NAMES[m.wall!]} a ${m.offset}`).join("; ")}. Así ningún punto de muro libre queda a más de 1,8 m de una toma.${isWetRoom(room) ? " Es zona húmeda: salen con protección GFCI." : ""}`);
   }
   // La orden "cocina" pide un muro. Lo que solo nombra el cuarto sigue su camino: "luces de cocina", "mesa de tubo para cocina", "piso de cocina", "cocina alto 2,6 m", "tomas de cocina", "agranda la cocina".
-  if (asksForKitchen(t) && !dims && !LIGHT.test(t) && !BLOCK.test(t) && !(METAL.test(t) && FRAME_WORD.test(t)) && !/\b(piso|enchape|baldosas?|ceramica|porcelanato|junta)\b/.test(t.replace(/estufa de piso/g, "")) && lengthAfter(t, "alto|altura|techo|ancho|largo|fondo|profundidad|grosor|espesor") === undefined) return fail('La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".');
+  // "cocina en L" tampoco es una esquina cerrada ni pide medidas del cuarto: se lee sin esas palabras.
+  const k = withoutCorner(t);
+  if (asksForKitchen(k) && !parseDims(k) && !LIGHT.test(k) && !BLOCK.test(k) && !(METAL.test(k) && FRAME_WORD.test(k)) && !/\b(piso|enchape|baldosas?|ceramica|porcelanato|junta)\b/.test(k.replace(/estufa de piso/g, "")) && lengthAfter(k, "alto|altura|techo|ancho|largo|fondo|profundidad|grosor|espesor") === undefined) return fail('La cocina se arma sobre un muro: haz clic en el muro y escribe "cocina" o "cocina con nevera y lavavajillas".');
   if (applianceIn(t) && !/\bpuntos? de\b/.test(t) && !ELECTRIC.test(t) && !DELETE.test(t) && !FURNITURE.test(t) && !(METAL.test(t) && FRAME_WORD.test(t))) return fail('Los electrodomésticos van contra un muro: haz clic en el muro y escribe "nevera a 10 cm de la derecha", "lavadora" o "estufa de 76 x 90 x 60".');
   if (SERVICE.test(t) && !ELECTRIC.test(t) && !DELETE.test(t) && !FURNITURE.test(t) && !/\b(piso|baldosa|ceramica|porcelanato)\b/.test(t) && !(METAL.test(t) && FRAME_WORD.test(t))) return fail('Los puntos de agua, desagüe y gas van en un muro: haz clic en el muro y escribe "punto de lavaplatos a 1 m de la izquierda", "punto de lavadora", "punto de gas" o "desagüe a 50 cm de la derecha".');
   if (ELECTRIC.test(t) && !DELETE.test(t)) return fail('Las tomas y los interruptores van en un muro: haz clic en el muro y escribe "toma a 1 m de la izquierda" o "interruptor". Para repartirlas solas: "reparte las tomas".');
