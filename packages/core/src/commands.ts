@@ -320,6 +320,9 @@ function itemCommand(world: World, sel: Extract<Selection, { kind: "item" }>, t:
   // Un electrodoméstico solo se mueve, se mide y se quita: no tiene partes.
   if (item.kind === "appliance" && /puerta|cajon|gaveta|division|divisor|barra|zocalo|repisa|entrepano|minifix|confirmat|tarugo|cubierta|redond|tubo|nivel|tablero/.test(t)) return fail(`${item.name} es un electrodoméstico: no lleva puertas, cajones ni repisas propias. Puedes moverlo, cambiarle las medidas ("ancho 76 cm") o quitarlo.`);
 
+  // Un costado de remate es un solo tablero: se mueve, se le cambia el alto, lleva cubierta o se quita, pero no tiene partes de caja.
+  if (p.panelOnly && /puerta|cajon|gaveta|division|divisor|zocalo|repisa|entrepano|\b(barra|tubo|colgar|colgador)\b/.test(t)) return fail(`${item.name} es un solo tablero: no lleva puertas, cajones, repisas, divisiones, barra ni zócalo. Puedes moverlo, cambiarle el alto o quitarlo.`);
+
   // Estructuras de tubo: perfil, niveles, tablero y tipo de unión. Lo de tablero (puertas, cajones) no aplica.
   if (item.kind === "frame") {
     const fp = parseFrame(t);

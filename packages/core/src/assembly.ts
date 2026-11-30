@@ -173,6 +173,17 @@ function buildOps(model: FurnitureModel, parts: AssemblyPart[], joints: JointSet
     if (model.dims.height > 4 * Math.min(model.dims.width, model.dims.depth)) op({ group: "final", phase: "final", title: "Fíjala al muro", tools: ["taladro", "chazos y tornillos según el muro"], minutes: 15,
       brief: "Es alta y angosta: sujétala al muro con dos escuadras en la parte de arriba para que no se vuelque.", short: "dos escuadras al muro",
       detail: ["Ponla en su sitio y nivélala.", "Marca en el muro dos puntos a la altura del último travesaño.", "Perfora, mete los chazos y atornilla una escuadra en cada punto, unida al travesaño."], checks: ["Al tirar de arriba hacia ti, no se mueve."] });
+  } else if (has("end-panel")) {
+    // Costado de remate: una sola pieza, de pie en la punta de la fila. Se fija al piso con dos escuadras y sostiene el mesón.
+    op({ group: "costado", phase: "final", title: "Fija el costado de remate", partIds: ["end-panel"], hardware: [...takeId("angle-bracket"), ...takeId("bracket-screw")], tools: ["destornillador de estrella", "nivel", "taladro", "chazos y tornillos según el piso"], minutes: 20,
+      brief: "Atornilla dos escuadras abajo, por la cara que da al aparato. Pon el costado de pie contra el muro, a ras de los frentes de los bajos, y fija las escuadras al piso.", short: "costado de pie, fijado al piso con dos escuadras",
+      detail: [`Acuesta ${L("end-panel")} con la cara que va hacia el lavavajillas hacia arriba y el canto enchapado hacia ti.`, "Atornilla las dos escuadras al borde de abajo, una a 50 mm del frente y otra a 50 mm del fondo, con dos tornillos de 16 mm cada una.", "Párala en su sitio: de pie, con el canto de atrás contra el muro y el del frente a ras de los frentes de los bajos.", "Pon el nivel en el canto del frente y comprueba que quede a plomo. Si el piso no está parejo, calza con cuñas plásticas.", "Marca los agujeros de las escuadras en el piso, perfora, mete los chazos y atornilla."],
+      checks: ["El canto del frente queda a ras de los frentes de los bajos.", "Al empujarlo de lado, no se mueve.", "Queda a plomo: el nivel lo confirma en el canto del frente."], tip: "Pon las escuadras antes de que llegue el lavavajillas: después no hay por dónde meter el taladro." });
+    rounding("final");
+    op({ group: "mesón", phase: "final", title: has("countertop") ? "Pon el mesón y atorníllalo al costado" : "Atornilla el mesón al costado", partIds: has("countertop") ? ["countertop"] : [], hardware: takeId("countertop-screw"), tools: ["taladro atornillador", "broca de 3 mm"], minutes: 10,
+      brief: "Con el mesón puesto, atorníllalo al costado desde abajo con dos tornillos en diagonal, por la cara que da al aparato.", short: "mesón atornillado al costado",
+      detail: [...(has("countertop") ? [`Apoya ${L("countertop")} sobre el costado y los módulos vecinos: a ras por detrás y volando al frente.`] : ["El mesón llega con el módulo que lo lleva. Este paso se hace cuando ya está apoyado encima del costado."]), "Por la cara que da al aparato, a 20 mm del borde de arriba, perfora con broca de 3 mm en diagonal hacia arriba, una cerca del frente y otra cerca del fondo.", "Atornilla los dos tornillos de 30 mm: atraviesan el costado y entran en el mesón sin salir por arriba."],
+      checks: ["El mesón apoya en todo el canto de arriba del costado.", "Ningún tornillo asoma por arriba."] });
   } else {
     const j = model.joinery;
     const jt = JOINERY_TOOLS[j];

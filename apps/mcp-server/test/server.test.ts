@@ -398,4 +398,41 @@ describe("Handy MCP server", () => {
     expect(JSON.parse(readFileSync(exported.data.path, "utf8")).asset.version).toBe("2.0");
     await client.close();
   });
+
+  it("cocina con el lavavajillas en la punta: lleva costado de remate, la descripción lo dice y entra a la cotización", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "handy-"));
+    const store = new WorldStore(join(dir, "casa.world.json"));
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = createHandyServer(undefined, store);
+    await server.connect(serverT);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientT);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { text: (r.content as Array<{ text: string }>)[0].text, isError: r.isError, data: r.structuredContent as Record<string, any> };
+    };
+    type Module = { name: string; role: string; offset: number; elevation: number; params: { width: number; height: number; depth: number; panelOnly?: boolean; countertop?: { span: number } } };
+    // La descripción de la herramienta lo dice en una frase.
+    const tool = (await client.listTools()).tools.find((t) => t.name === "world_kitchen")!;
+    expect(tool.description).toContain('si al otro lado no cabe un mueble de 300 porque ahí termina la fila, lleva en la punta un costado de remate: un tablero de 18 mm, role "panel", que la cierra y sostiene el mesón');
+    await call("world_create", { name: "Casa" });
+    await call("world_add_room", { name: "Cocina", width: 1600, depth: 3000 });
+    await call("world_add_fixture", { roomId: "cocina", fixture: "lavaplatos", wall: "north", offset: 1100 });
+    const plan = await call("world_kitchen", { roomId: "cocina", wall: "north", appliances: [{ type: "dishwasher" }] });
+    expect(plan.isError, plan.text).toBeFalsy();
+    const panel = plan.data.plan.modules.find((m: Module) => m.role === "panel");
+    expect(panel).toEqual({ name: "Costado de remate", role: "panel", offset: 82, elevation: 0, params: { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418 } } });
+    expect(plan.data.plan.skipped).toEqual([]);
+    expect(plan.text).toContain("De izquierda a derecha: Costado 18 · Lavavajillas 600 · Bajo lavaplatos 800.");
+    expect(plan.text).toContain("Costado de remate: cierra la punta junto al lavavajillas y sostiene el mesón.");
+    // Al colocarla, el costado es un mueble más: sin avisos propios fuera de los de cualquier mueble, en la cotización y en la descripción del mundo.
+    const placed = await call("world_kitchen", { roomId: "cocina", wall: "north", appliances: [{ type: "dishwasher" }], apply: true });
+    expect(placed.data.itemIds).toContain("costado-de-remate");
+    expect(placed.data.issues.filter((i: { code: string; itemId: string }) => i.itemId === "costado-de-remate" && !/drill-band|motion-collision/.test(i.code))).toEqual([]);
+    const quote = await call("world_quote", { itemIds: ["costado-de-remate"] });
+    expect(quote.data.groups.furniture).toBeGreaterThan(0);
+    expect(quote.text).toContain("Escuadra metálica de 40 mm");
+    expect((await call("world_describe")).text).toContain("Costado de remate (id: costado-de-remate): 18 x 900 x 618, en muro norte de 82 a 100; costado de remate: un solo tablero de pie, sin caja ni puertas");
+    await client.close();
+  });
 });

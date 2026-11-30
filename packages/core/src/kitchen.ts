@@ -38,8 +38,8 @@ export interface KitchenApplianceOption {
   tower?: boolean;
 }
 
-/** `tower` es cada una de las cajas apiladas de la torre del horno: no es bajo ni alto. */
-export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" | "drawers" | "base" | "upper" | "tower"; offset: number; elevation: number; params: CabinetParams }
+/** `tower` es cada una de las cajas apiladas de la torre del horno: no es bajo ni alto. `panel` es el costado de remate: un solo tablero que cierra la punta junto al lavavajillas. */
+export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" | "drawers" | "base" | "upper" | "tower" | "panel"; offset: number; elevation: number; params: CabinetParams }
 export interface KitchenAppliance { type: string; name: string; offset: number; elevation: number; params: { width: number; height: number; depth: number }; /** Ya estaba en el muro: no se coloca otra vez. */ existingId?: string }
 /** Toma nueva de la cocina, con protección GFCI. `for` es el nombre del aparato al que sirve; las del mesón no lo llevan. */
 export interface KitchenPoint { name: string; offset: number; height: number; for?: string }
@@ -73,7 +73,7 @@ const SIDE = { left: "izquierda", right: "derecha" } as const;
 type Side = "left" | "right";
 type Skipped = KitchenPlan["skipped"][number];
 type WallPoint = ElectricPoint & { offset: number };
-interface Fixed { role: "sink" | "stove" | "oven"; offset: number; width: number }
+interface Fixed { role: "sink" | "stove" | "oven" | "panel"; offset: number; width: number }
 /** Hueco fijo de la fila: un aparato que ya estaba o uno nuevo. `a`-`b` es lo reservado y `boxA`-`boxB` el volumen. */
 interface Slot { kind: "old" | "new"; type: string; name: string; a: number; b: number; boxA: number; boxB: number; top: number; reach: number; item?: PlacedItem }
 type Try = { why: string } | { why?: undefined; a: number; l: number; h: number };
@@ -238,6 +238,11 @@ const BRIDGE_WHY: Record<string, (i: WorldIssue) => string> = {
   "front-clearance": () => "quedaría frente a otro electrodoméstico",
 };
 const TOWER_NAME = "Torre de horno";
+/** Costado de remate: el tablero que cierra la punta junto al lavavajillas cuando al otro lado no cabe un mueble de 300 que apoye el mesón. */
+const END_PANEL = "Costado de remate";
+const END_PANEL_NOTE = `${END_PANEL}: cierra la punta junto al lavavajillas y sostiene el mesón. Va del mismo tablero, fijado al piso con dos escuadras.`;
+/** Avisos con los que el costado sí puede nacer: los de cualquier mueble de la fila. */
+const END_PANEL_OK: readonly string[] = ["drill-band", "motion-collision"];
 /** Avisos con los que la torre sí puede nacer: los de cualquier alto, y la toma que le falte al horno, que la cocina dice en su nota. */
 const TOWER_OK: readonly string[] = [...BRIDGE_OK, "missing-connection"];
 /** Cómo pedir el horno de siempre cuando la torre no cabe. La cocina ya está armada cuando se lee: primero se deshace. */
@@ -543,7 +548,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     notes.push(...said);
     const sink = fixed.find((f) => f.role === "sink");
     let stove = fixed.find((f) => f.role === "stove");
-    const stops = () => [...slots.map((s) => ({ a: s.a, b: s.b, cab: false })), ...fixed.map((f) => ({ a: f.offset, b: f.offset + f.width, cab: true }))];
+    const stops = () => [...slots.map((s) => ({ a: s.a, b: s.b, cab: false, top: s.top })), ...fixed.map((f) => ({ a: f.offset, b: f.offset + f.width, cab: true, top: KITCHEN.baseHeight }))];
     /** Espacio libre a cada lado de un módulo, hasta lo primero que haya. */
     const freeBeside = (f: Fixed): [number, number] => { const st = stops(); return [f.offset - Math.max(lo, ...st.filter((s) => s.b <= f.offset).map((s) => s.b)), Math.min(hi, ...st.filter((s) => s.a >= f.offset + f.width).map((s) => s.a)) - f.offset - f.width]; };
 
@@ -559,7 +564,9 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       }
     }
 
+    let capped: Slot | undefined; // el lavavajillas que va con su costado de remate
     // Lavavajillas: pegado al módulo del lavaplatos, con un mueble al otro lado que apoye el mesón.
+    // Si en ningún lado queda ese mueble, en la punta: con un costado de remate al otro lado, que cierra y sostiene el mesón.
     if (want.has("dishwasher")) {
       const spec = APPLIANCES.dishwasher, w = want.get("dishwasher")!.width ?? spec.width;
       if (!sink) skip("dishwasher", drain ? "Lavavajillas: sin colocar. Va junto al lavaplatos y aquí no salió módulo de lavaplatos." : "Lavavajillas: sin colocar. Va junto al lavaplatos y aquí no hay punto de lavaplatos. Deshaz, ponlo y pide la cocina otra vez.");
@@ -576,11 +583,38 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
         // Lado preferido: el contrario a la estufa; sin estufa, el de menos espacio libre.
         const cook = [...slots.filter((s) => s.type === "range").map((s) => s.a), ...(stove ? [stove.offset] : [])][0];
         const first: Side = cook !== undefined ? (cook > sink.offset ? "left" : "right") : L <= R ? "left" : "right";
-        const a = probe(first) ?? probe(other(first));
+        let a = probe(first) ?? probe(other(first));
+        if (a === undefined) {
+          /** Costado de remate: cabe el lavavajillas, después de él hay sitio para el tablero, y lo que sobra hasta la punta o hasta un aparato alto es menos que un mueble. Se ensaya en una copia del mundo: no puede nacer con avisos nuevos. */
+          const withPanel = (side: Side): number | undefined => {
+            const x = side === "left" ? sink.offset - w : sink.offset + sink.width, y = x + w;
+            if (x < lo || y > hi || st.some((s) => cross(x, y, s.a, s.b))) return undefined;
+            const next = side === "left" ? st.filter((s) => s.b <= x).sort((p, q) => q.b - p.b)[0] : st.filter((s) => s.a >= y).sort((p, q) => p.a - q.a)[0];
+            const free = side === "left" ? x - (next ? next.b : lo) : (next ? next.a : hi) - y;
+            // Cierra contra la punta de la fila o contra un aparato alto (nevera, torre). Junto a una estufa de piso, una lavadora u otro aparato bajo no: el mesón seguiría y la fila cambiaría.
+            if (next && (next.cab || next.top <= KITCHEN.baseHeight)) return undefined;
+            if (free < BOARD || free >= KITCHEN.minModule) return undefined;
+            const at = side === "left" ? x - BOARD : y, trial: World = { ...world, items: [...world.items] };
+            try { placeCabinet(trial, { roomId: room.id, wall: opts.wall, offset: x, name: spec.label, params: { width: w, height: spec.height, depth: spec.depth }, appliance: { type: "dishwasher" } }); } catch { /* se ensaya sin él */ }
+            const known = checkWorld(trial).map((i) => i.message);
+            try { placeCabinet(trial, { roomId: room.id, wall: opts.wall, offset: at, name: END_PANEL, params: { width: BOARD, height: KITCHEN.baseHeight, depth: FRONT, panelOnly: true } }); } catch { return undefined; }
+            const born = checkWorld(trial).filter((i) => { const k = known.indexOf(i.message); if (k >= 0) known.splice(k, 1); return k < 0; });
+            return born.some((i) => !END_PANEL_OK.includes(i.code)) ? undefined : at;
+          };
+          for (const side of [first, other(first)]) {
+            const at = withPanel(side);
+            if (at === undefined) continue;
+            a = side === "left" ? at + BOARD : sink.offset + sink.width;
+            fixed.push({ role: "panel", offset: at, width: BOARD });
+            notes.push(END_PANEL_NOTE);
+            break;
+          }
+        }
         if (a === undefined) skip("dishwasher", `Lavavajillas: sin colocar. Pide ${w} mm junto al lavaplatos y un mueble de ${KITCHEN.minModule} al otro lado, para apoyar el mesón. Hay ${L} mm a la izquierda del lavaplatos y ${R} a la derecha.`);
         else {
           appliances.push({ type: "dishwasher", name: spec.label, offset: a, elevation: 0, params: { width: w, height: spec.height, depth: spec.depth } });
           slots.push({ kind: "new", type: "dishwasher", name: spec.label, a, b: a + w, boxA: a, boxB: a + w, top: spec.height, reach: spec.depth });
+          if (fixed.some((f) => f.role === "panel")) capped = slots[slots.length - 1];
         }
       }
     }
@@ -682,7 +716,7 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
     const base = { height: KITCHEN.baseHeight, depth: KITCHEN.baseDepth, joinery: "minifix" as const, plinthHeight: PLINTH };
     const modules: KitchenModule[] = [];
     let plain = 0, turned = false, towerTurn = false, bare = false, gasOpen = false;
-    const isCook = (e?: typeof rowEls[number]) => !!e && (e.fixed ? e.fixed.role !== "sink" : e.slot.type === "range");
+    const isCook = (e?: typeof rowEls[number]) => !!e && (e.fixed ? e.fixed.role === "stove" || e.fixed.role === "oven" : e.slot.type === "range");
     /** Puertas del módulo que toca un aparato que sobresale: una sola, con la bisagra al otro lado; entre dos, ninguna. */
     const doorsFor = (w: number, touchL: boolean, touchR: boolean): Pick<CabinetParams, "doors" | "hingeSide"> => {
       if (touchL && touchR) { bare = true; return { doors: 0 }; }
@@ -690,7 +724,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       return touchL ? { doors: 1, hingeSide: "right" } : touchR ? { doors: 1 } : { doors: w <= 500 ? 1 : 2 };
     };
     // En una fila con aparatos, un punto de gas o de agua puede quedar donde no cabe su módulo, o al borde del relleno vecino: ese módulo se acomoda a él.
-    const service = slots.length || fixed.some((f) => f.role === "oven") ? wallPoints.filter((p) => (p.kind === "gas" || p.kind === "drain" || p.kind === "water") && (p.height ?? 0) < KITCHEN.baseHeight + COVER_UP) : [];
+    // El lavavajillas con su costado no corre ningún módulo de su punto: no cuenta.
+    const service = slots.some((s) => s !== capped) || fixed.some((f) => f.role === "oven") ? wallPoints.filter((p) => (p.kind === "gas" || p.kind === "drain" || p.kind === "water") && (p.height ?? 0) < KITCHEN.baseHeight + COVER_UP) : [];
     const over = (x: number, w: number, kinds: string[]) => service.filter((p) => kinds.includes(p.kind) && p.offset > x - COVER && p.offset < x + w + COVER);
     /** `stoveSide` dice de qué lado del tramo queda la estufa, para poner ahí la cajonera. */
     const fill = (start: number, end: number, stoveSide: "before" | "after" | null) => {
@@ -718,6 +753,8 @@ export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
       const f = e.fixed;
       if (f) modules.push(f.role === "sink"
         ? { name: "Bajo lavaplatos", role: "sink", offset: f.offset, elevation: 0, params: { ...base, width: f.width, doors: 2, shelves: 0 } }
+        // El costado: de pie, del piso al mesón y al ras de los frentes.
+        : f.role === "panel" ? { name: END_PANEL, role: "panel", offset: f.offset, elevation: 0, params: { width: f.width, height: KITCHEN.baseHeight, depth: FRONT, panelOnly: true } }
         // Abiertos: el del horno lleva el aparato dentro y el de la estufa deja la válvula de gas a la mano y ventilada.
         : f.role === "oven" ? { name: "Bajo horno", role: "oven", offset: f.offset, elevation: 0, params: { ...base, width: f.width, doors: 0, shelves: 0 } }
           : { name: "Bajo estufa", role: "stove", offset: f.offset, elevation: 0, params: { ...base, width: f.width, doors: 0, shelves: 1 } });
@@ -882,16 +919,17 @@ export function buildKitchen(world: World, opts: KitchenOptions): { plan: Kitche
 
 /** La cocina dicha en una frase por módulo. Con aparatos, la fila se dice de izquierda a derecha. */
 export function describeKitchen(plan: KitchenPlan): string[] {
-  const bases = plan.modules.filter((m) => m.role !== "upper" && m.role !== "tower"), uppers = plan.modules.filter((m) => m.role === "upper");
-  // La torre se dice una vez, por la caja de abajo, aunque sean dos o tres cajas.
-  const towers = plan.modules.filter((m) => m.role === "tower" && m.elevation === 0);
-  const tramos = bases.filter((m) => m.params.countertop).length;
-  const parts = [`${bases.length} bajo(s) con mesón ${tramos > 1 ? `en ${tramos} tramos` : "corrido"}`, ...(plan.appliances.length ? [`${plan.appliances.length} electrodoméstico(s)`] : []), ...(towers.length ? [`${towers.length} ${towers.length > 1 ? "torres" : "torre"}`] : []), ...(uppers.length ? [`${uppers.length} alto(s)`] : [])];
+  const bases = plan.modules.filter((m) => m.role !== "upper" && m.role !== "tower" && m.role !== "panel"), uppers = plan.modules.filter((m) => m.role === "upper");
+  // La torre se dice una vez, por la caja de abajo, aunque sean dos o tres cajas. El costado no es un bajo: se cuenta aparte.
+  const towers = plan.modules.filter((m) => m.role === "tower" && m.elevation === 0), panels = plan.modules.filter((m) => m.role === "panel");
+  const tramos = [...bases, ...panels].filter((m) => m.params.countertop).length;
+  const parts = [`${bases.length} bajo(s) con mesón ${tramos > 1 ? `en ${tramos} tramos` : "corrido"}`, ...(panels.length ? [`${panels.length} ${panels.length > 1 ? "costados" : "costado"}`] : []), ...(plan.appliances.length ? [`${plan.appliances.length} electrodoméstico(s)`] : []), ...(towers.length ? [`${towers.length} ${towers.length > 1 ? "torres" : "torre"}`] : []), ...(uppers.length ? [`${uppers.length} alto(s)`] : [])];
   // El horno no sale aparte: va en el paréntesis de su mueble o de su torre.
   const housed = (m: KitchenModule) => plan.appliances.find((a) => a.elevation > 0 && a.offset >= m.offset && a.offset + a.params.width <= m.offset + m.params.width);
   const row = [
     ...bases.map((m) => ({ at: m.offset, text: `${m.name} ${m.params.width}${housed(m) ? ` (con ${housed(m)!.name})` : ""}` })),
     ...towers.map((m) => ({ at: m.offset, text: `${TOWER_NAME} ${m.params.width}${housed(m) ? ` (con ${housed(m)!.name})` : ""}` })),
+    ...panels.map((m) => ({ at: m.offset, text: `Costado ${m.params.width}` })),
     ...plan.appliances.filter((a) => ![...bases, ...towers].some((m) => housed(m) === a)).map((a) => ({ at: a.offset, text: `${a.name} ${a.params.width}${a.existingId ? " (ya estaba)" : ""}` })),
   ].sort((x, y) => x.at - y.at);
   // Tomas nuevas: la de cada aparato con su sitio y su altura, y las del mesón juntas.

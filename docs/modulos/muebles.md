@@ -185,7 +185,7 @@ Cómo decide:
 1. **Usa lo que ya hay en el muro.** El módulo del lavaplatos (80 cm, de puertas y sin repisa) se centra sobre su desagüe. El de la estufa (60 cm, abierto para que la válvula quede a la mano) se centra sobre el punto de gas. Por eso conviene poner primero "punto de lavaplatos" y "punto de gas". Un electrodoméstico que ya esté apoyado en ese muro se queda donde está: la cocina lo rodea, no lo mueve ni lo repite.
 2. **Electrodomésticos**, si los pides:
    - La **nevera** va en una punta de la cocina, con 25 mm de aire a cada lado. No lleva mesón encima. Si la cocina lleva altos, sobre ella va su mueble puente.
-   - El **lavavajillas** va pegado al módulo del lavaplatos, bajo el mesón y con un mueble a cada lado.
+   - El **lavavajillas** va pegado al módulo del lavaplatos, bajo el mesón y con un mueble a cada lado. Si en ningún lado queda ese mueble porque ahí termina la fila, va en la punta con un costado de remate. Ver "Costado de remate".
    - El **horno** va dentro de un mueble propio de 60 cm, "Bajo horno", junto al módulo de la estufa. Si en la fila no hay punto de gas, ese mueble es la zona de cocción: va lejos del lavaplatos y de la nevera, y la estufa eléctrica o de inducción va encima. Ver "Horno sin punto de gas".
    - El **horno de torre** va en una torre de 60 cm junto a la nevera, con el horno a la altura de la vista. Ver "Horno de torre".
    - La **estufa de piso** va sobre el punto de gas, en lugar del módulo de la estufa.
@@ -235,15 +235,31 @@ La nevera sale de 1750 mm de alto. Se le puede decir otro, de 1400 a 2100 mm: "c
 
 **La punta de la nevera.** Va en la que pidas. Si no dices nada, la escoge Handy: del lado del lavaplatos y lejos de la estufa, para que queden en fila nevera, lavaplatos y estufa. Sin puntos en el muro va a la izquierda, salvo que solo a la derecha haya una toma a menos de un metro. Si la punta escogida no sirve, prueba la otra y lo cuenta: "Nevera: a la derecha, queda a menos de 30 cm de la estufa. Va a la izquierda."
 
-**Cuando algo no cabe.** El aparato se queda sin colocar, la cocina sale sin él y la respuesta trae el motivo con sus medidas. Por ejemplo, en un muro de 2,4 m con el punto de lavaplatos en el centro, "cocina con nevera y lavavajillas" coloca la nevera y dice: "Lavavajillas: sin colocar. Pide 600 mm junto al lavaplatos y un mueble de 300 al otro lado, para apoyar el mesón. Hay 125 mm a la izquierda del lavaplatos y 725 a la derecha."
+**Cuando algo no cabe.** El aparato se queda sin colocar, la cocina sale sin él y la respuesta trae el motivo con sus medidas. Por ejemplo, en un muro de 2,29 m con el punto de lavaplatos a 1,2 m de la izquierda, "cocina con nevera y lavavajillas" coloca la nevera y dice: "Lavavajillas: sin colocar. Pide 600 mm junto al lavaplatos y un mueble de 300 al otro lado, para apoyar el mesón. Hay 615 mm a la izquierda del lavaplatos y 125 a la derecha." Después del lavavajillas quedarían 15 mm, y el costado de remate mide 18.
 
 | Aparato | Se queda sin colocar si |
 | --- | --- |
 | Nevera | El cuarto es más bajo que ella: 1,75 m, o el alto que le digas. La cocina quedaría sin un mueble de 30 cm. O ninguna punta sirve: hay una ventana, una puerta, una columna u otro mueble; queda encima de un punto de agua o de gas; tapa un interruptor; queda a menos de 15 cm del lavaplatos o a menos de 30 cm de la estufa, también de una estufa de piso que ya estaba pegada a la cocina; o le quita el sitio al módulo del lavaplatos o al de la estufa |
-| Lavavajillas | No hay punto de lavaplatos en el tramo. O no cabe junto al lavaplatos con un mueble al otro lado: por eso nunca queda en la punta de la cocina |
+| Lavavajillas | No hay punto de lavaplatos en el tramo. O no cabe junto al lavaplatos con un mueble al otro lado, ni en la punta con su costado de remate: no le quedan 18 mm para el tablero, lo siguiente es un aparato bajo como una estufa de piso o una lavadora, o el costado nacería con un aviso |
 | Horno | Con punto de gas en la fila: no salió el módulo de la estufa, o no hay 60 cm libres a su lado. Sin punto de gas: no hay un tramo libre donde quepan sus 60 cm a 30 cm o más del lavaplatos y de la nevera, o en todos los sitios donde cabe algo del cuarto queda a menos de 80 cm de su puerta. O hay una estufa de piso, que ya trae horno: la que pediste, o una que ya estaba en la fila o pegada a ella. Sin punto de gas en la fila, también la que pediste y ya estaba en el muro, aunque quede lejos |
 | Estufa de piso | No hay punto de gas en el tramo. No cabe sobre él: si la pediste más ancha de 60 cm, queda "Bajo estufa" en su lugar. O la cocina quedaría sin ningún mueble |
 | Horno de torre | El cuarto es más bajo que la torre. No queda un mueble de 30 cm a su lado. O ninguna punta sirve: ver "Horno de torre". Con una estufa de piso sobra, como el horno bajo |
+
+**Costado de remate.** Cuando el lavavajillas no cabe junto al lavaplatos con un mueble de 30 cm al otro lado, porque ahí termina la fila, va en la punta con un costado de remate: un tablero de melamina de 18 mm, de pie contra el muro, que cierra la punta, tapa el costado del aparato y sostiene el mesón.
+
+- Primero se prueba como siempre, en los dos lados. Si sale, nada cambia. Solo si no sale en ningún lado se prueba con costado, en el mismo orden de lados: el contrario a la estufa; sin estufa, el de menos espacio libre.
+- El lavavajillas va pegado al módulo del lavaplatos y el costado justo después de él. Vale si lo que queda hasta lo siguiente es menos de 30 cm, y lo siguiente es la punta de la fila o un aparato alto: una nevera, nueva o que ya estaba, o la torre. Ese sobrante es un remate con su regleta, como siempre. Junto a una estufa de piso, una lavadora, una secadora u otro aparato bajo no se pone: el mesón seguiría por encima, o la cajonera de la estufa cambiaría de lado. Queda el motivo de siempre.
+- El costado mide 18 mm a lo largo del muro, 882 de alto (lo que queda bajo el mesón) y 618 de fondo, al ras de los frentes. Lleva canto en el frente. Es un mueble más de la fila, "Costado de remate": el mesón cubre el lavavajillas y termina sobre él.
+- Lo demás no se mueve: los otros módulos, la nevera, la torre, el horno, la estufa y los altos quedan donde quedaban sin el lavavajillas. La toma del lavavajillas, si se piden las tomas, sale como siempre.
+- Se ensaya antes de ponerlo: si nacería con un aviso que no sea el de no perforar o el de una puerta que no abre del todo (por ejemplo, frente a una puerta del muro vecino), no se pone y queda el motivo de siempre.
+- La respuesta lo cuenta aparte de los bajos: "1 costado" y, en la fila, "Costado 18". Y trae una nota: "Costado de remate: cierra la punta junto al lavavajillas y sostiene el mesón. Va del mismo tablero, fijado al piso con dos escuadras."
+- Entra al despiece y al precio con dos escuadras de 40 mm, sus tornillos y dos tornillos para el mesón. Su manual dice en un paso cómo se fija al piso. Seleccionado, es un solo tablero: se mueve, se quita o se le pide "¿cómo se arma?"; no lleva puertas, cajones ni repisas.
+
+Por ejemplo, en un muro de 1,6 m con "punto de lavaplatos a 1,1 m de la izquierda", "cocina con lavavajillas" da:
+
+> Cocina de 1600 mm en el muro norte, desde 0 mm de la izquierda: 1 bajo(s) con mesón corrido, 1 costado, 1 electrodoméstico(s) y 2 alto(s). De izquierda a derecha: Costado 18 · Lavavajillas 600 · Bajo lavaplatos 800.
+
+El lavaplatos va de 700 a 1500, el lavavajillas de 100 a 700 y el costado de 82 a 100. Queda un remate de 82 mm contra el muro. Antes, la misma orden salía sin lavavajillas: "Hay 700 mm a la izquierda del lavaplatos y 100 a la derecha". Con el lavaplatos a 3,5 m en un muro de 4 m no cambia nada: a la izquierda cabe con sus bajos, como siempre.
 
 **Qué va primero.** El orden es siempre el mismo. Primero se acomodan los módulos del lavaplatos y de la estufa sobre sus puntos. Después los aparatos: nevera, estufa de piso, lavavajillas y horno. La nevera, el lavavajillas y el horno no les quitan el sitio a esos módulos. El horno de torre va justo después de la nevera: los módulos del lavaplatos y de la estufa se acomodan en lo que queda, y la torre no les quita el sitio. Y el horno, que va de último, no mueve la nevera ni el lavavajillas.
 
@@ -511,7 +527,8 @@ Es un punto de partida, no un diseño cerrado.
 - Sin punto de gas, el sitio de la zona de cocción sale de las reglas de lado, no de lo que hay arriba: puede quedar bajo una ventana. Entonces ahí no va campana de pared, aunque la nota diga que quedó libre para ella.
 - El horno no mira si el muro de enfrente queda a menos de 800 mm de su puerta: en un cuarto angosto el aviso de espacio al frente sale igual.
 - "estufa … con horno" es una estufa de piso: "cocina con estufa eléctrica con horno" la lee así y pide un punto de gas. Para una cocina eléctrica di "cocina con horno y estufa eléctrica" o "cocina con estufa eléctrica y horno".
-- El lavavajillas pide un mueble a cada lado: no puede ir en la punta, y en un muro corto puede quedar sin colocar.
+- El lavavajillas va en la punta solo con su costado de remate, y solo si en ningún lado cabe con un mueble al otro lado. En un muro corto todavía puede quedar sin colocar: si después de él no quedan 18 mm, si lo siguiente es una estufa de piso, una lavadora, una secadora u otro aparato bajo, o si el costado quedaría frente a una puerta del muro vecino, tapando algo o montado en otro mueble.
+- El costado de remate es solo para el lavavajillas en la punta, o junto a una nevera o a la torre. Las demás puntas, los costados junto a otros aparatos y los costados vistos de los altos siguen sin hacerse.
 - Para quitar el puente hay que nombrarlo: "sin puente". "cocina con nevera, sin mueble encima" se lee como un mueble suelto y no arma la cocina.
 - El mueble puente es un alto a la medida de la nevera. No lleva costados hasta el piso ni puertas que abran hacia arriba, y no envuelve el fondo de la nevera.
 - La altura del puente sale del alto de la nevera: 1750 mm si no dices otro. Mide la tuya antes de mandar a cortar.

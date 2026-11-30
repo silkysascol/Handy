@@ -44,6 +44,11 @@ export interface CabinetParams {
   countertop?: CountertopOptions;
   /** El módulo va bajo el mesón corrido de un vecino: su cuerpo baja el espesor del tablero y no lleva cubierta propia. */
   underCountertop?: boolean;
+  /**
+   * Costado de remate: un solo tablero de pie que cierra la punta de una fila de bajos y sostiene el mesón.
+   * Su ancho es el espesor del tablero; no lleva caja, fondo, puertas, cajones ni repisas. Se fija al piso con dos escuadras.
+   */
+  panelOnly?: boolean;
   materialId?: string;
   backMaterialId?: string;
   edgeMaterialId?: string;
@@ -120,6 +125,7 @@ const DEFAULT_MATERIALS: Material[] = [
  * bibliotecas, closets, cajoneras y módulos de cocina.
  */
 export function generateCabinet(params: CabinetParams): FurnitureModel {
+  if (params.panelOnly) return generateEndPanel(params);
   const t = params.boardThickness ?? 18;
   const tb = params.backThickness ?? 3;
   const { width: W, depth: D } = params;
@@ -315,21 +321,7 @@ export function generateCabinet(params: CabinetParams): FurnitureModel {
   if (plinth > 0) hardware.push({ id: "leveling-foot", name: "Pata niveladora", qty: W > 1200 ? 6 : 4, category: "foot" });
 
   if (params.countertop) {
-    const c = params.countertop;
-    const frontT = doors > 0 || drawers > 0 ? t : 0;
-    const depth = D + frontT + (c.overhang ?? 20);
-    // Un mesón corrido arranca en este módulo y sigue sobre los vecinos de su derecha.
-    const span = Math.max(W, c.span ?? W);
-    if (c.cornerRadius) assertCornerRadius(c.cornerRadius, span, depth);
-    const all = !!c.roundAll;
-    panels.push({
-      id: "countertop", name: span > W ? "Mesón corrido" : "Cubierta", height: span, width: depth, thickness: t, materialId, qty: 1, grain: "along-height",
-      // "right" es el canto del frente y "left" el de atrás, que solo se enchapa si el mueble va suelto.
-      edgeBanding: { top: true, bottom: true, left: all, right: true }, edgeMaterialId,
-      placement: { x: 0, y: H, z: 0, normal: "y" },
-      ...(c.cornerRadius ? { cornerRadius: c.cornerRadius, roundedCorners: all ? "all" as const : "front" as const } : {}),
-      notes: `Vuela ${c.overhang ?? 20} mm del frente. Se fija desde adentro, por el techo del mueble.${c.cornerRadius ? ` Redondear ${all ? "las 4 esquinas" : "las 2 esquinas del frente"} a R${c.cornerRadius} después del corte.` : ""}`,
-    });
+    panels.push(countertopPanel(params.countertop, W, D + (doors > 0 || drawers > 0 ? t : 0), H, t, materialId, edgeMaterialId, "Se fija desde adentro, por el techo del mueble."));
     hardware.push({ id: "countertop-screw", name: "Tornillo 4 x 30 mm para fijar la cubierta", qty: Math.max(4, Math.ceil(W / 300) * 2), category: "screw" });
   }
   // Un mismo herraje puede venir de varias partes (tiradores de puertas y de cajones): se suma.
@@ -349,6 +341,64 @@ export function generateCabinet(params: CabinetParams): FurnitureModel {
     hardware: [...merged.values()],
     materials: DEFAULT_MATERIALS,
     fixtures: fixtures.length ? fixtures : undefined,
+    meta: { generator: "cabinet", params },
+  };
+}
+
+/** La cubierta sobre un mueble de ancho `W`, con su cara de abajo a `H` del piso. `front` es el fondo hasta el plano de los frentes. */
+function countertopPanel(c: CountertopOptions, W: number, front: number, H: number, t: number, materialId: string, edgeMaterialId: string, fixing: string): Panel {
+  const depth = front + (c.overhang ?? 20);
+  // Un mesón corrido arranca en este módulo y sigue sobre los vecinos de su derecha.
+  const span = Math.max(W, c.span ?? W);
+  if (c.cornerRadius) assertCornerRadius(c.cornerRadius, span, depth);
+  const all = !!c.roundAll;
+  return {
+    id: "countertop", name: span > W ? "Mesón corrido" : "Cubierta", height: span, width: depth, thickness: t, materialId, qty: 1, grain: "along-height",
+    // "right" es el canto del frente y "left" el de atrás, que solo se enchapa si el mueble va suelto.
+    edgeBanding: { top: true, bottom: true, left: all, right: true }, edgeMaterialId,
+    placement: { x: 0, y: H, z: 0, normal: "y" },
+    ...(c.cornerRadius ? { cornerRadius: c.cornerRadius, roundedCorners: all ? "all" as const : "front" as const } : {}),
+    notes: `Vuela ${c.overhang ?? 20} mm del frente. ${fixing}${c.cornerRadius ? ` Redondear ${all ? "las 4 esquinas" : "las 2 esquinas del frente"} a R${c.cornerRadius} después del corte.` : ""}`,
+  };
+}
+
+/** Lo que dice el error cuando a un costado de remate se le pide algo de un mueble de caja. */
+export const END_PANEL_PARTS = "Un costado de remate es un solo tablero: no lleva puertas, cajones, repisas, divisiones, barra ni zócalo.";
+
+/**
+ * Costado de remate: un tablero de pie, contra el muro, que cierra la punta de una fila de bajos, tapa el costado de un aparato y sostiene el mesón.
+ * Mide de ancho lo que mide el tablero. Con mesón encima, su alto baja el espesor del mesón, como el de un bajo. Va con su canto del frente enchapado,
+ * dos escuadras para fijarlo al piso, sus tornillos, y dos tornillos para el mesón.
+ */
+function generateEndPanel(params: CabinetParams): FurnitureModel {
+  const t = params.boardThickness ?? 18;
+  const { width: W, depth: D } = params;
+  const H = params.height - (params.countertop || params.underCountertop ? t : 0);
+  if (W !== t) throw new Error(`Un costado de remate es un solo tablero: mide ${t} mm de ancho, lo que mide el tablero. Pediste ${W}.`);
+  if (params.doors || params.drawers || params.shelves || params.dividers || params.hangingBar || params.plinthHeight) throw new Error(END_PANEL_PARTS);
+  if (H < 100 || D < 100) throw new Error("Medidas inválidas: un costado de remate mide al menos 100 mm de alto y de fondo.");
+  const materialId = params.materialId ?? DEFAULT_MATERIALS[0].id;
+  const edgeMaterialId = params.edgeMaterialId ?? DEFAULT_MATERIALS[2].id;
+  const panels: Panel[] = [{
+    id: "end-panel", name: "Costado de remate", height: H, width: D, thickness: t, materialId, qty: 1, grain: "along-height",
+    edgeBanding: { top: false, bottom: false, left: false, right: true }, edgeMaterialId, placement: { x: 0, y: 0, z: 0, normal: "x" },
+    notes: "Canto enchapado al frente. Va de pie contra el muro, a ras de los frentes de los bajos.",
+  }];
+  if (params.countertop) panels.push(countertopPanel(params.countertop, W, D, H, t, materialId, edgeMaterialId, "Sobre el costado se fija con dos tornillos en diagonal."));
+  const hardware: HardwareItem[] = [
+    { id: "angle-bracket", name: "Escuadra metálica de 40 mm", qty: 2, category: "bracket" },
+    { id: "bracket-screw", name: "Tornillo 3,5 x 16 mm para las escuadras", qty: 4, category: "screw" },
+    { id: "countertop-screw", name: "Tornillo 4 x 30 mm para fijar el mesón al costado", qty: 2, category: "screw" },
+  ];
+  return {
+    id: `end-panel-${D}x${params.height}`,
+    name: params.name ?? "Costado de remate",
+    dims: { width: W, height: params.height, depth: D },
+    // Sin uniones de caja: las escuadras van por la cara que no se ve.
+    joinery: params.joinery ?? "minifix",
+    panels,
+    hardware,
+    materials: DEFAULT_MATERIALS,
     meta: { generator: "cabinet", params },
   };
 }

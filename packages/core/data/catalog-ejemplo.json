@@ -130,6 +130,14 @@
       "packSize": 100
     },
     {
+      "sku": "ESC-40",
+      "category": "bracket",
+      "name": "Escuadra metálica 40 mm",
+      "price": 0.35,
+      "currency": "USD",
+      "unit": "unit"
+    },
+    {
       "sku": "PATA-NIV",
       "category": "foot",
       "name": "Pata niveladora 100 mm",

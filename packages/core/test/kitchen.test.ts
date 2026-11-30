@@ -283,18 +283,24 @@ describe("cocina con electrodomésticos", () => {
   });
 
   it("lo que no cabe no detiene la orden: lo dice con los números y la cocina sale", () => {
-    // Muro corto: no hay sitio para el lavavajillas con un mueble a cada lado.
+    // Muro corto: no hay sitio para el lavavajillas con un mueble a cada lado. Va en la punta, con su costado de remate (ver kitchen-endpanel.test.ts).
     const { w, room, o } = kitchen(2400);
     addFixture(w, room.id, "lavaplatos", "north", 1200);
     const { plan } = buildKitchen(w, { ...o, appliances: T("fridge", "dishwasher") });
-    expect(widths(w, 0)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Bajo 1", 1675, 725]]);
-    expect(named(w, "Bajo lavaplatos").params.countertop).toEqual({ span: 1525 });
+    expect(widths(w, 0)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Lavavajillas", 1675, 600], ["Costado de remate", 2275, 18]]);
+    expect(named(w, "Bajo lavaplatos").params.countertop).toEqual({ span: 1418 });
     expect(widths(w, 1500)).toEqual([["Alto 1", 750, 550], ["Alto 2", 1300, 550], ["Alto 3", 1850, 550]]);
     expect(named(w, "Alto 1").params).toMatchObject({ doors: 1, hingeSide: "right" });
-    expect(plan.appliances.map((a) => a.type)).toEqual(["fridge"]);
-    expect(plan.skipped[0].reason).toBe("Lavavajillas: sin colocar. Pide 600 mm junto al lavaplatos y un mueble de 300 al otro lado, para apoyar el mesón. Hay 125 mm a la izquierda del lavaplatos y 725 a la derecha.");
+    expect(plan.appliances.map((a) => a.type)).toEqual(["fridge", "dishwasher"]);
     expect(plan.notes.join(" ")).toContain("Queda un remate de 125 mm a 750 mm de la izquierda");
     expect(issues(w, /motion-collision/).filter((i) => /choca con Nevera/.test(i.message))).toEqual([]);
+    // Un poco más corto, ni con costado: después del lavavajillas quedan 15 mm y el tablero mide 18. La cocina sale sin él y lo dice con los números.
+    const shorter = kitchen(2290);
+    addFixture(shorter.w, shorter.room.id, "lavaplatos", "north", 1200);
+    const cut = buildKitchen(shorter.w, { ...shorter.o, appliances: T("fridge", "dishwasher") }).plan;
+    expect(widths(shorter.w, 0)).toEqual([["Bajo 1", 0, 615], ["Bajo lavaplatos", 615, 800], ["Nevera", 1565, 700]]);
+    expect(cut.appliances.map((a) => a.type)).toEqual(["fridge"]);
+    expect(cut.skipped[0].reason).toBe("Lavavajillas: sin colocar. Pide 600 mm junto al lavaplatos y un mueble de 300 al otro lado, para apoyar el mesón. Hay 615 mm a la izquierda del lavaplatos y 125 a la derecha.");
 
     // Cuarto bajo: la nevera no entra, pero no tumba la orden.
     const low = kitchen(3000, 1700);
@@ -721,10 +727,12 @@ describe("cocina con electrodomésticos", () => {
     const { w, room, o } = kitchen();
     addFixture(w, room.id, "lavaplatos", "north", 1200);
     addFixture(w, room.id, "estufa", "north", 2000);
+    // Del lado de la estufa no cabe; del otro, va en la punta con su costado de remate, sin tocar la estufa.
     const { plan } = buildKitchen(w, { ...o, uppers: false, appliances: T("dishwasher") });
     expect(issues(w, /items-overlap/)).toEqual([]);
-    expect(plan.skipped.map((s) => s.type)).toEqual(["dishwasher"]);
-    expect(plan.appliances).toEqual([]);
+    expect(plan.skipped).toEqual([]);
+    expect(plan.appliances.map((a) => [a.type, a.offset])).toEqual([["dishwasher", 200]]);
+    expect(widths(w, 0).slice(0, 4)).toEqual([["Costado de remate", 182, 18], ["Lavavajillas", 200, 600], ["Bajo lavaplatos", 800, 800], ["Bajo estufa", 1700, 600]]);
   });
 
   it("el punto detrás de una lavadora en medio de la fila no es el del lavaplatos", () => {

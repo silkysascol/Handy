@@ -1055,6 +1055,83 @@ test("horno de torre: tres cajas junto a la nevera con el horno en la del medio,
   assert.deepEqual(((await h.world()).rooms.find((r) => r.id === room.id).points ?? []).map((p) => p.kind), ["water", "drain", "gas"]);
 });
 
+test("costado de remate: el lavavajillas en la punta lleva un tablero que cierra y sostiene el mesón; se ve, se selecciona, entra al precio y Deshacer se lo lleva", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 1,6 x 3 m al oeste del dormitorio"), /Cocineta: 1600 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  /** Espera a que el precio de la esquina sea el del mundo de ahora, y devuelve lo de los muebles. */
+  const furniture = async () => {
+    const n = (await h.world()).items.length;
+    await h.page.waitForFunction((items) => new RegExp(`(^|\\D)${items} mueble\\(s\\)`).test(document.getElementById("price-sub").textContent), n);
+    return h.page.evaluate(() => window.__handy.getQuote().groups.furniture);
+  };
+  await sel(north); await h.say("punto de lavaplatos a 1,1 m de la izquierda");
+
+  // La orden de siempre, que está entre los ejemplos del muro. El lavaplatos queda cerca de la punta: el lavavajillas va a su izquierda, con el costado.
+  await sel(north); await hush();
+  assert.equal(await h.page.locator(".ex", { hasText: /^cocina con lavavajillas$/ }).count(), 1);
+  const said = await h.say("cocina con lavavajillas");
+  assert.match(said, /^Cocina de 1600 mm en el muro norte, desde 0 mm de la izquierda: 1 bajo\(s\) con mesón corrido, 1 costado, 1 electrodoméstico\(s\) y 2 alto\(s\)\. De izquierda a derecha: Costado 18 · Lavavajillas 600 · Bajo lavaplatos 800\./);
+  assert.match(said, /Costado de remate: cierra la punta junto al lavavajillas y sostiene el mesón\. Va del mismo tablero, fijado al piso con dos escuadras\. Queda un remate de 82 mm a 0 mm de la izquierda/);
+  assert.doesNotMatch(said, /Lavavajillas: sin colocar/);
+  await hush();
+  const items = await mine();
+  const panel = items.find((i) => i.name === "Costado de remate");
+  assert.deepEqual([panel.kind, panel.wall, panel.offset, panel.elevation, panel.params], ["cabinet", "north", 82, 0, { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418 } }]);
+  assert.deepEqual(items.filter((i) => i.elevation === 0).sort((a, b) => a.offset - b.offset).map((i) => [i.name, i.offset, i.params.width]), [["Costado de remate", 82, 18], ["Lavavajillas", 100, 600], ["Bajo lavaplatos", 700, 800]]);
+  assert.ok(app.readWorld().items.some((i) => i.id === panel.id), "el costado debía guardarse en el archivo");
+  // Nada se solapa ni tapa un punto.
+  await sel({ kind: "room", roomId: room.id });
+  assert.doesNotMatch(await h.page.evaluate(() => document.getElementById("props").textContent + document.getElementById("issues").textContent), /Costado de remate (y .* se solapan|tapa|se mete)/);
+
+  // Se selecciona en la lista y en la vista 3D, y el panel lo muestra como un solo tablero, con lo que tiene sentido pedirle.
+  await h.pick("Costado de remate");
+  assert.deepEqual(await h.selection(), { kind: "item", itemId: panel.id });
+  const props = await h.page.textContent("#props");
+  assert.match(props, /costado de remate · un solo tablero/);
+  assert.match(props, /18 × 900 × 618/);
+  assert.doesNotMatch(props, /Puertas|Repisas|Zócalo/);
+  assert.deepEqual(await h.page.locator("#props .ex").allTextContents(), ["¿cómo se arma?", "quítalo"]);
+  const front = await h.page.evaluate(() => window.__handy.selectionScreen());
+  await sel({ kind: "world" });
+  let hit = false;
+  for (let dx = 0; dx <= 8 && !hit; dx++) for (const sx of dx ? [-1, 1] : [1]) {
+    await h.page.mouse.click(front.x + sx * dx, front.y);
+    const s = await h.selection();
+    if (s.kind === "item" && s.itemId === panel.id) { hit = true; break; }
+  }
+  assert.ok(hit, "un clic en el frente del costado debía seleccionarlo");
+  // Pedirle puertas no cambia nada y dice por qué.
+  assert.match(await h.say("2 puertas"), /es un solo tablero: no lleva puertas/);
+  assert.deepEqual((await mine()).find((i) => i.id === panel.id).params, panel.params);
+  // Su manual dice cómo se fija.
+  await h.say("¿cómo se arma?");
+  await h.page.waitForFunction(() => /Fija el costado de remate/.test(document.body.textContent));
+  await h.page.keyboard.press("Escape");
+
+  // Entra al precio: sin él, los muebles cuestan menos.
+  const whole = await furniture();
+  assert.ok(whole > 0);
+  await sel({ kind: "item", itemId: panel.id });
+  await h.say("quítalo");
+  await h.page.waitForFunction((id) => !window.__handy.getWorld().items.some((i) => i.id === id), panel.id);
+  assert.ok(await furniture() < whole, "el costado debía entrar al precio");
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.some((i) => i.id === id), panel.id);
+  assert.equal(await furniture(), whole);
+
+  // Deshacer la cocina se lleva el costado con todo lo demás. Los puntos siguen ahí.
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  assert.equal(app.readWorld().items.filter((i) => i.roomId === room.id).length, 0);
+  assert.equal(await h.page.locator(".node", { hasText: "Costado de remate" }).count(), 0);
+  assert.deepEqual(((await h.world()).rooms.find((r) => r.id === room.id).points ?? []).map((p) => p.kind), ["water", "drain"]);
+});
+
 test("electrodomésticos: se colocan por nombre, avisan de conexiones y espacio, y reemplazan un mueble", async ({ h }) => {
   await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
   assert.match(await h.say("lavandería de 3 x 2 m"), /Lavandería/);
