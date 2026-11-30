@@ -3,7 +3,7 @@ import { defaultFloorSpec, planFloor, type FloorSpec } from "./flooring.js";
 import type { FrameOptions } from "./generators/frame.js";
 import { profileBySide } from "./profiles.js";
 import { compassName, setSite } from "./sun.js";
-import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type KitchenApplianceOption, type KitchenApplianceType, type KitchenCornerOption, type KitchenOptions } from "./kitchen.js";
+import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type KitchenApplianceOption, type KitchenApplianceType, type KitchenCornerOption, type KitchenIslandOption, type KitchenOptions } from "./kitchen.js";
 import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
@@ -189,7 +189,8 @@ export function runCommand(world: World, selection: Selection, text: string): Co
   }
 }
 
-function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t: string): CommandResult {
+/** `island`: si "cocina con isla" pide la cocina con su isla. Desde la habitación no: ahí la isla es el mueble suelto de siempre. */
+function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t: string, island = true): CommandResult {
   const room = getRoom(world, sel.roomId);
   const len = wallLength(room, sel.wall);
   const anchor = parseAnchor(t);
@@ -218,10 +219,12 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
     return { ok: true, understood: true, select: { kind: "item", itemId: item.id }, message: `${item.name} de ${width} x ${height} x ${depth} mm en ${meta.profile}, ${String(meta.steelKg).replace(".", ",")} kg de acero, ${where(gap, offset, anchor)}.` };
   }
 
-  // Cocina por módulos sobre este muro: "cocina", "cocina de 3 m a 20 cm de la izquierda", "cocina sin altos", "cocina con nevera y lavavajillas"
-  if (isKitchenOrder(t)) {
+  // Cocina por módulos sobre este muro: "cocina", "cocina de 3 m a 20 cm de la izquierda", "cocina sin altos", "cocina con nevera y lavavajillas", "cocina con isla".
+  // La isla se aparta antes que nada: sin ella, "cocina con isla" sería un mueble suelto llamado Isla. Con tres medidas ("cocina con isla de 180 x 90 x 60") lo sigue siendo.
+  const isle = island ? kitchenIsland(t) : { rest: t };
+  if (isKitchenOrder(isle.rest)) {
     // Las palabras del puente y las de tomas se apartan primero: lo demás de la orden se lee igual con ellas que sin ellas.
-    const span = kitchenBridge(t);
+    const span = kitchenBridge(isle.rest);
     const { outlets, counted, unread, rest: said0 } = kitchenOutlets(span.rest);
     // "en L" y lo que la acompaña (la esquina y los dos largos) se apartan: lo demás se lee como en la cocina en línea.
     const { corner, main, rest, error } = kitchenCorner(said0, sel.wall);
@@ -232,10 +235,10 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
     // Un "ancho" de nevera que solo puede ser un alto ("nevera de 1,85 m") no se arma: la respuesta enseña cómo decir el alto.
     const tallWidth = ask.appliances.find((a) => a.type === "fridge" && a.height === undefined && a.width !== undefined && a.width >= 1400 && a.width <= 2100)?.width;
     if (tallWidth !== undefined) return fail(`Nevera: el ancho va de 500 a 1000 mm; pediste ${tallWidth}. ¿Es el alto? Di "nevera de ${tallWidth % 10 ? `${tallWidth} mm` : `${tallWidth / 10} cm`} de alto".`);
-    const opts: KitchenOptions = { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: main ?? kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets, bridge: span.bridge, ...(corner ? { corner } : {}) };
+    const opts: KitchenOptions = { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: main ?? kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets, bridge: span.bridge, ...(corner ? { corner } : {}), ...(isle.island ? { island: isle.island } : {}) };
     // Una estufa eléctrica nombrada sin el horno no marca dónde se cocina. Si al pedir también el horno su mueble saldría como zona de cocción, la respuesta lo dice. Se ensaya antes de armar, sobre el mundo de ahora.
     const electric = namesElectricStove(rest) && !ask.appliances.some((a) => a.type === "oven" || a.type === "range");
-    const hint = electric && (() => { try { const plan = planKitchen(world, { ...opts, appliances: [...ask.appliances, { type: "oven" }] }), trial = [...plan.modules, ...(plan.turn?.modules ?? [])]; return trial.some((m) => m.role === "oven") && !trial.some((m) => m.role === "stove"); } catch { return false; } })();
+    const hint = electric && (() => { try { const plan = planKitchen(world, { ...opts, island: undefined, appliances: [...ask.appliances, { type: "oven" }] }), trial = [...plan.modules, ...(plan.turn?.modules ?? [])]; return trial.some((m) => m.role === "oven") && !trial.some((m) => m.role === "stove"); } catch { return false; } })();
     const { plan, items } = buildKitchen(world, opts);
     const said = describeKitchen(plan).join(" ") + (ask.others ? ` ${KITCHEN_OTHERS}` : "") + (counted ? ` ${OUTLET_COUNT_NOTE}` : "") + (hint ? ` ${COOK_HINT}` : "");
     // Los muebles van primero: queda seleccionado el primer módulo, como siempre. Si la orden nombró tomas y no se leyeron como pedido, la respuesta enseña cómo pedirlas.
@@ -694,6 +697,42 @@ function kitchenBridge(t: string): { bridge: boolean; rest: string } {
   return { bridge: !denied, rest: (t.slice(0, at) + plain).replace(/\s+/g, " ").trim() };
 }
 
+/** La isla de la cocina: "isla", "una isla", "isla central", con su ancho ("isla de 1,8 m", "isla de 180 cm de largo") y su pasillo ("y pasillo de 1,1 m", ", pasillo de 110 cm"). */
+const ISLAND_AISLE = String.raw`(?:,| y| e| con)(?: con)?(?: (?:un|el|su))? pasillo(?: de trabajo)?(?: de)? ${NUM}(?!\.?\d) ?${UNIT}`;
+const KITCHEN_ISLAND = new RegExp(String.raw`(?:,? ?\b(?:y|e|con|mas)(?: (?:tambien|ademas))?(?: con)?)? (?:una |la |su )?isla(?: central| al centro| en el centro| en medio)?(?: de ${NUM}(?!\.?\d) ?${UNIT}(?: de (?:ancho|largo))?)?(?:${ISLAND_AISLE})?(?![a-z])`);
+/** El pasillo dicho en otro sitio de la orden, no pegado a la isla: "cocina con nevera, pasillo de 1,2 m e isla", "cocina con isla y nevera, pasillo de 1,2 m". */
+const KITCHEN_AISLE = new RegExp(String.raw`(?:,? ?\b(?:y|e|con)(?: con)?|,)(?: (?:un|el|su))? pasillo(?: de trabajo)?(?: de)? ${NUM}(?!\.?\d) ?${UNIT}(?![a-z])`);
+/** Lo que es de la isla misma: desde "isla" hasta el siguiente conector. Las medidas de un aparato ("nevera de 70 x 180 x 70") no son de ella. */
+const ISLAND_OWN = /\bisla\b.*?(?=,| y | e | con |$)/;
+/** Negada: "sin isla", "pero sin isla", "ni isla". */
+const KITCHEN_NO_ISLAND = /(?:,? pero|,| y)? ?\b(?:sin|ni)(?: (?:la|una))? isla(?: central)?(?![a-z])/g;
+/**
+ * Si la orden de cocina pide la isla, con su ancho y su pasillo, y la frase sin esas palabras, para leer lo demás como siempre. Solo cuenta lo dicho después de "cocina".
+ * Con sus medidas ("cocina con isla de 180 x 90 x 60") la isla es un mueble suelto, como siempre: no se aparta. Las medidas de otra cosa de la orden no cuentan.
+ * El pasillo se lee pegado a la isla o en otro sitio de la orden.
+ */
+function kitchenIsland(t: string): { island?: true | KitchenIslandOption; rest: string } {
+  const at = kitchenAt(t), own = at < 0 ? null : t.slice(at).match(ISLAND_OWN);
+  if (!own || parseDims(own[0])) return { rest: t };
+  let tail = t.slice(at), denied = false;
+  tail = tail.replace(KITCHEN_NO_ISLAND, (m: string, offset: number, whole: string) => { denied = true; return gone(m, offset, whole); });
+  const m = tail.match(KITCHEN_ISLAND);
+  if (!m && !denied) return { rest: t };
+  let island: true | KitchenIslandOption | undefined;
+  if (m) {
+    tail = tail.slice(0, m.index!) + gone(m[0], m.index!, tail) + tail.slice(m.index! + m[0].length);
+    const width = m[1] !== undefined ? toMm(Number(m[1]), m[2]) : undefined;
+    let aisle = m[3] !== undefined ? toMm(Number(m[3]), m[4]) : undefined;
+    const apart = aisle === undefined ? tail.match(KITCHEN_AISLE) : null;
+    if (apart) {
+      tail = tail.slice(0, apart.index!) + gone(apart[0], apart.index!, tail) + tail.slice(apart.index! + apart[0].length);
+      aisle = toMm(Number(apart[1]), apart[2]);
+    }
+    island = width === undefined && aisle === undefined ? true : { ...(width !== undefined ? { width } : {}), ...(aisle !== undefined ? { aisle } : {}) };
+  }
+  return { ...(island && !denied ? { island } : {}), rest: (t.slice(0, at) + tail).replace(/\s+/g, " ").trim() };
+}
+
 const KITCHEN_APPLIANCE: [string, KitchenApplianceType][] = [["nevera|refrigeradora?|nevecon|frigorifico", "fridge"], ["lavavajillas?|lavaplatos electrico", "dishwasher"], ["estufa de piso", "range"], ["horno", "oven"]];
 /** Todo aparato que la frase puede nombrar: los que la cocina acomoda, los que no y "electrodomésticos" en general. */
 const KITCHEN_NAMES = `${KITCHEN_APPLIANCE.map(([words]) => words).join("|")}|lavadora|secadora|microondas|torre|electrodomesticos|aparatos`;
@@ -1010,7 +1049,7 @@ function roomCommand(world: World, sel: Extract<Selection, { kind: "room" }>, t:
   // Un mueble pedido con la habitación seleccionada va suelto en el centro, salvo que se nombre un muro.
   if (!/\b(piso|enchape|baldosa|baldosas|ceramica|porcelanato)\b/.test(t) && (FURNITURE.test(t) || (METAL.test(t) && FRAME_WORD.test(t)))) {
     const wall = parseWall(t);
-    return wallCommand(world, { kind: "wall", roomId: room.id, wall: wall ?? "north" }, wall || parseGap(t) !== undefined ? t : `${t} en el centro del cuarto`);
+    return wallCommand(world, { kind: "wall", roomId: room.id, wall: wall ?? "north" }, wall || parseGap(t) !== undefined ? t : `${t} en el centro del cuarto`, false);
   }
 
   // Piso: "piso de porcelanato 60 x 60", "cerámica 45 x 45 trabada", "junta 2", "quita el piso"

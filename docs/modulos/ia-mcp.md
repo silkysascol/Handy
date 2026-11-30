@@ -44,7 +44,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_add_point` | Toma, interruptor o punto de datos en un muro, o luz en el techo, a la altura habitual de su tipo. Para mover o quitar: `world_command` con `roomId` y `pointId`. |
 | `world_electrical` | Puntos de una habitación, franjas donde no perforar, estimado de cajas, tubería y cable, y avisos. Con `spread: true` reparte tomas. |
 | `world_add_fixture` | Puntos de agua, desagüe y gas de un aparato (lavaplatos, lavamanos, lavadora, lavadero, sanitario, ducha, calentador, estufa) a sus alturas habituales. Los puntos sueltos van con `world_add_point` (`water`, `drain`, `gas`). |
-| `world_kitchen` | Propone una cocina por módulos sobre un muro, o en L sobre dos con `corner`, y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Sin punto de gas en la fila, el horno va con la estufa eléctrica encima. Con `tower: true` en el horno, va en una torre junto a la nevera. Si el lavavajillas no tiene sitio para un mueble al otro lado porque ahí termina la fila, va en la punta con un costado de remate: un tablero de 18 mm con `role: "panel"` que la cierra y sostiene el mesón. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Si lleva altos, pone un mueble puente sobre cada nevera, salvo con `bridge: false`. Con `corner` la cocina va en L, con un esquinero en la esquina. Detalle abajo. |
+| `world_kitchen` | Propone una cocina por módulos sobre un muro, o en L sobre dos con `corner`, y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Sin punto de gas en la fila, el horno va con la estufa eléctrica encima. Con `tower: true` en el horno, va en una torre junto a la nevera. Si el lavavajillas no tiene sitio para un mueble al otro lado porque ahí termina la fila, va en la punta con un costado de remate: un tablero de 18 mm con `role: "panel"` que la cierra y sostiene el mesón. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Si lleva altos, pone un mueble puente sobre cada nevera, salvo con `bridge: false`. Con `corner` la cocina va en L, con un esquinero en la esquina. Con `island` pone además una isla frente a la fila. Detalle abajo. |
 | `world_place_appliance` | Nevera, estufa, lavadora, lavavajillas, horno, microondas o secadora como volumen de referencia, con sus avisos de conexiones y espacio al frente. |
 | `world_set_site` | Ciudad o coordenadas de la casa y hacia dónde mira de verdad el muro norte del modelo. |
 | `world_sun` | Por ventana: horas de sol directo, horario, alcance y muebles asoleados, en una fecha o en solsticios y equinoccio. |
@@ -119,7 +119,24 @@ Ejemplo: `{ "roomId": "cocina", "wall": "north", "corner": { "side": "right", "l
 - Cada aparato va al primer brazo donde cabe: el del muro elegido y luego el otro. El horno sin torre y la estufa de piso van primero al brazo del punto de gas. La nevera y la torre van en una punta libre, nunca en la esquina. Lo que no cabe en ninguno queda en `skipped` del brazo donde se probó primero.
 - Si en la esquina hay una puerta, una columna, un mueble o un punto de agua o gas (el de gas, a cualquier altura), si la esquina le quita el sitio al módulo del lavaplatos o de la estufa de un punto, o si el muro vecino no da para un módulo de 300 después de los 650, es un error: no coloca nada, dice qué estorba y en qué muro, y que la cocina en línea sigue disponible. Para la IA eso es repetir la llamada sin `corner`, o con el otro `side`.
 
-Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", las del puente en "Mueble puente sobre la nevera", las de las tomas en "Tomas de la cocina" y las de la L en "Cocina en L".
+### Isla (`world_kitchen` con `island`)
+
+`island` es `true`, o `{ width?, aisle? }`. Sin él, la cocina va sin isla, como siempre.
+
+| Campo | Valores | Para qué |
+| --- | --- | --- |
+| `width` | mm, de 900 a 3000, opcional | Ancho de la isla. Por defecto, el de la fila de bajos del muro elegido sin nevera ni torre, hasta 2400, en módulos iguales |
+| `aisle` | mm, de 900 a 1500, opcional | Pasillo entre el frente del mesón de la fila y el del mesón de la isla. Por defecto 1000; si no cabe, baja hasta 900 |
+
+Ejemplo: `{ "roomId": "cocina", "wall": "north", "appliances": [{ "type": "fridge" }], "island": { "width": 1800 } }`.
+
+- La isla es de guardado: bajos de cocina en fila, sueltos en el cuarto, con un mesón propio de punta a punta. Mira hacia la fila: sus muebles se apoyan, de espaldas, en el muro de enfrente, con `gap`. En la L va frente al brazo del muro elegido.
+- `plan.island` es `{ wall, gap, from, width, aisle, passage, modules, notes }`: el muro de enfrente, la separación de su espalda a él, dónde arranca y cuánto mide medida en el muro elegido, el pasillo, el paso que queda detrás, sus muebles y sus notas. Sus módulos llevan `role: "island"` y su `offset` se mide en el muro de enfrente, como el de cualquier mueble apoyado en él. No están en `plan.modules` ni cuentan como bajos de la fila.
+- La fila sale igual con `island` que sin él: la isla no mueve nada.
+- Con `apply: true`, `itemIds` los trae todos, con los de la isla al final, e `islandIds` solo los de la isla.
+- Si no cabe no es un error: la cocina sale igual, sin ella, y `plan.skipped` trae `{ type: "island", reason }` con cuánto pide y cuánto hay. Un `width` o un `aisle` fuera de rango sí es un error, y no coloca nada.
+
+Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", las del puente en "Mueble puente sobre la nevera", las de las tomas en "Tomas de la cocina", las de la L en "Cocina en L" y las de la isla en "Isla".
 
 ## Previsto
 

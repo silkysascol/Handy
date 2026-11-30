@@ -392,7 +392,12 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(w.items.map((i) => i.name)).toEqual(["Mueble", "Alacena", "Cajonera", "Cajonera"]);
     // Con medidas de mueble, "cocina con alacena de…" sigue siendo esa alacena.
     expect(order("cocina con alacena de 80 x 200 x 40").r.message).toBe("Alacena de 800 x 2000 x 400 mm en el muro norte, centrada, a 1600 mm de la izquierda.");
-    expect(order("cocina con isla").w.items.map((i) => i.name)).toEqual(["Isla"]);
+    // "cocina con isla" es la cocina con su isla. En este cuarto de 3 m de fondo no cabe: la cocina sale igual y la respuesta dice por qué.
+    const isle = order("cocina con isla");
+    expect(isle.w.items.map((i) => i.name)).toEqual(order("cocina").w.items.map((i) => i.name));
+    expect(isle.r.message.endsWith("Isla: sin colocar. Desde el muro norte, la cocina, un pasillo de 900, la isla y un paso de 900 detrás piden 3076 mm. El cuarto mide 3000.")).toBe(true);
+    // Con tres medidas, el mueble suelto de siempre.
+    expect(order("cocina con isla de 180 x 90 x 60").w.items.map((i) => i.name)).toEqual(["Isla"]);
 
     const b = setup();
     expect(b.say("nevera a 10 cm de la derecha").message).toMatch(/^Nevera de 700 x 1750 x 700 mm en el muro norte, de 3200 a 3900 mm\./);

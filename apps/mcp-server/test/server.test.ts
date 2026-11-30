@@ -491,4 +491,55 @@ describe("Handy MCP server", () => {
     expect(line.text).toMatch(/^Cocina de \d+ mm en el muro norte/);
     await client.close();
   });
+
+  it("cocina con isla: island la pone frente a la fila, la describe en una frase y con apply devuelve sus ids aparte", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "handy-"));
+    const store = new WorldStore(join(dir, "casa.world.json"));
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = createHandyServer(undefined, store);
+    await server.connect(serverT);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientT);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { text: (r.content as Array<{ text: string }>)[0].text, isError: r.isError, data: r.structuredContent as Record<string, any> };
+    };
+    const tool = (await client.listTools()).tools.find((t) => t.name === "world_kitchen")!;
+    expect(tool.description).toContain("Con island pone además una isla de guardado frente a la fila");
+    expect(tool.inputSchema.properties).toHaveProperty("island");
+    await call("world_create", { name: "Casa" });
+    await call("world_add_room", { name: "Cocina", width: 4000, depth: 4000 });
+    await call("world_add_fixture", { roomId: "cocina", fixture: "lavaplatos", wall: "north", offset: 1200 });
+    await call("world_add_fixture", { roomId: "cocina", fixture: "estufa", wall: "north", offset: 2900 });
+    // Sin apply: la propuesta, con la isla en plan.island y en una frase, sin tocar el mundo.
+    const proposal = await call("world_kitchen", { roomId: "cocina", wall: "north", appliances: [{ type: "fridge" }], island: true });
+    expect(proposal.isError, proposal.text).toBeFalsy();
+    expect(proposal.data.plan.island).toMatchObject({ wall: "south", gap: 1724, from: 910, width: 2190, aisle: 1000, passage: 1724 });
+    expect(proposal.data.plan.island.modules.map((m: { name: string; role: string }) => [m.name, m.role])).toEqual([["Isla 1", "island"], ["Isla 2", "island"], ["Isla · cajonera", "island"]]);
+    expect(proposal.text).toContain("\nIsla de 2190 mm frente al muro norte, de 910 a 3100 mm, mirando a la cocina: Isla 1 730 · Isla 2 730 · Isla · cajonera 730.\nPasillo de 1000 mm entre los mesones y paso de 1724 mm detrás.\n");
+    expect((await call("world_describe")).data.world.items).toEqual([]);
+    // Ancho y pasillo pedidos; fuera de rango, error.
+    const sized = await call("world_kitchen", { roomId: "cocina", wall: "north", island: { width: 1800, aisle: 1100 } });
+    expect(sized.data.plan.island).toMatchObject({ width: 1800, aisle: 1100 });
+    const bad = await call("world_kitchen", { roomId: "cocina", wall: "north", island: { aisle: 800 }, apply: true });
+    expect([bad.isError, bad.text]).toEqual([true, "Isla: el pasillo va de 900 a 1500 mm; pediste 800."]);
+    // Con apply: los ids de la isla aparte, al final de todos.
+    const placed = await call("world_kitchen", { roomId: "cocina", wall: "north", appliances: [{ type: "fridge" }], island: true, apply: true });
+    expect(placed.isError, placed.text).toBeFalsy();
+    expect(placed.data.islandIds).toEqual(["isla-1", "isla-2", "isla-cajonera"]);
+    expect(placed.data.itemIds.slice(-3)).toEqual(placed.data.islandIds);
+    expect(placed.text).toContain("\nIsla: isla-1, isla-2, isla-cajonera.");
+    expect(placed.text).not.toMatch(/Colocados: [^\n]*isla-/);
+    expect(placed.data.issues.filter((i: { code: string; itemId: string }) => placed.data.islandIds.includes(i.itemId))).toEqual([]);
+    expect((await call("world_describe")).text).toContain("- Isla · cajonera (id: isla-cajonera): 730 x 900 x 600, en muro sur de 900 a 1630, suelto, separado 1724 del muro, mirando al norte");
+    expect((await call("world_quote", { itemIds: placed.data.islandIds })).data.groups.furniture).toBeGreaterThan(0);
+    // Si no cabe, la cocina sale igual y plan.skipped dice por qué.
+    await call("world_add_room", { name: "Chica", width: 4000, depth: 3000 });
+    const small = await call("world_kitchen", { roomId: "chica", wall: "north", island: true, apply: true });
+    expect(small.isError, small.text).toBeFalsy();
+    expect(small.data.islandIds).toBeUndefined();
+    expect(small.data.plan.skipped).toEqual([{ type: "island", reason: "Isla: sin colocar. Desde el muro norte, la cocina, un pasillo de 900, la isla y un paso de 900 detrás piden 3076 mm. El cuarto mide 3000." }]);
+    expect(small.text).toContain("\nIsla: sin colocar. Desde el muro norte,");
+    await client.close();
+  });
 });

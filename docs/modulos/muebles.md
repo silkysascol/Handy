@@ -572,11 +572,69 @@ Nombrar un muro que no es vecino del seleccionado, como "cocina en L hacia el su
 
 **Es una cocina como las demás.** El esquinero entra al despiece, al precio, al manual de armado (el refuerzo de la repisa se pega antes de ponerla) y al 3D. Un "deshacer" se lleva los dos brazos y deja seleccionado el muro.
 
+### Isla
+
+Con un muro seleccionado, "cocina con isla" arma la cocina y, frente a ella, una isla de guardado: bajos de cocina en fila, sueltos en el cuarto, paralelos a la fila y con sus puertas y cajones mirando hacia ella. Así se trabaja entre las dos.
+
+| Escribes | Sale |
+| --- | --- |
+| "cocina con isla", "cocina con una isla", "cocina con isla central", "cocina con nevera e isla", "cocina en L con isla" | La cocina de siempre y la isla con lo de costumbre |
+| "cocina con isla de 1,8 m", "cocina con isla de 180 cm" | La isla de ese ancho |
+| "cocina con isla y pasillo de 1,1 m", "cocina con isla, pasillo de 110 cm", "cocina con nevera, pasillo de 1,2 m e isla" | Ese pasillo entre los dos mesones, dicho junto a la isla o en otro sitio de la orden |
+| "cocina sin isla", "cocina" | Sin isla, como siempre |
+| "isla de 180 x 90 x 60 con 4 cajones", "cocina con isla de 180 x 90 x 60" | Un mueble suelto llamado Isla, como siempre: con sus medidas la isla es ese mueble. Las medidas de otra cosa no cuentan: "cocina con nevera de 70 x 180 x 70 e isla" es la cocina con esa nevera y su isla |
+
+El ancho de la isla no es el largo de la cocina, y el pasillo no es ni el largo ni el arranque: "cocina de 3 m con isla de 1,5 m" mide 3 m. Lo demás de la orden (aparatos, tomas, puente, torre, "sin altos", "en L", largos y arranque) sale igual con la isla que sin ella. Con la habitación o un mueble seleccionados, "isla" sigue siendo el mueble suelto de siempre.
+
+**Cómo es.**
+
+- Bajos de cocina, de 900 de alto con el mesón y 600 de fondo, con zócalo, en módulos de 300 a 800 repartidos como los de la fila. Se llaman "Isla 1", "Isla 2"…, de izquierda a derecha mirando el muro de la cocina.
+- Uno es cajonera, "Isla · cajonera", con tres cajones: el que queda frente a la estufa, para las ollas; sin estufa, el de en medio.
+- Un mesón propio de punta a punta que vuela 20 mm por el frente, como el de la fila. Si pasa de 2,44 m, una nota dice que no sale de un tablero.
+- Su espalda queda vista hacia el cuarto y la cierra el fondo de cada mueble, como en cualquier bajo. Una nota sugiere enchaparla o pintarla.
+- Cada mueble de la isla se apoya, de espaldas, en el muro de enfrente, separado de él. Por eso mira hacia la fila.
+
+**Dónde va.**
+
+- **Ancho.** Por defecto, el de la fila de bajos del muro sin la nevera ni la torre, hasta 2400 y al menos 900, en módulos iguales de medidas redondas (múltiplos de 10). Pedido, de 900 a 3000.
+- **A lo largo.** Centrada frente a esos bajos. Si ahí no cabe, se corre lo justo para caber y librar lo que estorba, sin salirse del frente de la fila. Si así tampoco, se angosta, y si el ancho era pedido una nota dice qué la angostó: el paso en las puntas ("Con 900 de paso en cada punta, quedó de 2190.") o el frente de la fila ("No se sale del frente de la cocina, que mide 1200: quedó de 1200.").
+- **Pasillo de trabajo.** 1000 mm entre el frente del mesón de la fila y el frente del mesón de la isla. Si no cabe, baja hasta 900 y una nota lo dice. Se pide de 900 a 1500; fuera de eso, es un error: "Isla: el pasillo va de 900 a 1500 mm; pediste 800." Si la isla queda frente a algo que sale más que el mesón, como la nevera, el pasillo se mide desde su frente.
+- **Paso detrás.** Entre la espalda de la isla y lo primero que haya detrás (el muro de enfrente, un mueble o una columna) quedan 900 o más.
+- **Paso en las puntas.** A cada lado de la isla, 900 libres hasta un muro, un mueble o una columna. Una isla pegada no sirve. Ese paso cubre lo hondo de la isla y los 600 del pasillo más cerca de ella, donde barren sus puertas y cajones.
+- **Puertas del cuarto.** La isla no queda frente a una puerta o un paso del cuarto: frente a cada uno quedan libres 900, o el ancho de la hoja si es mayor. Tampoco donde barren las puertas y cajones de otros muebles.
+- **En la L,** la isla va frente al brazo del muro seleccionado y deja 900 o más hasta el frente del brazo de giro.
+
+En el escenario de referencia, un cuarto de 4000 x 4000 con el desagüe a 1,2 m de la izquierda del muro norte y el gas a 2,9 m, "cocina con nevera e isla" da la fila de siempre (la nevera de 25 a 725 y los bajos de 875 a 4000) y:
+
+| | Cuánto | Por qué |
+| --- | --- | --- |
+| Ancho | 2190 | Los bajos sin la nevera miden 3125: el tope es 2400. Centrada, a su punta derecha le quedarían 362 hasta el muro este. Con 900 a cada muro caben 2200, que en tres módulos iguales y redondos son 3 x 730 |
+| A lo largo | de 910 a 3100 | Se corre a la izquierda lo justo: 900 hasta el muro este |
+| Muebles | Isla 1, Isla 2, Isla · cajonera, de 730 | La cajonera queda frente a la estufa, de 2600 a 3200 |
+| Frente de su mesón | a 1638 del muro norte | 638 del mesón de la fila (600 de fondo, 18 de puerta y 20 de vuelo) y 1000 de pasillo |
+| Espalda | a 2276 del muro norte, 1724 del muro sur | 638 de la isla con su mesón. Sus muebles van en el muro sur, separados 1724 |
+| Paso detrás | 1724 | Hasta el muro sur |
+
+**Cuándo no se pone.** No es un error: la cocina se arma igual, sin ella, como cuando un aparato no cabe, y la respuesta dice por qué con sus números:
+
+| Si | La respuesta dice |
+| --- | --- |
+| El cuarto no da para la fila, un pasillo de 900, la isla y un paso de 900 | "Isla: sin colocar. Desde el muro norte, la cocina, un pasillo de 900, la isla y un paso de 900 detrás piden 3076 mm. El cuarto mide 3000." |
+| Frente a la fila no queda un ancho de 900 con 900 en cada punta | "Isla: sin colocar. Pide 900 mm de ancho, con 900 de paso en cada punta, y frente a la cocina caben 700." |
+| Una puerta, una columna, un mueble o un aparato no dejan sitio | "Isla: sin colocar. Frente a la cocina estorba Columna. Pide 900 mm de ancho con 900 de paso alrededor, y caben 800." |
+
+Antes de ponerla, Handy la ensaya en una copia del mundo con la cocina puesta: si naciera con un aviso que la cocina sola no tiene, tampoco se pone, y la respuesta dice por qué.
+
+**Es un mueble como los demás.** Entra al despiece, al precio, al manual de armado y al 3D. Un "deshacer" se lleva la cocina y la isla de un golpe.
+
 ### Límites de la cocina
 
 Es un punto de partida, no un diseño cerrado.
 
-- Cocinas en línea sobre un muro, o en L sobre dos muros con un esquinero ciego. No hay islas, penínsulas ni cocinas en U.
+- Cocinas en línea sobre un muro, o en L sobre dos muros con un esquinero ciego, con o sin isla. No hay penínsulas ni cocinas en U.
+- La isla es solo de guardado: no lleva lavaplatos, estufa ni tomas, ni barra con voladizo para bancos, ni costados vistos enchapados. Va siempre paralela a la fila del muro seleccionado: no gira ni se pone frente al brazo de giro de la L.
+- La isla sale solo al armar la cocina. A una cocina ya armada no se le agrega: deshaz y pídela otra vez con "con isla".
+- Si después mueves la cocina o la isla, la otra no se reacomoda: el pasillo y los pasos los revisan los avisos de siempre.
 - La esquina de la L es siempre un esquinero ciego: no hay esquinero con carrusel ni con bandejas extraíbles, ni mesón cortado a 45°. El esquinero lleva una sola puerta y una repisa: si se le piden cajones, divisiones u otra puerta, la orden se rechaza y dice por qué.
 - En la L, el arranque solo se puede pedir con la esquina a la derecha: "cocina en L a 50 cm de la izquierda" va de ahí hasta la esquina. Con la esquina a la izquierda, se pide el largo.
 - En la L, la punta de la nevera no se escoge: va en la punta libre.

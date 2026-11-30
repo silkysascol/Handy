@@ -1,7 +1,8 @@
 import type { CabinetParams } from "./generators/cabinet.js";
 import { APPLIANCES, NEED_NAME, missingConnections } from "./appliances.js";
 import { addPoint, POINT_HEIGHT } from "./electrical.js";
-import { blockBox, blockOnWall, checkWorld, distanceToWall, effectiveOpenings, freeWallRuns, frontDepth, getRoom, itemBox, placeCabinet, spanOnWall, wallLength, WALL_NAMES, type ElectricPoint, type PlacedItem, type Room, type WallSide, type World, type WorldIssue } from "./world.js";
+import type { AABB } from "./collision.js";
+import { blockBox, blockOnWall, checkWorld, distanceToWall, effectiveOpenings, freeWallRuns, frontDepth, getRoom, itemBox, itemTransform, localToWorld, OPPOSITE, placeCabinet, roomSpan, spanOnWall, wallLength, WALL_NAMES, type ElectricPoint, type PlacedItem, type Room, type WallSide, type World, type WorldIssue } from "./world.js";
 
 /**
  * Cocina lineal por módulos sobre un muro: bajos con mesón y altos, acomodados a los puntos de agua y gas
@@ -29,9 +30,16 @@ export interface KitchenOptions {
    * `from`, si se da, es la punta libre del brazo de este muro, y solo con la esquina a la derecha.
    */
   corner?: KitchenCornerOption;
+  /**
+   * Isla de guardado frente a la fila del muro (en la L, frente al brazo de este muro), paralela a ella y mirando hacia ella. Sin esto, la cocina va sin isla.
+   * `width` es su ancho, de 900 a 3000; por defecto, el de la fila de bajos sin nevera ni torre, hasta 2400. `aisle` es el pasillo entre los dos mesones, de 900 a 1500; por defecto 1000.
+   * Si no cabe, la cocina se arma igual sin ella y `skipped` dice por qué.
+   */
+  island?: boolean | KitchenIslandOption;
 }
 
 export interface KitchenCornerOption { side?: "left" | "right"; length?: number }
+export interface KitchenIslandOption { width?: number; aisle?: number }
 
 /** Lo que la cocina acomoda: nevera, lavavajillas, horno y estufa de piso. */
 export type KitchenApplianceType = "fridge" | "dishwasher" | "oven" | "range";
@@ -47,17 +55,39 @@ export interface KitchenApplianceOption {
   tower?: boolean;
 }
 
-/** `tower` es cada una de las cajas apiladas de la torre del horno: no es bajo ni alto. `panel` es el costado de remate: un solo tablero que cierra la punta junto al lavavajillas. */
-export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" | "drawers" | "base" | "upper" | "tower" | "panel"; offset: number; elevation: number; params: CabinetParams }
+/**
+ * `tower` es cada una de las cajas apiladas de la torre del horno: no es bajo ni alto. `panel` es el costado de remate: un solo tablero que cierra la punta junto al lavavajillas.
+ * `island` es un mueble de la isla: no es de la fila y solo va en `KitchenPlan.island`.
+ */
+export interface KitchenModule { name: string; role: "sink" | "stove" | "oven" | "drawers" | "base" | "upper" | "tower" | "panel" | "island"; offset: number; elevation: number; params: CabinetParams }
 export interface KitchenAppliance { type: string; name: string; offset: number; elevation: number; params: { width: number; height: number; depth: number }; /** Ya estaba en el muro: no se coloca otra vez. */ existingId?: string }
 /** Toma nueva de la cocina, con protección GFCI. `for` es el nombre del aparato al que sirve; las del mesón no lo llevan. */
 export interface KitchenPoint { name: string; offset: number; height: number; for?: string }
 export interface KitchenPlan {
-  wall: WallSide; from: number; length: number; modules: KitchenModule[]; /** Aparatos nuevos y los que ya estaban dentro de la fila, por `offset`. */ appliances: KitchenAppliance[]; skipped: { type: KitchenApplianceType; reason: string }[]; /** Tomas nuevas, de izquierda a derecha: primero las de los aparatos y luego las del mesón. Vacío si no se pidieron. */ points: KitchenPoint[]; notes: string[];
+  wall: WallSide; from: number; length: number; modules: KitchenModule[]; /** Aparatos nuevos y los que ya estaban dentro de la fila, por `offset`. */ appliances: KitchenAppliance[];
+  /** Lo pedido que no se colocó, con su motivo: aparatos y, con `type: "island"`, la isla. */
+  skipped: { type: KitchenApplianceType | "island"; reason: string }[]; /** Tomas nuevas, de izquierda a derecha: primero las de los aparatos y luego las del mesón. Vacío si no se pidieron. */ points: KitchenPoint[]; notes: string[];
   /** Cocina en L: el brazo del muro de giro, con sus módulos, aparatos y tomas. Este plan es el del muro seleccionado. */
   turn?: KitchenPlan;
   /** Cocina en L: la esquina (`side`, mirando el muro seleccionado desde dentro), el muro de giro y lo que se dice de la esquina. */
   corner?: { side: "left" | "right"; wall: WallSide; notes: string[] };
+  /** La isla, si se pidió y cupo. */
+  island?: KitchenIsland;
+}
+
+/**
+ * La isla: muebles bajos en fila, sueltos en el cuarto, con un mesón propio de punta a punta. Le da la espalda al muro de enfrente (`wall`), a `gap` mm de él,
+ * y mira hacia la fila. `from` y `width` dicen dónde queda medida en el muro de la cocina, desde su izquierda.
+ */
+export interface KitchenIsland {
+  wall: WallSide; gap: number; from: number; width: number;
+  /** Pasillo entre el frente del mesón de la fila y el del mesón de la isla. */
+  aisle: number;
+  /** Paso libre detrás de la isla, hasta lo primero que haya: el muro de enfrente, un mueble o una columna. */
+  passage: number;
+  /** De izquierda a derecha, mirando el muro de la cocina. Su `offset` se mide en `wall`, el muro de enfrente, como el de cualquier mueble apoyado en él. */
+  modules: KitchenModule[];
+  notes: string[];
 }
 
 /**
@@ -344,7 +374,9 @@ function planBridges(world: World, room: Room, wired: Room, wall: WallSide, frid
 
 /** Calcula la cocina sin tocar el mundo. Lanza un error si el pedido no es válido o si en ese muro no cabe ni un módulo. Con `corner`, la cocina en L. */
 export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
-  return opts.corner ? planCorner(world, opts) : planRow(world, opts);
+  const island = islandAsk(opts);
+  const plan = opts.corner ? planCorner(world, opts) : planRow(world, opts);
+  return island ? planIsland(world, opts, plan, island) : plan;
 }
 
 /** Pedido: un aparato por tipo, con anchos válidos. Se valida antes de mirar el muro. */
@@ -1228,14 +1260,197 @@ function planCorner(world: World, opts: KitchenOptions): KitchenPlan {
   return { ...main, turn, corner: { side, wall: turnWall, notes: corner } };
 }
 
-/** Coloca la cocina en el mundo: primero los muebles, luego los aparatos nuevos y al final las tomas del plan; en la L, un brazo y luego el otro. Si algo no se puede colocar, no queda nada. */
+// ---------- Isla ----------
+
+/**
+ * Isla de guardado: bajos de cocina en fila (900 con el mesón y 600 de fondo), sueltos en el cuarto, con un mesón propio que vuela 20 mm por el frente y la cubre de punta a punta.
+ * Ancho de 900 a 3000; por defecto, el de la fila de bajos sin nevera ni torre, hasta 2400, en módulos iguales de medidas redondas. Pasillo de 1000 entre los frentes
+ * de los dos mesones, que si no cabe baja hasta 900; detrás y en cada punta, 900 o más de paso. En las puntas, el paso cubre también los 600 del pasillo más cerca de la isla,
+ * donde barren sus puertas y sus cajones. Una puerta del cuarto deja libres frente a ella 900 mm, o su ancho si es mayor.
+ */
+export const ISLAND = { minWidth: 900, maxWidth: 3000, defaultMax: 2400, aisle: 1000, minAisle: 900, maxAisle: 1500, passage: 900, door: 900, swing: 600 } as const;
+/** Fondo de la isla con su mesón: 600 del mueble, 18 de puerta y 20 de vuelo. */
+const ISLAND_DEPTH = FRONT + 20;
+const ISLAND_NAME = "Isla";
+const ISLAND_BACK_NOTE = "Isla: su espalda queda a la vista y la cierra el fondo de cada mueble. Si la quieres más bonita, enchápala o píntala.";
+
+interface IslandAsk { width?: number; aisle: number; asked: boolean }
+/** La isla pedida, validada antes de mirar el cuarto. */
+function islandAsk(opts: KitchenOptions): IslandAsk | undefined {
+  if (!opts.island) return undefined;
+  const o = opts.island === true ? {} : opts.island;
+  if (o.width !== undefined && !(o.width >= ISLAND.minWidth && o.width <= ISLAND.maxWidth)) throw new Error(`Isla: el ancho va de ${ISLAND.minWidth} a ${ISLAND.maxWidth} mm; pediste ${o.width}.`);
+  if (o.aisle !== undefined && !(o.aisle >= ISLAND.minAisle && o.aisle <= ISLAND.maxAisle)) throw new Error(`Isla: el pasillo va de ${ISLAND.minAisle} a ${ISLAND.maxAisle} mm; pediste ${o.aisle}.`);
+  return { ...(o.width !== undefined ? { width: Math.round(o.width) } : {}), aisle: Math.round(o.aisle ?? ISLAND.aisle), asked: o.aisle !== undefined };
+}
+
+/** Lo que ocupa el cuarto visto desde el muro de la cocina: a lo largo de él (`u0`-`u1`, desde su izquierda) y hacia el cuarto (`v0`-`v1`, desde él). */
+interface Rect { u0: number; u1: number; v0: number; v1: number; what: string }
+function rectOf(room: Room, wall: WallSide, box: AABB, what: string): Rect {
+  const [u0, u1] = spanOnWall(room, wall, box);
+  return { u0, u1, v0: distanceToWall(room, wall, box), v1: roomSpan(room, wall) - distanceToWall(room, OPPOSITE[wall], box), what };
+}
+/** Caja de un mueble con su mesón, que puede salir más que él: vuela por el frente y en la L llega hasta el canto del otro muro. */
+function boxWithCounter(room: Room, item: PlacedItem): AABB {
+  const box = itemBox(room, item), c = item.params.countertop;
+  if (!c) return box;
+  const p = item.params, top = localToWorld({ min: [-(c.lead ?? 0), 0, 0], max: [Math.max(p.width, c.span ?? p.width), p.height, frontDepth(p) + (c.overhang ?? 20)] }, itemTransform(room, item));
+  return { min: [0, 1, 2].map((k) => Math.min(box.min[k], top.min[k])) as AABB["min"], max: [0, 1, 2].map((k) => Math.max(box.max[k], top.max[k])) as AABB["max"] };
+}
+
+/** El mundo con la cocina del plan ya puesta, sus dos brazos si es en L. */
+function kitchenWorld(world: World, roomId: string, plan: KitchenPlan): World {
+  const copy: World = { ...world, rooms: world.rooms.map((r) => (r.id === roomId ? { ...r, points: [...(r.points ?? [])] } : r)), items: [...world.items] };
+  placePlan(copy, roomId, plan);
+  if (plan.turn) placePlan(copy, roomId, plan.turn);
+  return copy;
+}
+
+/** Ancho redondo: módulos iguales de no más de 800, de un ancho múltiplo de 10. */
+const roundIsland = (w: number) => { const n = Math.ceil(w / KITCHEN.maxModule); return n * Math.floor(w / n / 10) * 10; };
+
+/** Por qué una isla no cabe, o dónde queda: su arranque en el muro de la cocina, el frente de la fila delante de ella, el pasillo y el paso detrás. */
+type IslandSpot = { x: number; front: number; aisle: number; passage: number; what?: undefined };
+type IslandFit = IslandSpot | { x?: undefined; what?: string };
+
+/**
+ * La isla frente a la fila del muro de la cocina, con la cocina ya calculada: no la mueve. Se busca el ancho mayor que quepa y, con él, el sitio más cercano al centro
+ * del tramo de bajos, sin salirse del frente de la fila; con su pasillo, su paso detrás y en las puntas, y lejos de las puertas. Se ensaya en una copia del mundo con
+ * la cocina puesta: si nacería con un aviso nuevo, no se pone. Si no cabe, la cocina sale igual y `skipped` dice por qué.
+ */
+function planIsland(world: World, opts: KitchenOptions, plan: KitchenPlan, ask: IslandAsk): KitchenPlan {
+  const room = getRoom(world, opts.roomId), wall = plan.wall, back = OPPOSITE[wall], len = wallLength(room, wall), span = roomSpan(room, wall), P = ISLAND.passage;
+  const skip = (reason: string): KitchenPlan => ({ ...plan, skipped: [...plan.skipped, { type: "island", reason: `Isla: sin colocar. ${reason}` }] });
+  const need = KITCHEN.baseDepth + BOARD + 20 + ISLAND.minAisle + ISLAND_DEPTH + P;
+  if (span < need) return skip(`Desde el ${WALL_NAMES[wall]}, la cocina, un pasillo de ${ISLAND.minAisle}, la isla y un paso de ${P} detrás piden ${need} mm. El cuarto mide ${span}.`);
+  let kw: World;
+  try { kw = kitchenWorld(world, room.id, plan); } catch { return skip("La cocina no se pudo ensayar con ella."); }
+
+  // Lo que estorba: muebles y aparatos (la cocina también), con su mesón, y columnas. Y frente a cada puerta y cada paso del cuarto, 900 libres o el ancho de la hoja.
+  const solid: Rect[] = [
+    ...kw.items.filter((i) => i.roomId === room.id).map((i) => rectOf(room, wall, boxWithCounter(room, i), i.name)),
+    ...(room.blocks ?? []).map((b) => rectOf(room, wall, blockBox(room, b), b.name)),
+  ];
+  const doors: Rect[] = (["north", "east", "south", "west"] as WallSide[]).flatMap((w) => effectiveOpenings(world, room, w).filter((o) => o.type !== "window").map((o) => {
+    const deep = o.type === "door" ? Math.max(ISLAND.door, o.width) : ISLAND.door;
+    return rectOf(room, wall, localToWorld({ min: [0, 0, 0], max: [o.width, 1, deep] }, itemTransform(room, { wall: w, offset: o.offset, elevation: 0 })), `${o.type === "door" ? "la puerta" : "el paso"} del ${WALL_NAMES[w]}`);
+  }));
+  // Lo que barren al abrir las puertas y los cajones de los muebles que no son de la fila: la isla no se pone ahí. Una puerta abierta pasa un poco de su bisagra.
+  const swings: Rect[] = kw.items.filter((i) => i.roomId === room.id && i.kind === "cabinet" && ((i.params.doors ?? 0) > 0 || (i.params.drawers ?? 0) > 0)).map((i) => {
+    const p = i.params, fd = frontDepth(p), leaf = (p.doors ?? 0) > 0 ? p.width / Math.max(1, p.doors ?? 1) : 0, reach = Math.max(leaf, (p.drawers ?? 0) > 0 ? p.depth : 0), past = 0.35 * leaf;
+    return rectOf(room, wall, localToWorld({ min: [-past, 0, fd], max: [p.width + past, p.height, fd + reach] }, itemTransform(room, i)), i.name);
+  });
+  const cross2 = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1;
+  /** La isla de ancho `W` arrancando en `x`, medido en el muro de la cocina. */
+  const fit = (x: number, W: number): IslandFit => {
+    const x1 = x + W, inSpan = solid.filter((r) => cross2(r.u0, r.u1, x, x1));
+    // El frente de la fila delante de la isla: lo más hondo de lo que está contra el muro. Todo lo demás que quede delante de ella le pone un límite a su espalda y su paso.
+    const front = Math.max(0, ...inSpan.filter((r) => r.v0 <= 50).map((r) => r.v1));
+    let limit = span, by = `el ${WALL_NAMES[back]}`;
+    for (const r of inSpan) if (r.v0 > 50 && r.v0 < limit) { limit = r.v0; by = r.what; }
+    const aisle = Math.min(ask.aisle, Math.floor((limit - P - ISLAND_DEPTH - front) / 10) * 10);
+    if (aisle < ISLAND.minAisle) return { what: by };
+    const c0 = front + aisle, c1 = c0 + ISLAND_DEPTH;
+    const side = solid.find((r) => cross2(r.v0, r.v1, c0 - ISLAND.swing, c1) && (cross2(r.u0, r.u1, x - P, x) || cross2(r.u0, r.u1, x1, x1 + P)));
+    if (side) return { what: side.what };
+    const door = [...doors, ...swings].find((r) => cross2(r.u0, r.u1, x, x1) && cross2(r.v0, r.v1, c0, c1));
+    if (door) return { what: door.what };
+    return { x, front, aisle, passage: limit - c1 };
+  };
+
+  // Tramo de bajos de la fila, sin nevera ni torre: el centro de la isla y su ancho por defecto.
+  const low = [...plan.modules.filter((m) => m.elevation === 0 && m.role !== "tower").map((m) => [m.offset, m.offset + m.params.width]), ...plan.appliances.filter((a) => a.elevation + a.params.height <= KITCHEN.baseHeight).map((a) => [a.offset, a.offset + a.params.width])];
+  const from = plan.from, to = plan.from + plan.length;
+  if (!low.length) low.push([from, to]);
+  const t0 = Math.min(...low.map((x) => x[0])), t1 = Math.max(...low.map((x) => x[1])), mid = (t0 + t1) / 2;
+  /** El sitio más cercano al centro para el ancho `W`, o por qué no cabe en el centro. Sin salirse del frente de la fila, de `a` a `b`. */
+  const place = (W: number, a = from, b = to): IslandFit => {
+    const lo = Math.max(a, P), hi = Math.min(b, len - P) - W;
+    if (hi < lo) return {};
+    const c = Math.min(Math.max(Math.round(mid - W / 2), lo), hi), xs = new Set([c, lo, hi]);
+    for (const r of [...solid, ...doors, ...swings]) for (const x of [r.u1 + P, r.u0 - P - W, r.u1, r.u0 - W]) if (x >= lo && x <= hi) xs.add(Math.round(x));
+    const first = fit(c, W);
+    if (first.x !== undefined) return first;
+    for (const x of [...xs].sort((a, b) => Math.abs(a - c) - Math.abs(b - c) || a - b)) { const f = fit(x, W); if (f.x !== undefined) return f; }
+    return first;
+  };
+
+  // Anchos de mayor a menor: el pedido tal cual, o el de la fila redondeado; y luego más angosta, siempre redonda.
+  const top = ask.width ?? Math.max(ISLAND.minWidth, roundIsland(Math.min(ISLAND.defaultMax, t1 - t0)));
+  const widths = [...new Set([top, ...Array.from({ length: Math.floor((top - ISLAND.minWidth) / 10) }, (_, k) => roundIsland(top - 10 * (k + 1)))])].filter((w) => w <= top && w >= ISLAND.minWidth).sort((a, b) => b - a);
+  let W = 0, got: IslandSpot | undefined;
+  for (const w of widths) { const f = place(w); if (f.x !== undefined) { W = w; got = f; break; } }
+  if (!got) {
+    // Lo más ancho que cabría, para decir cuánto hay.
+    let most = 0;
+    for (let w = ISLAND.minWidth - 10; w > 0 && !most; w -= 10) if (place(w).x !== undefined) most = w;
+    const room0 = Math.min(to, len - P) - Math.max(from, P);
+    const what = room0 < ISLAND.minWidth ? undefined : place(ISLAND.minWidth).what;
+    const there = most ? `caben ${most}` : "no cabe";
+    return skip(what === undefined
+      ? `Pide ${ISLAND.minWidth} mm de ancho, con ${P} de paso en cada punta, y frente a la cocina ${there}.`
+      : `${what === `el ${WALL_NAMES[back]}` ? `Frente a la cocina no alcanza el fondo hasta el ${WALL_NAMES[back]}` : `Frente a la cocina estorba ${what}`}. Pide ${ISLAND.minWidth} mm de ancho con ${P} de paso alrededor, y ${there}.`);
+  }
+
+  // Muebles: los de la fila, en módulos iguales. La cajonera, frente a la estufa si la hay; si no, en medio. El mesón lo lleva el de la derecha, que es el primero visto desde el pasillo.
+  const widthsOf = split(W);
+  const cook = plan.modules.find((m) => m.role === "stove") ?? plan.appliances.find((a) => a.type === "range") ?? plan.modules.find((m) => m.role === "oven");
+  const at = widthsOf.map((_, k) => got!.x + widthsOf.slice(0, k).reduce((a, b) => a + b, 0));
+  const centerOf = (k: number) => at[k] + widthsOf[k] / 2;
+  const drawerAt = cook ? widthsOf.map((_, k) => k).sort((a, b) => Math.abs(centerOf(a) - (cook.offset + cook.params.width / 2)) - Math.abs(centerOf(b) - (cook.offset + cook.params.width / 2)) || a - b)[0] : Math.floor((widthsOf.length - 1) / 2);
+  const base = { height: KITCHEN.baseHeight, depth: KITCHEN.baseDepth, joinery: "minifix" as const, plinthHeight: PLINTH };
+  let n = 0;
+  const modules: KitchenModule[] = widthsOf.map((w, k) => {
+    const params: CabinetParams = k === drawerAt ? { ...base, width: w, drawers: 3, drawerHeight: 240 } : { ...base, width: w, doors: w <= 500 ? 1 : 2, shelves: 1 };
+    return { name: k === drawerAt ? `${ISLAND_NAME} · cajonera` : widthsOf.length > 1 ? `${ISLAND_NAME} ${++n}` : ISLAND_NAME, role: "island", offset: len - at[k] - w, elevation: 0, params: { ...params, ...(k === widthsOf.length - 1 ? { countertop: { span: W } } : { underCountertop: true }) } };
+  });
+  const gap = span - got.front - got.aisle - ISLAND_DEPTH;
+
+  // Ensayo: la isla no puede nacer con un aviso que la cocina sola no tenga.
+  const known = checkWorld(kw).map((i) => i.message);
+  let why: string | undefined;
+  try {
+    for (const m of modules) placeCabinet(kw, { roomId: room.id, wall: back, offset: m.offset, gap, elevation: 0, name: m.name, params: m.params });
+    const born = checkWorld(kw).filter((i) => { const k = known.indexOf(i.message); if (k >= 0) known.splice(k, 1); return k < 0; });
+    const bad = Object.keys(BRIDGE_WHY).map((code) => born.find((i) => i.code === code)).find((i) => i) ?? born[0];
+    if (bad) why = bad.code === "front-clearance" ? `${bad.message.match(/^Frente a (.+?) quedan/)?.[1] ?? "un aparato"} quedaría sin espacio al frente` : BRIDGE_WHY[bad.code]?.(bad) ?? "no cabe bien";
+  } catch { why = "no se puede armar un mueble de esas medidas"; }
+  if (why) return skip(`Donde cabe, ${why}.`);
+
+  const notes: string[] = [];
+  // Si el ancho pedido cabría saliéndose del frente de la fila, lo que la angostó es la fila, no el paso en las puntas.
+  if (ask.width !== undefined && W < ask.width) {
+    const why = place(ask.width, 0, len).x === undefined ? `Con ${P} de paso en cada punta, quedó de ${W}.`
+      : W + 10 > to - from ? `No se sale del frente de la cocina, que mide ${to - from}: quedó de ${W}.`
+      : `No se sale del frente de la cocina, de ${from} a ${to} mm, y deja ${P} de paso en cada punta: quedó de ${W}.`;
+    notes.push(`Isla: pediste ${ask.width} mm de ancho. ${why}`);
+  }
+  if (got.aisle < ask.aisle) notes.push(ask.asked ? `Isla: pediste un pasillo de ${ask.aisle} mm y caben ${got.aisle}.` : `Isla: el pasillo quedó de ${got.aisle} mm. Para ${ask.aisle} no queda espacio detrás.`);
+  if (W > 2440) notes.push(`Isla: su mesón mide ${W} mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.`);
+  notes.push(ISLAND_BACK_NOTE);
+  return { ...plan, island: { wall: back, gap, from: got.x, width: W, aisle: got.aisle, passage: got.passage, modules, notes } };
+}
+
+/** La isla dicha corta: dónde queda, sus muebles, el pasillo y el paso, y sus notas. O por qué no se puso. */
+function describeIsland(plan: KitchenPlan): string[] {
+  const i = plan.island;
+  if (!i) return plan.skipped.filter((s) => s.type === "island").map((s) => s.reason);
+  return [
+    `Isla de ${i.width} mm frente al ${WALL_NAMES[plan.wall]}, de ${i.from} a ${i.from + i.width} mm, mirando a la cocina: ${i.modules.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`,
+    `Pasillo de ${i.aisle} mm entre los mesones y paso de ${i.passage} mm detrás.`,
+    ...i.notes,
+  ];
+}
+
+/** Coloca la cocina en el mundo: primero los muebles, luego los aparatos nuevos y al final las tomas del plan; en la L, un brazo y luego el otro; y al final la isla. Si algo no se puede colocar, no queda nada. */
 export function buildKitchen(world: World, opts: KitchenOptions): { plan: KitchenPlan; items: PlacedItem[]; points: ElectricPoint[] } {
   const plan = planKitchen(world, opts);
   const room = getRoom(world, opts.roomId);
   const before = world.items.length, pointsBefore = room.points;
   try {
     const one = placePlan(world, opts.roomId, plan), two = plan.turn ? placePlan(world, opts.roomId, plan.turn) : { items: [], points: [] };
-    return { plan, items: [...one.items, ...two.items], points: [...one.points, ...two.points] };
+    const island = plan.island ? plan.island.modules.map((m) => placeCabinet(world, { roomId: opts.roomId, wall: plan.island!.wall, offset: m.offset, gap: plan.island!.gap, elevation: 0, name: m.name, params: m.params })) : [];
+    return { plan, items: [...one.items, ...two.items, ...island], points: [...one.points, ...two.points] };
   } catch (e) {
     world.items.length = before;
     // `addPoint` cambia la lista por una nueva: devolver la de antes deja los puntos como estaban, también si no había lista.
@@ -1244,9 +1459,9 @@ export function buildKitchen(world: World, opts: KitchenOptions): { plan: Kitche
   }
 }
 
-/** La cocina dicha en una frase por módulo. Con aparatos, la fila se dice de izquierda a derecha. En la L, una frase por brazo. */
+/** La cocina dicha en una frase por módulo. Con aparatos, la fila se dice de izquierda a derecha. En la L, una frase por brazo. La isla va al final, con su motivo si no cupo. */
 export function describeKitchen(plan: KitchenPlan): string[] {
-  if (plan.turn && plan.corner) return describeCorner(plan, plan.turn, plan.corner);
+  if (plan.turn && plan.corner) return [...describeCorner(plan, plan.turn, plan.corner), ...describeIsland(plan)];
   const { bases, uppers, row, parts, outlets } = rowOf(plan);
   return [
     `Cocina de ${plan.length} mm en el ${WALL_NAMES[plan.wall]}, desde ${plan.from} mm de la izquierda: ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}` : parts[0]}.`,
@@ -1254,6 +1469,7 @@ export function describeKitchen(plan: KitchenPlan): string[] {
     ...(uppers.length ? [`Altos: ${uppers.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`] : []),
     ...(outlets.length ? [`Tomas nuevas, con protección GFCI: ${outlets.join("; ")}.`] : []),
     ...plan.notes,
+    ...describeIsland(plan),
   ];
 }
 

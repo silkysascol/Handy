@@ -735,7 +735,11 @@ export function checkWorld(world: World): WorldIssue[] {
           const sepX = Math.max(box.min[0] - b.max[0], b.min[0] - box.max[0]), sepZ = Math.max(box.min[2] - b.max[2], b.min[2] - box.max[2]);
           // Solo cuenta si están frente a frente: se cruzan en un eje y los separa el otro.
           const between = sepX < 0 && sepZ >= 0 ? sepZ : sepZ < 0 && sepX >= 0 ? sepX : -1;
-          if (between >= DEAD_GAP && between < MIN_PASSAGE) issues.push({ level: "warning", code: "tight-passage", itemId: item.id, roomId: room.id, message: `Entre ${item.name} y ${other.name} queda un paso de ${Math.round(between)} mm. Lo mínimo para pasar son ${MIN_PASSAGE} mm y lo cómodo 800.` });
+          // Tres muebles sueltos en fila, a la misma distancia del mismo muro (los de una isla): si el de en medio ocupa el hueco entre los otros dos, ahí no hay paso.
+          const row = (c: PlacedItem) => c.wall === item.wall && c.gap === item.gap;
+          const gapBox: AABB = { min: [Math.max(box.min[0], b.min[0]) - (sepX >= 0 ? sepX : 0), Math.max(box.min[1], b.min[1]), Math.max(box.min[2], b.min[2]) - (sepZ >= 0 ? sepZ : 0)], max: [Math.min(box.max[0], b.max[0]) + (sepX >= 0 ? sepX : 0), Math.min(box.max[1], b.max[1]), Math.min(box.max[2], b.max[2]) + (sepZ >= 0 ? sepZ : 0)] };
+          const filled = between >= DEAD_GAP && between < MIN_PASSAGE && row(other) && items.some((c) => c.id !== item.id && c.id !== other.id && row(c) && overlaps(boxes.get(c.id)!, gapBox, 1));
+          if (!filled && between >= DEAD_GAP && between < MIN_PASSAGE) issues.push({ level: "warning", code: "tight-passage", itemId: item.id, roomId: room.id, message: `Entre ${item.name} y ${other.name} queda un paso de ${Math.round(between)} mm. Lo mínimo para pasar son ${MIN_PASSAGE} mm y lo cómodo 800.` });
         }
       }
 
@@ -780,6 +784,8 @@ export function mergedModel(world: World, itemIds?: string[]): FurnitureModel {
   return merged;
 }
 
+/** Hacia dónde mira el frente de un mueble que da la espalda a cada muro. */
+const FACING: Record<WallSide, string> = { north: "sur", south: "norte", east: "oeste", west: "este" };
 const m2 = (a: number, b: number) => ((a * b) / 1e6).toFixed(1).replace(".", ",");
 
 /** Resumen en texto del mundo, pensado para que una IA razone sobre el espacio sin ver la geometría. */
@@ -807,14 +813,14 @@ export function describeWorld(world: World): string {
       }
       if (i.kind === "frame") {
         const meta = itemModel(i).meta as { profile: string; steelKg: number; joint: string };
-        lines.push(`- ${i.name} (id: ${i.id}): estructura de tubo ${p.width} x ${p.height} x ${p.depth}, en ${WALL_NAMES[i.wall]} de ${i.offset} a ${i.offset + p.width}${i.gap ? `, suelta, separada ${i.gap} del muro` : ""}; ${i.frame?.type === "shelving" ? `estantería de ${i.frame.levels ?? 4} niveles` : "mesa"}, perfil ${meta.profile}, ${meta.steelKg} kg de acero, ${meta.joint === "weld" ? "soldada" : "atornillada"}${i.frame?.top === false ? ", sin tablero" : ", con tablero"}`);
+        lines.push(`- ${i.name} (id: ${i.id}): estructura de tubo ${p.width} x ${p.height} x ${p.depth}, en ${WALL_NAMES[i.wall]} de ${i.offset} a ${i.offset + p.width}${i.gap ? `, suelta, separada ${i.gap} del muro, mirando al ${FACING[i.wall]}` : ""}; ${i.frame?.type === "shelving" ? `estantería de ${i.frame.levels ?? 4} niveles` : "mesa"}, perfil ${meta.profile}, ${meta.steelKg} kg de acero, ${meta.joint === "weld" ? "soldada" : "atornillada"}${i.frame?.top === false ? ", sin tablero" : ", con tablero"}`);
         continue;
       }
       if (p.panelOnly) {
         lines.push(`- ${i.name} (id: ${i.id}): ${p.width} x ${p.height} x ${p.depth}, en ${WALL_NAMES[i.wall]} de ${i.offset} a ${i.offset + p.width}${i.gap ? `, separado ${i.gap} del muro` : ""}; costado de remate: un solo tablero de pie, sin caja ni puertas`);
         continue;
       }
-      lines.push(`- ${i.name} (id: ${i.id}): ${p.width} x ${p.height} x ${p.depth}, en ${WALL_NAMES[i.wall]} de ${i.offset} a ${i.offset + p.width}${i.gap ? `, suelto, separado ${i.gap} del muro` : ""}${i.elevation ? `, colgado a ${i.elevation}` : ""}; ${p.doors ?? 0} puerta(s)${p.blind ? ` (esquinero ciego: ${p.blind.width} mm sin puerta del lado ${p.blind.side === "left" ? "izquierdo" : "derecho"})` : ""}, ${p.shelves ?? 0} repisa(s)${p.dividers ? `, ${p.dividers} división(es)` : ""}${p.drawers ? `, ${p.drawers} cajón(es)` : ""}${p.hangingBar ? ", barra de colgar" : ""}, unión ${p.joinery ?? "confirmat"}`);
+      lines.push(`- ${i.name} (id: ${i.id}): ${p.width} x ${p.height} x ${p.depth}, en ${WALL_NAMES[i.wall]} de ${i.offset} a ${i.offset + p.width}${i.gap ? `, suelto, separado ${i.gap} del muro, mirando al ${FACING[i.wall]}` : ""}${i.elevation ? `, colgado a ${i.elevation}` : ""}; ${p.doors ?? 0} puerta(s)${p.blind ? ` (esquinero ciego: ${p.blind.width} mm sin puerta del lado ${p.blind.side === "left" ? "izquierdo" : "derecho"})` : ""}, ${p.shelves ?? 0} repisa(s)${p.dividers ? `, ${p.dividers} división(es)` : ""}${p.drawers ? `, ${p.drawers} cajón(es)` : ""}${p.hangingBar ? ", barra de colgar" : ""}, unión ${p.joinery ?? "confirmat"}`);
     }
     if (room.floor) {
       const f = room.floor, plan = planFloor(room, f);

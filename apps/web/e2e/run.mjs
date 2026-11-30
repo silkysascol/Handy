@@ -967,6 +967,58 @@ test("cocina en L: con un muro seleccionado deja muebles en dos muros, el esquin
   assert.equal(await priced(), before);
 });
 
+test("cocina con isla: con un muro seleccionado deja la fila y la isla suelta frente a ella, mirándola, con su pasillo; sube el precio y Deshacer se lleva todo", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 4 x 4 m al oeste del dormitorio"), /Cocineta: 4000 x 4000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  /** Espera a que el precio sea el del mundo de ahora, y lo devuelve. */
+  const priced = async () => {
+    const n = (await h.world()).items.length;
+    await h.page.waitForFunction((items) => new RegExp(`(^|\\D)${items} mueble\\(s\\)`).test(document.getElementById("price-sub").textContent), n);
+    return h.page.evaluate(() => window.__handy.getQuote().subtotal);
+  };
+  await sel(north); await h.say("punto de lavaplatos a 1,2 m de la izquierda");
+  await h.say("punto de gas a 2,9 m de la izquierda");
+  const before = await priced();
+
+  // La orden está entre los ejemplos del muro.
+  await sel(north); await hush();
+  assert.equal(await h.page.locator(".ex", { hasText: /^cocina con isla$/ }).count(), 1);
+  const said = await h.say("cocina con isla");
+  assert.match(said, /^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 6 bajo\(s\) con mesón corrido y 5 alto\(s\)\./);
+  assert.match(said, /Isla de 2190 mm frente al muro norte, de 905 a 3095 mm, mirando a la cocina: Isla 1 730 · Isla 2 730 · Isla · cajonera 730\. Pasillo de 1000 mm entre los mesones y paso de 1724 mm detrás\./);
+  // La fila en el norte y la isla suelta, de espaldas al muro sur: mira hacia la fila, con su frente a 1658 del muro norte (638 de la fila, 1000 de pasillo y 20 de vuelo).
+  const items = await mine();
+  const isle = items.filter((i) => i.name.startsWith("Isla"));
+  assert.deepEqual(isle.map((i) => [i.name, i.wall, i.offset, i.params.width, i.gap]), [["Isla 1", "south", 2365, 730, 1724], ["Isla 2", "south", 1635, 730, 1724], ["Isla · cajonera", "south", 905, 730, 1724]]);
+  assert.ok(items.filter((i) => !isle.includes(i)).every((i) => i.wall === "north"));
+  assert.deepEqual(isle.find((i) => i.name === "Isla · cajonera").params.countertop, { span: 2190 });
+  // Cada mueble de la isla está en el árbol, y el precio sube.
+  assert.equal(await h.page.locator(".node", { hasText: "Isla · cajonera" }).count(), 1);
+  const after = await priced();
+  assert.ok(after > before, `el precio no subió: ${before} → ${after}`);
+  // Ningún aviso de muebles montados, pasos angostos ni puertas de la isla que choquen.
+  await sel({ kind: "room", roomId: room.id });
+  await h.page.waitForTimeout(300);
+  // Cada aviso del cuarto por separado: los de la isla empiezan con su nombre ("Isla 1: Puerta (par) 2 choca con…", "Isla · cajonera: Un cajón choca con…").
+  const warned = await h.page.locator("#props .issue").allTextContents();
+  assert.ok(warned.length > 0);
+  assert.deepEqual(warned.filter((m) => /se solapan|paso de \d+ mm|^Isla[^:]*: .*choca con|choca con Isla/.test(m)), []);
+
+  // Deshacer se lleva la cocina y la isla de un golpe y deja el muro seleccionado. Con el primer mueble de la fila seleccionado, como lo deja la orden.
+  await sel({ kind: "item", itemId: items.find((i) => i.name === "Bajo 1").id });
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  await h.page.waitForFunction(() => /Deshecho/.test(document.getElementById("toast").textContent));
+  assert.equal(app.readWorld().items.filter((i) => i.roomId === room.id).length, 0);
+  assert.deepEqual(await h.selection(), north);
+  assert.equal(await priced(), before);
+});
+
 test("cocina con horno sin punto de gas: el horno va en su mueble con la estufa eléctrica encima, sin alto sobre él, y Deshacer se lleva todo", async ({ h, app }) => {
   await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
   assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
