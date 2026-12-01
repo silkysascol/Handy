@@ -259,10 +259,12 @@ describe("la orden cocina con electrodomésticos", () => {
     expect(say("nevera de cocina", whole).message).toMatch(/^Los electrodomésticos van contra un muro/);
     expect(say("punto de gas de cocina", whole).message).toMatch(/^Los puntos de agua, desagüe y gas van en un muro/);
     // Y lo que el intérprete no sabe hacer con el cuarto se le pasa a la IA, como antes.
-    for (const text of ["agranda la cocina 50 cm", "pinta la cocina de blanco", "gira la cocina", "mueve la cocina 1 m al norte", "duplica la cocina", "cuánto cuesta la cocina", "llámala cocina", "ancho de cocina 3,5 m", "puerta para cocina"]) {
+    for (const text of ["agranda la cocina 50 cm", "pinta la cocina de blanco", "gira la cocina", "mueve la cocina 1 m al norte", "duplica la cocina", "cuánto cuesta la cocina", "ancho de cocina 3,5 m", "puerta para cocina"]) {
       const r = say(text, whole);
       expect([r.ok, r.understood], `${text}: ${r.message}`).toEqual([false, false]);
     }
+    // "llámala" ahora renombra la habitación: aquí ya se llama así y nada cambia.
+    expect(say("llámala cocina", whole).message).toBe("Cocina ya se llama así.");
     expect(JSON.stringify(w)).toBe(before);
   });
 

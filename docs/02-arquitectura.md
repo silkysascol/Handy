@@ -102,6 +102,8 @@ El visor (`apps/web`) es three.js sin framework: construye la escena desde el mu
 └─────────────────────────────────────────────────────────────┘
 ```
 
+Hoy, en el visor, las tres secciones son pestañas junto al nombre del mundo (se recuerda la última; por defecto, Muebles). **Espacios** muestra el plano 2D de la casa, con un interruptor para verla en 3D; **Muebles** es el visor 3D con sus manijas; **Objetos** todavía no trae piezas y lo dice. El plano no tiene código propio en el visor: lo dibuja `planSvg` del motor, el mismo SVG que entrega el MCP y que se descarga.
+
 El navegador es la versión principal (PWA, funciona offline). El ejecutable agrega acceso a disco, API local para IAs y conversión de formatos pesados. La interfaz tiene **modo claro y oscuro** desde el primer día: los tokens de color viven en variables CSS, el tema sigue la preferencia del sistema y se puede forzar; el visor 3D ajusta fondo e iluminación sin alterar los colores de los materiales.
 
 ## Flujo típico

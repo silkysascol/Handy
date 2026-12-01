@@ -122,3 +122,71 @@ button.issue{cursor:pointer}
 #sun-time{width:100%;accent-color:var(--accent)}
 #sun-note{margin:0;line-height:1.35}
 #sun-toggle[aria-pressed="true"]{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+
+/* ---------- Secciones: Espacios, Muebles, Objetos ---------- */
+#sections{display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:6px;background:var(--panel)}
+#sections button{height:24px;padding:0 12px;border:0;border-radius:4px;background:transparent;color:var(--text-2);font-weight:600;cursor:pointer}
+#sections button:hover{color:var(--text)}
+#sections button[aria-selected="true"]{background:var(--accent);color:var(--accent-text)}
+#sections button:focus-visible,#plan-tools button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+[data-section="objetos"] #frame,[data-section="objetos"] #sun-toggle{display:none}
+#objects{flex:1 1 auto;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;overflow:auto;background:var(--bg)}
+#objects[hidden]{display:none}
+.objects-card{max-width:560px;padding:20px 24px;border-radius:8px;background:var(--panel);border:1px solid var(--border);font-size:14px;line-height:1.5}
+.objects-card h2{margin:0 0 8px;font-size:18px}
+.objects-card p{margin:0 0 10px;color:var(--text-2)}
+.objects-card strong{color:var(--text)}
+
+/* ---------- Plano 2D ---------- */
+#plan{position:absolute;inset:0;z-index:1;overflow:hidden;background:var(--bg);cursor:grab;touch-action:none;user-select:none}
+#plan[hidden],#plan-tools[hidden],#plan-live[hidden]{display:none}
+#plan.panning{cursor:grabbing}
+#plan.walling{cursor:move}
+#plan svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* Arriba a la derecha, bajo el precio: abajo se encimaban con la barra de avisos. Bajo el menú del precio, que se abre encima. */
+#plan-tools{position:absolute;right:10px;top:84px;z-index:2;display:flex;align-items:center;gap:8px}
+#plan-tools .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-text);font-weight:600}
+#plan-tools .seg button{height:28px;padding:0 12px;font-weight:600}
+#plan-live{position:absolute;z-index:4;pointer-events:none;transform:translate(14px,-130%);max-width:420px;white-space:normal}
+#plan .handy-plan .plan-paper{fill:var(--bg)}
+#plan .handy-plan .plan-room rect{fill:var(--panel)}
+#plan .handy-plan .plan-wall rect{fill:var(--text)}
+#plan .handy-plan .plan-block rect{fill:var(--text);stroke:var(--text)}
+#plan .handy-plan .plan-block.plan-low rect{fill:var(--text-2);stroke:var(--text)}
+#plan .handy-plan .plan-item rect{fill:var(--panel-2);stroke:var(--text-2)}
+#plan .handy-plan .plan-item.plan-hanging rect{fill:none}
+#plan .handy-plan .plan-item .plan-front{stroke:var(--text)}
+#plan .handy-plan .plan-item text,#plan .handy-plan .plan-dim text,#plan .handy-plan .plan-label .plan-sub{fill:var(--text-2)}
+#plan .handy-plan .plan-label text{fill:var(--text)}
+#plan .handy-plan .plan-label text,#plan .handy-plan .plan-dim text,#plan .handy-plan .plan-item text{stroke:var(--bg)}
+#plan .handy-plan .plan-door .plan-leaf,#plan .handy-plan .plan-pass line{stroke:var(--text)}
+#plan .handy-plan .plan-door .plan-swing{stroke:var(--text-2)}
+#plan .handy-plan .plan-window line{stroke:var(--teal)}
+#plan .handy-plan .plan-dim line{stroke:var(--text-2)}
+#plan .handy-plan .plan-point circle,#plan .handy-plan .plan-point rect,#plan .handy-plan .plan-point path{fill:var(--panel-2);stroke:var(--text)}
+#plan .handy-plan .plan-point line{stroke:var(--text)}
+#plan .handy-plan .plan-water circle{fill:#4a90e2}
+#plan .handy-plan .plan-gas path{fill:#f2c200}
+#plan .handy-plan .plan-hover.plan-room rect{fill:var(--panel-2)}
+#plan .handy-plan .plan-hover.plan-wall rect,#plan .handy-plan .plan-hover.plan-block rect{fill:var(--teal)}
+#plan .handy-plan .plan-hover.plan-item rect{stroke:var(--teal)}
+#plan .handy-plan .plan-hover .plan-hole{fill:var(--teal);fill-opacity:.45}
+#plan .handy-plan .plan-selected.plan-room rect{fill:var(--accent);fill-opacity:.16}
+#plan .handy-plan .plan-selected.plan-wall rect,#plan .handy-plan .plan-selected.plan-block rect{fill:var(--accent);stroke:var(--accent)}
+#plan .handy-plan .plan-selected.plan-item rect{fill:var(--accent);fill-opacity:.35;stroke:var(--accent)}
+#plan .handy-plan .plan-selected line,#plan .handy-plan .plan-selected path{stroke:var(--accent)}
+#plan .handy-plan .plan-selected .plan-hole{fill:var(--accent);fill-opacity:.6}
+/* El nombre del recinto y las cotas no tapan el clic: llega a la habitación o al mueble de debajo. */
+#plan .handy-plan .plan-label,#plan .handy-plan .plan-dim{pointer-events:none}
+#plan .handy-plan .plan-selected.plan-point circle,#plan .handy-plan .plan-selected.plan-point rect,#plan .handy-plan .plan-selected.plan-point path{fill:var(--accent);stroke:var(--accent)}
+/* Con las pestañas, la cabecera se aprieta un poco en pantallas angostas para que todo siga cabiendo como antes. */
+@media (max-width: 1100px){header{gap:6px}#sections button{padding:0 8px}}
+@media (max-width: 960px){header{gap:4px}header .btn{padding:0 6px}#sections button{padding:0 6px}}
+#sections button{white-space:nowrap;flex:0 0 auto}
+#sections{flex:0 0 auto}
+/* Con sitio, los botones en una línea; en pantallas angostas se parten en dos líneas, como antes de las pestañas. */
+header .btn{white-space:nowrap;flex:0 0 auto}
+@media (max-width: 1199px){header .btn{white-space:normal;flex:0 1 auto}}
+/* Si falta sitio, primero se recortan el nombre del mundo y el estado; los botones se parten en dos líneas solo después. */
+#world-name,#sync{min-width:0;flex:0 1000 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#world-name{max-width:200px}

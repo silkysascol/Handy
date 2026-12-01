@@ -52,6 +52,8 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `price_set` | Anota un precio visto en una tienda (nombre, tienda, valor, presentación, enlace, fecha) para la clave de un renglón. |
 | `price_list`, `price_remove` | Ver y borrar precios anotados. |
 | `world_floor_plan` | Cálculo del piso de una habitación: piezas, cajas, pega, boquilla, avisos. |
+| `world_plan` | El plano en texto: cada habitación con sus medidas por dentro, m² libres, perímetro, puertas, ventanas y pasos, y con quién comparte cada muro; al final el total de m² libres. Con `svg: true` trae además el plano dibujado en SVG (muros, puertas con su barrido, muebles, puntos, cotas, escala y norte), el mismo que baja el visor; `items: false` lo deja sin muebles. |
+| `world_move_wall` | Corre un muro: `roomId`, `wall` y `delta` en mm (positivo hacia afuera). Nada de la casa se mueve salvo lo que va en ese muro; si es compartido, la vecina se achica o se agranda lo mismo. Si algo deja de caber, choca, se monta o queda un tramo sin muro, no cambia nada y dice hasta dónde sí se puede. Con palabras: `world_command` con el muro y "corre el muro 30 cm hacia afuera". |
 | `world_export_gltf` | Escribe el `.gltf` para Blender. |
 
 ### Cocina con electrodomésticos (`world_kitchen`)

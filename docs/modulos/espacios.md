@@ -1,6 +1,6 @@
 # Sección: Espacios
 
-> Hecho hasta ahora: habitaciones rectangulares con grosor por muro, puertas, ventanas y pasos; habitaciones contiguas que comparten muro (`attachRoom`, `adjacentWall`, `effectiveOpenings`); pisos; cotas y arrastre en el visor. Pendiente: formas no rectangulares, niveles, eléctrica, sanitaria, sol e importación de escaneos.
+> Hecho hasta ahora: habitaciones rectangulares con grosor por muro, puertas, ventanas y pasos; habitaciones contiguas que comparten muro (`attachRoom`, `adjacentWall`, `effectiveOpenings`); macizos (habitación en L, columnas, buitrones, muros bajos); pisos; electricidad, agua y gas; sol; cotas y arrastre en el visor; **plano 2D** con recintos (área libre y perímetro), descarga en SVG y **mover muros** sin mover lo de la casa (ver abajo). Pendiente: dibujar habitaciones y muros en el plano, puertas y ventanas con clic, lado y sentido de apertura de las puertas, recintos no rectangulares, niveles e importación de escaneos.
 
 Primera entrada del menú. Enfocada en **interfaz y medidas** para crear apartamentos, cuartos y casas: dibujar el mapa del lugar, definir grosor de muros, aberturas, puntos eléctricos, y traer habitaciones escaneadas.
 
@@ -215,3 +215,51 @@ Un gabinete de puertas delante del lavaplatos no da aviso: es lo que se espera.
 Costo: por cada punto de agua una llave angular con acople, por cada desagüe un sifón, y por cada punto de gas una válvula con manguera. Van en un grupo aparte, "Agua y gas". La tubería no se estima.
 
 Límites: son alturas de práctica común, no una revisión de norma, y las confirma quien instala. No hay redes, diámetros, pendientes ni ventilación de gas. Los desagües de piso (sanitario, ducha, sifón de piso) no se modelan.
+
+## Plano 2D y mover muros
+
+En el visor, la sección **Espacios** muestra la casa vista desde arriba, con el norte del modelo arriba. Lo dibuja el motor (`planSvg`), y es el mismo plano que entrega el MCP (`world_plan`) y que baja el botón **Descargar plano**.
+
+Qué se ve:
+
+- **Muros** con su grosor. Los muros norte y sur cruzan las esquinas y los este y oeste van entre ellos, así las esquinas quedan cerradas aunque cada muro tenga otro grosor. Un muro compartido se dibuja una vez: de un lado mide 0 y lo pone la otra habitación.
+- **Puertas**: el hueco de lado a lado del muro, la hoja abierta a 90° y su barrido. Abre hacia dentro de la habitación que la guarda, con la bisagra en su extremo izquierdo visto desde dentro. **Ventanas**: el hueco con tres líneas finas. **Pasos**: el hueco con sus dos bordes.
+- **Macizos** como muro; un muro bajo, con otro trazo. **Muebles** con su huella y una línea gruesa en el frente; los colgados, a trazos; una isla o una mesa suelta, donde está. **Puntos** con un símbolo por tipo: toma, interruptor, datos, luz, agua, desagüe y gas.
+- **Cotas**: el largo por dentro de cada muro, por fuera, a 300 mm del muro. Como una habitación es un rectángulo, si por fuera de un muro hay otra habitación (un muro compartido o una vecina muy cerca), esa cota no se repite: ya está en el muro de enfrente. Si los dos lados están tapados, va por dentro, una vez.
+- **Recintos**: cada habitación con su nombre, sus m² libres y su perímetro, por ejemplo "Cocina · 11,91 m²" y debajo "perímetro 14,00 m". La etiqueta busca un sitio libre dentro del piso. El nombre de un mueble va donde no lo tapa un alto colgado encima (en un bajo, la franja de su frente) y lejos de los símbolos de los puntos; si no cabe, no se escribe.
+- El nombre del mundo, una barra de 1 m, la escala de impresión (para que quepa en una hoja) y la flecha del norte, que sigue la orientación real si se dio ("el muro norte mira al este").
+
+**Área libre**: el rectángulo menos los macizos, en m² con dos decimales. **Perímetro**: el contorno del piso libre. Lo cambian los macizos pegados a un muro (o pegados a otro macizo que toca el muro): una columna pegada al muro suma sus dos lados. Una columna suelta no lo cambia (es un hueco en el piso, no el borde). Una esquina recortada cambia la forma, pero el contorno de una L mide lo mismo que el rectángulo.
+
+En el plano:
+
+| Haces | Pasa |
+| --- | --- |
+| Clic | Selecciona el muro, la puerta, el mueble, el macizo, el punto o la habitación (también sobre su nombre); en vacío, nada. La barra de órdenes queda en esa selección. |
+| Rueda | Acerca y aleja alrededor del puntero. |
+| Arrastrar en vacío | Mueve la vista. **Ver todo** encuadra la casa. |
+| Arrastrar un muro de la habitación seleccionada, o el muro seleccionado | Lo corre en perpendicular, cada 10 mm, con la medida en vivo. Si tiras más allá de lo que cabe, se queda en lo más que cabe hacia ese lado y dice por qué. Esc cancela; un solo Deshacer lo devuelve. |
+| Flechas con un muro seleccionado | Lo corren 10 mm (con Mayús, 100) hacia el lado de la flecha. |
+| Flechas con un mueble, una puerta o un punto de muro | Lo mueven a lo largo de su muro hacia donde apunta la flecha en la pantalla; un mueble suelto se aleja o se acerca a su muro. Lo que el plano no muestra, como subir o bajar, no se toca. Los macizos y las luces van al norte, sur, este u oeste. |
+| Arrastrar una puerta o ventana seleccionada | La mueve por su muro. |
+
+Con palabras, con el muro seleccionado: "corre el muro 30 cm hacia afuera", "agranda 30 cm", "empuja el muro 30 cm", "sácalo 30 cm", "corre el muro 20 cm hacia adentro", "achica 20 cm", "mete el muro 20 cm", "corre la pared 30 cm hacia afuera", "corre el muro 10 mm al este" y "que la habitación mida 4 m de ancho" (desde el muro este u oeste; el fondo, desde el norte o el sur). La medida solo cambia cuando la frase habla de la habitación: sin sujeto, con "la habitación", "el cuarto", "la pieza" o su nombre. "Que la puerta mida 90 cm de ancho" o "que el armario tenga 50 cm de fondo" siguen siendo de la puerta o del mueble, y "que la cocina tenga 60 cm de fondo" pide la cocina de muebles aunque la habitación se llame Cocina. "De largo" no corre nada: el largo de un muro cambia corriendo los muros de sus extremos, y la respuesta dice cuáles. "Agranda el cuarto 50 cm" corre el muro seleccionado, pero "mueve el cuarto 1 m al norte" no: trasladar una habitación entera aún no se puede. Con la habitación seleccionada, "llámala Estudio", "nombre Cocina" o "renómbrala Baño social" le cambian el nombre. "plano", "vista de planta" y "vista 2d" llevan al plano; "vista 3d", a la vista 3D.
+
+### Qué hace correr un muro (`moveWall`)
+
+- Corre la **cara interior** del muro: positivo hacia afuera (la habitación crece), negativo hacia adentro.
+- **Nada de la casa se mueve**, salvo lo que va en ese muro: sus puertas y ventanas, sus puntos y los muebles pegados a él. Si el muro corrido es el norte o el oeste, cambia el origen de la habitación y se ajustan las medidas que se toman desde ese lado (la distancia desde la izquierda en el muro de al lado, la `x` o la `z` de macizos y luces), para que todo quede en su sitio. Un mueble suelto con separación de ese muro se queda donde está y su separación cambia lo que se corrió.
+- **Muro compartido**: se corre para las dos habitaciones; la vecina se achica o se agranda lo mismo y siguen compartiéndolo. La puerta entre las dos se va con el muro. Da lo mismo correrlo desde una que desde la otra.
+- **Si algo deja de caber, no cambia nada** y dice por qué y hasta dónde sí se puede, en una frase: "Así el muro este quedaría cruzando Armario: muévelo antes o corre el muro hasta 400 mm hacia adentro." Cuenta como no caber: un mueble, una abertura, un macizo, un punto o una luz que el muro cruzaría; un mueble pegado que quedaría más hondo que el cuarto; una habitación (o la vecina) por debajo de 500 mm; montarse sobre otra habitación; muebles que quedarían encimados, metidos en un macizo o tapando una puerta; dos habitaciones que quedarían pegadas sin ser vecinas (su muro pasaría a ser uno y correrlo de vuelta movería a las dos); y dejar sin muro un tramo de un muro de grosor 0, el que pone la vecina. Lo que ya estaba mal antes no impide correrlo.
+- El piso se recalcula solo con las medidas nuevas. De ida y de vuelta, el mundo queda igual.
+
+Límites de esta parte:
+
+- Las puertas abren hacia dentro de la habitación que las guarda, con la bisagra a la izquierda vista desde dentro: el modelo todavía no guarda el lado ni el sentido.
+- No se traslada una habitación entera: solo se corren sus muros.
+- En la sección Objetos el teclado no cambia la casa (Deshacer sí funciona).
+- Un muro que da a dos habitaciones no se corre todavía ("No se puede correr: el muro este de Cocina da a 2 habitaciones (Baño y Ropas)"), ni desde un lado ni desde el otro. En el plano sí lleva los huecos de las puertas de las dos, y cada una cuenta para la habitación.
+- Un muro de grosor 0 que la vecina no cubre entero queda abierto en el plano, igual que en 3D.
+- Si dos habitaciones tienen cada una su propio muro en el lado que comparten, cada una dibuja su mitad.
+- No se dibujan habitaciones ni muros nuevos en el plano, ni se ponen puertas con un clic: se piden con palabras. Los recintos son los rectángulos de las habitaciones.
+

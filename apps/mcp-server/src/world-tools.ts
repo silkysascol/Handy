@@ -51,6 +51,10 @@ import {
   planBars,
   createWorld,
   describeWorld,
+  describePlan,
+  describeWallMove,
+  moveWall,
+  planSvg,
   exportGltf,
   freeWallRuns,
   mergedModel,
@@ -370,6 +374,44 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
       const result = runCommand(world, selection, order);
       if (result.ok) store.save(world);
       return { ...text(result.message, { ...result }), isError: !result.ok };
+    },
+  );
+
+  server.registerTool(
+    "world_plan",
+    {
+      title: "Plano 2D de la casa",
+      description: "Devuelve el plano de la casa visto desde arriba, en texto: cada habitación con sus medidas por dentro, m² libres (sin columnas ni esquinas cerradas), perímetro, cuántas puertas, ventanas y pasos tiene y con qué habitación comparte cada muro. Con svg: true también entrega el plano dibujado en SVG (muros con su grosor, puertas con su barrido, ventanas, muebles, puntos, cotas en mm y escala), listo para guardar o imprimir. Úsala para entender cómo es el lugar antes de proponer cambios de muros.",
+      inputSchema: {
+        svg: z.boolean().default(false).describe("true: incluye el SVG del plano"),
+        items: z.boolean().default(true).describe("Con svg: dibujar los muebles"),
+      },
+    },
+    async ({ svg, items }) => {
+      const world = store.load();
+      const summary = describePlan(world);
+      if (!svg) return text(summary);
+      const drawing = planSvg(world, { items });
+      return { content: [{ type: "text" as const, text: summary }, { type: "text" as const, text: drawing }], structuredContent: { svg: drawing } };
+    },
+  );
+
+  server.registerTool(
+    "world_move_wall",
+    {
+      title: "Correr un muro",
+      description: "Corre la cara interior de un muro: delta en mm, positivo hacia afuera (agranda la habitación) y negativo hacia adentro (la achica). Nada de la casa se mueve, salvo lo que va en ese muro (sus puertas y ventanas, sus tomas y los muebles pegados a él). Si el muro es compartido, la habitación vecina se achica o se agranda lo mismo. Si algo deja de caber o choca, no cambia nada y explica hasta dónde sí se puede. Pregunta al usuario antes de correr muros: cambia la casa.",
+      inputSchema: {
+        roomId: z.string(),
+        wall,
+        delta: z.number().int().min(-30000).max(30000).describe("mm; positivo hacia afuera, negativo hacia adentro"),
+      },
+    },
+    async ({ roomId, wall: w, delta }) => {
+      const world = store.load();
+      const move = moveWall(world, roomId, w, delta);
+      store.save(world);
+      return text(describeWallMove(move), { room: move.room, ...(move.neighbor ? { neighbor: move.neighbor.room } : {}) });
     },
   );
 

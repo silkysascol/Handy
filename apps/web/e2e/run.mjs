@@ -1552,6 +1552,267 @@ test("tema claro y oscuro cambian los tokens", async ({ h }) => {
   assert.notEqual(await bg(), dark);
 });
 
+// ---------- Espacios: plano 2D y muros ----------
+
+/** Clic en un punto del plano, en mm de la casa. */
+async function clickPlan(h, x, z) {
+  const p = await h.page.evaluate(([a, b]) => window.__handy.planPoint(a, b), [x, z]);
+  await h.page.mouse.click(p.x, p.y);
+  await h.page.waitForTimeout(120);
+}
+
+/** Arrastra en el plano de un punto a otro, en mm de la casa, en `steps` pasos. `before` corre antes de soltar. */
+async function dragPlan(h, from, to, before, steps = 12) {
+  const a = await h.page.evaluate(([x, z]) => window.__handy.planPoint(x, z), from);
+  const b = await h.page.evaluate(([x, z]) => window.__handy.planPoint(x, z), to);
+  await h.page.mouse.move(a.x, a.y);
+  await h.page.mouse.down();
+  for (let i = 1; i <= steps; i++) await h.page.mouse.move(a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps);
+  await h.page.waitForTimeout(150);
+  if (before) await before();
+  await h.page.mouse.up();
+  await h.page.waitForTimeout(400);
+}
+
+const planText = (h) => h.page.evaluate("window.__handy.planSvg()");
+
+test("secciones: Muebles por defecto, Espacios abre el plano con sus recintos, Objetos dice qué será, y se recuerda al recargar", async ({ h }) => {
+  assert.equal(await h.page.evaluate("window.__handy.section()"), "muebles");
+  assert.equal(await h.page.getAttribute("#tab-muebles", "aria-selected"), "true");
+  assert.equal(await h.page.isVisible("#plan"), false);
+  assert.equal(await h.page.isVisible("#view canvas"), true);
+
+  await h.page.click("#tab-espacios");
+  assert.equal(await h.page.evaluate("window.__handy.section()"), "espacios");
+  assert.equal(await h.page.evaluate("window.__handy.viewMode()"), "plan");
+  assert.equal(await h.page.isVisible("#plan svg"), true);
+  const svg = await planText(h);
+  // Una por recinto, con su nombre y m²; ocho muros (dos habitaciones sueltas) y cuatro aberturas.
+  assert.equal((svg.match(/class="plan-room[ "]/g) ?? []).length, 2);
+  assert.match(svg, />Dormitorio · 11,52 m²</);
+  assert.match(svg, />Cocina · 6,72 m²</);
+  assert.equal((svg.match(/class="plan-wall[ "]/g) ?? []).length, 8);
+  assert.equal((svg.match(/class="plan-opening /g) ?? []).length, 4);
+  assert.equal((svg.match(/class="plan-swing"/g) ?? []).length, 1);
+  // La lista muestra habitaciones, muros y aberturas, pero no muebles; el panel de la habitación suma área libre y perímetro.
+  assert.equal(await h.page.locator(".node", { hasText: "Armario" }).count(), 0);
+  assert.equal(await h.page.locator(".node", { hasText: "Ventana" }).count(), 2);
+  await h.pick("Dormitorio");
+  assert.match(await h.page.textContent("#props"), /Área libre11,52 m²/);
+  assert.match(await h.page.textContent("#props"), /Perímetro13,60 m/);
+  assert.match(await h.page.textContent("#props"), /llámala Estudio/);
+  // El interruptor Plano / 3D y los atajos de la barra.
+  await h.page.click("#mode-3d");
+  assert.equal(await h.page.isVisible("#plan"), false);
+  assert.equal(await h.page.isVisible("#view canvas"), true);
+  assert.match(await h.say("plano"), /Plano de la casa/);
+  assert.equal(await h.page.isVisible("#plan svg"), true);
+  assert.match(await h.say("vista 3d"), /Vista 3D/);
+  assert.equal(await h.page.evaluate("window.__handy.viewMode()"), "3d");
+  await h.page.click("#mode-plan");
+
+  await h.page.click("#tab-objetos");
+  assert.equal(await h.page.isVisible("#objects"), true);
+  assert.match(await h.page.textContent("#objects"), /soportes de repisa/);
+  assert.match(await h.page.textContent("#objects"), /próxima versión/);
+  assert.equal(await h.page.locator("#objects button").count(), 0);
+  assert.equal(await h.page.isVisible("#view"), false);
+  // Con el teclado: flecha a la izquierda vuelve a Muebles.
+  await h.page.focus("#tab-objetos");
+  await h.page.keyboard.press("ArrowLeft");
+  assert.equal(await h.page.evaluate("window.__handy.section()"), "muebles");
+  assert.equal(await h.page.evaluate("document.activeElement.id"), "tab-muebles");
+  assert.equal(await h.page.isVisible("#view canvas"), true);
+  assert.equal(await h.page.locator(".node", { hasText: "Armario" }).count(), 2);
+
+  // Desde Muebles, "plano" lleva a Espacios; y la sección se recuerda al recargar.
+  assert.match(await h.say("vista de planta"), /Plano de la casa/);
+  assert.equal(await h.page.evaluate("window.__handy.section()"), "espacios");
+  await h.page.reload();
+  await h.page.waitForFunction("window.__handy && window.__handy.ready === true");
+  assert.equal(await h.page.evaluate("window.__handy.section()"), "espacios");
+  assert.equal(await h.page.isVisible("#plan svg"), true);
+});
+
+test("selección en el plano: clic en un muro, una puerta nueva aparece con su arco y se selecciona con clic", async ({ h, app }) => {
+  await h.page.click("#tab-espacios");
+  // Muro oeste de la Cocina: de x 3850 a 4000, a lo largo de z 0 a 2400.
+  await clickPlan(h, 3925, 2000);
+  assert.deepEqual(await h.selection(), { kind: "wall", roomId: "cocina", wall: "west" });
+  assert.equal(await h.page.textContent("#sel-chip"), "Cocina · muro oeste");
+  assert.equal(await h.page.textContent("#cmd-prefix"), "Cocina · muro oeste ›");
+  assert.match(await planText(h), /class="plan-wall plan-selected[^"]*" data-sel="\{&quot;kind&quot;:&quot;wall&quot;,&quot;roomId&quot;:&quot;cocina&quot;,&quot;wall&quot;:&quot;west&quot;\}"/);
+  assert.match(await h.say("pon una puerta de 80 x 205 a 1 m de la izquierda"), /Puerta de 800 x 2050 mm en el muro oeste, a 1000 mm de la izquierda/);
+  assert.equal(app.readWorld().rooms[1].openings.filter((o) => o.type === "door").length, 1);
+  const svg = await planText(h);
+  assert.equal((svg.match(/class="plan-swing"/g) ?? []).length, 2);
+  // Desde el sur: de 2400 - 1000 - 800 = 600 a 1400; bisagra a la izquierda (el sur) y la hoja hacia dentro (el este).
+  assert.match(svg, /<line class="plan-leaf" x1="4000" y1="1400" x2="4800" y2="1400"/);
+  // Clic en vacío, fuera de la casa: nada seleccionado. Luego clic en el hueco de la puerta.
+  await clickPlan(h, 3700, -1500);
+  assert.deepEqual(await h.selection(), { kind: "world" });
+  await clickPlan(h, 3925, 1000);
+  assert.deepEqual(await h.selection(), { kind: "opening", roomId: "cocina", openingId: "door-west" });
+  assert.equal(await h.page.textContent("#sel-chip"), "Cocina · puerta del muro oeste");
+  // Un mueble y una habitación también se seleccionan en el plano.
+  await clickPlan(h, 4300, 300);
+  assert.deepEqual(await h.selection(), { kind: "item", itemId: "bajo-1" });
+  await clickPlan(h, 5800, 1600);
+  assert.deepEqual(await h.selection(), { kind: "room", roomId: "cocina" });
+  // Pasar el puntero resalta.
+  const p = await h.page.evaluate(() => window.__handy.planPoint(1800, 3250));
+  await h.page.mouse.move(p.x, p.y);
+  await h.page.waitForTimeout(100);
+  assert.equal(await h.page.locator("#plan .plan-hover").count(), 1);
+});
+
+test("mover un muro en el plano: la habitación crece, lo de dentro no se mueve, el piso cambia de precio, flechas y Esc, y Deshacer lo deja como estaba", async ({ h, app }) => {
+  await h.page.click("#tab-espacios");
+  await h.pick("Dormitorio");
+  await h.say("piso de porcelanato 60 x 60");
+  const start = app.readWorld();
+  const price = await h.page.textContent("#price-total");
+  // Caja en la casa de cada mueble que no va en el muro oeste (el que se corre).
+  const westItems = start.items.filter((i) => i.wall === "west").map((i) => i.id);
+  const boxes = async () => { const all = await h.page.evaluate("window.__handy.itemBoxes()"); return JSON.stringify(Object.entries(all).filter(([id]) => !westItems.includes(id))); };
+  const startBoxes = await boxes();
+  // Con la habitación seleccionada, se arrastra su muro oeste 30 cm hacia afuera (hacia la izquierda).
+  await dragPlan(h, [-50, 1600], [-350, 1600]);
+  let w = app.readWorld();
+  const dorm = w.rooms[0];
+  assert.ok(Math.abs(dorm.width - 3900) <= 20, `ancho ${dorm.width}`);
+  const d = dorm.width - 3600;
+  assert.deepEqual(dorm.origin, [-d, 0]);
+  assert.match(await h.page.textContent("#toast"), new RegExp(`Muro oeste corrido ${d} mm hacia afuera: Dormitorio queda de ${dorm.width} x 3200`));
+  // Lo de dentro sigue en su sitio de la casa: los muebles que no van en el muro oeste no se mueven; la ventana del norte suma lo corrido a su distancia desde el oeste.
+  assert.equal(await boxes(), startBoxes);
+  assert.equal(dorm.openings.find((o) => o.wall === "north").offset, 1200 + d);
+  assert.equal(dorm.openings.find((o) => o.wall === "south").offset, 200);
+  // La biblioteca está contra ese muro: se va con él (su distancia desde la izquierda del muro no cambia).
+  assert.deepEqual(w.items.find((i) => i.id === "biblioteca"), start.items.find((i) => i.id === "biblioteca"));
+  await h.page.waitForFunction((p) => document.getElementById("price-total").textContent !== p, price);
+  // Flechas: el muro oeste seleccionado; la izquierda lo saca 10 mm, Mayús y la derecha lo mete 100.
+  await clickPlan(h, -50 - d, 2600);
+  assert.deepEqual(await h.selection(), { kind: "wall", roomId: "dormitorio", wall: "west" });
+  await h.page.keyboard.press("ArrowLeft");
+  await h.page.waitForTimeout(300);
+  assert.equal(app.readWorld().rooms[0].width, 3600 + d + 10);
+  await h.page.keyboard.press("Shift+ArrowRight");
+  await h.page.waitForTimeout(300);
+  assert.equal(app.readWorld().rooms[0].width, 3600 + d - 90);
+  // Esc a mitad de un arrastre: nada cambia, ni en el archivo ni en lo que se ve.
+  const mid = JSON.stringify(app.readWorld().rooms);
+  await dragPlan(h, [-50 - d + 90, 2600], [-800, 2600], async () => {
+    assert.notEqual(JSON.stringify((await h.world()).rooms), mid, "el arrastre debe correr el muro antes del Esc");
+    await h.page.keyboard.press("Escape");
+  });
+  assert.equal(JSON.stringify(app.readWorld().rooms), mid);
+  assert.equal(JSON.stringify((await h.world()).rooms), mid);
+  // Deshacer tres veces (dos flechas y el arrastre): todo como estaba.
+  for (let i = 0; i < 3; i++) { await h.page.click("#undo"); await h.page.waitForTimeout(250); }
+  w = app.readWorld();
+  assert.deepEqual(w.rooms, start.rooms);
+  assert.deepEqual(w.items, start.items);
+  await h.page.waitForFunction((p) => document.getElementById("price-total").textContent === p, price);
+
+  // Con un muro compartido, la vecina se achica lo mismo.
+  await h.page.evaluate("window.__handy.select({ kind: 'world' })");
+  assert.match(await h.say("baño de 1,5 x 2,2 al este de la cocina"), /compartiendo su muro este/);
+  await h.page.evaluate("window.__handy.select({ kind: 'room', roomId: 'cocina' })");
+  // Muro este de la Cocina: de x 6800 a 6950.
+  await dragPlan(h, [6875, 1200], [7075, 1200]);
+  w = app.readWorld();
+  const [cocina, bano] = [w.rooms.find((r) => r.id === "cocina"), w.rooms.find((r) => r.id === "bano")];
+  assert.ok(cocina.width > 2900 && cocina.width <= 3020, `cocina ${cocina.width}`);
+  assert.equal(cocina.width + bano.width, 2800 + 1500);
+  assert.equal(bano.origin[0], cocina.origin[0] + cocina.width + 150);
+  assert.match(await h.page.textContent("#toast"), /Muro este corrido \d+ mm hacia afuera: Cocina queda de \d+ x 2400; Baño queda de \d+ x 2200\./);
+  // Tirar del muro mucho más allá de lo que cabe, de un solo golpe: queda en lo más que cabe (el Baño en 500), no a medio camino.
+  const east = cocina.origin[0] + cocina.width + 75;
+  await dragPlan(h, [east, 1200], [east + 3000, 1200], undefined, 2);
+  w = app.readWorld();
+  assert.equal(w.rooms.find((r) => r.id === "bano").width, 500);
+  assert.equal(w.rooms.find((r) => r.id === "cocina").width, 2800 + 1500 - 500);
+  assert.match(await h.page.textContent("#toast"), /Muro este corrido \d+ mm hacia afuera: Cocina queda de 3800 x 2400; Baño queda de 500 x 2200\. Así Baño .*lo mínimo son 500 mm por lado: corre el muro hasta \d+ mm hacia afuera\./);
+});
+
+test("plano: el nombre del recinto se puede clicar, las flechas siguen la pantalla, el sol se esconde y Objetos no toca la casa", async ({ h, app }) => {
+  await h.page.click("#tab-espacios");
+  // Clic y puntero sobre el nombre del recinto: es la habitación.
+  const label = await h.page.locator("#plan .plan-label text", { hasText: "Dormitorio" }).boundingBox();
+  await h.page.mouse.move(label.x + label.width / 2, label.y + label.height / 2);
+  await h.page.waitForTimeout(100);
+  assert.equal(await h.page.locator("#plan .plan-hover.plan-room").count(), 1);
+  await h.page.mouse.click(label.x + label.width / 2, label.y + label.height / 2);
+  assert.deepEqual(await h.selection(), { kind: "room", roomId: "dormitorio" });
+  // El Armario va en el muro este: abajo en la pantalla es hacia el sur, a lo largo de ese muro. A los lados no hace nada, ni lo sube.
+  const box = await h.page.evaluate(() => window.__handy.planBox({ kind: "item", itemId: "armario" }));
+  await h.page.mouse.click(box.x + box.w / 2, box.y + box.h / 2);
+  assert.deepEqual(await h.selection(), { kind: "item", itemId: "armario" });
+  const armario = () => { const i = app.readWorld().items.find((x) => x.id === "armario"); return [i.offset, i.elevation]; };
+  const [offset] = armario();
+  await h.page.keyboard.press("Shift+ArrowDown");
+  await h.page.waitForTimeout(300);
+  assert.deepEqual(armario(), [offset + 100, 0]);
+  for (const key of ["Shift+ArrowRight", "Shift+ArrowLeft"]) await h.page.keyboard.press(key);
+  await h.page.keyboard.press("Shift+ArrowUp");
+  await h.page.waitForTimeout(300);
+  assert.deepEqual(armario(), [offset, 0]);
+
+  // El sol se ve en 3D: en el plano su panel no está, y vuelve al pasar a 3D.
+  await h.page.click("#tab-muebles");
+  await h.say("estamos en Bogotá");
+  await h.say("sol a las 3 pm");
+  assert.equal(await h.page.isVisible("#sunbar"), true);
+  await h.page.click("#tab-espacios");
+  assert.equal(await h.page.isVisible("#sunbar"), false);
+  await h.page.click("#mode-3d");
+  assert.equal(await h.page.isVisible("#sunbar"), true);
+
+  // En Objetos no se ve la casa: Supr, las flechas y R no cambian nada de lo que quedó seleccionado.
+  await h.page.click("#tab-muebles");
+  await h.pick("Bajo 1");
+  const before = JSON.stringify(app.readWorld().items);
+  await h.page.click("#tab-objetos");
+  await h.page.click("#objects .objects-card p");
+  for (const key of ["Delete", "ArrowRight", "ArrowUp", "r"]) await h.page.keyboard.press(key);
+  await h.page.waitForTimeout(400);
+  assert.equal(JSON.stringify(app.readWorld().items), before);
+  assert.equal(await h.page.isVisible("#toast"), false);
+});
+
+test("cabecera y herramientas del plano: todo cabe a lo ancho, y Plano/3D no tapan los avisos", async ({ h }) => {
+  for (const width of [1440, 1280, 1100, 1024, 1000, 900]) {
+    await h.page.setViewportSize({ width, height: 800 });
+    await h.page.click("#tab-espacios");
+    await h.page.waitForTimeout(150);
+    const m = await h.page.evaluate(() => {
+      const r = (id) => document.getElementById(id).getBoundingClientRect();
+      const theme = r("theme"), tools = r("plan-tools"), issues = r("issues");
+      const cross = Math.max(0, Math.min(tools.right, issues.right) - Math.max(tools.left, issues.left)) * Math.max(0, Math.min(tools.bottom, issues.bottom) - Math.max(tools.top, issues.top));
+      return { scroll: document.documentElement.scrollWidth, inner: innerWidth, theme: theme.right, cross, issues: issues.height };
+    });
+    assert.ok(m.scroll <= m.inner, `a ${width} px la página se desplaza a los lados (${m.scroll})`);
+    assert.ok(m.theme <= m.inner, `a ${width} px el botón Tema queda fuera (${m.theme})`);
+    assert.ok(m.issues > 0, "la casa de ejemplo trae avisos");
+    assert.equal(m.cross, 0, `a ${width} px las herramientas del plano tapan los avisos`);
+  }
+});
+
+test("descargar plano: un SVG válido con los nombres de los recintos", async ({ h }) => {
+  await h.page.click("#tab-espacios");
+  const [download] = await Promise.all([h.page.waitForEvent("download"), h.page.click("#download-plan")]);
+  assert.match(download.suggestedFilename(), /^apartamento-demo-plano\.svg$/);
+  const svg = readFileSync(await download.path(), "utf8");
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg, />Dormitorio · 11,52 m²</);
+  assert.match(svg, />Cocina · 6,72 m²</);
+  assert.match(svg, />Apartamento demo</);
+  assert.match(svg, />1 m</);
+  const ok = await h.page.evaluate((text) => { const doc = new DOMParser().parseFromString(text, "image/svg+xml"); return !doc.querySelector("parsererror") && doc.documentElement.querySelectorAll("[data-sel]").length; }, svg);
+  assert.ok(ok > 10, "el SVG debe leerse sin errores y traer sus elementos seleccionables");
+});
+
 // ---------------------------------------------------------------------------
 
 let failed = 0;

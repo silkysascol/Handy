@@ -26,7 +26,7 @@ El centro de Handy es el duplicado virtual de los espacios del autor, sobre el q
 - [x] Herramientas MCP `world_*` para que la IA cree, consulte, coloque, revise, cotice y exporte.
 - [x] Intérprete de órdenes en español acotado a la selección (`runCommand`) y funciones para modificar habitaciones, aberturas y muebles con validación.
 - [x] Visor web: clic para seleccionar muro, abertura, mueble o habitación; barra de órdenes; precio en la esquina; avisos; deshacer; importar y exportar; tema claro y oscuro; actualización en vivo cuando la IA cambia el mundo.
-- [x] Pruebas de navegador en el repo (`pnpm e2e`): 40 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
+- [x] Pruebas de navegador en el repo (`pnpm e2e`): 46 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
 - [x] Plano de corte real: piezas acomodadas en tableros con ancho de disco, refilado y veta; despiece imprimible y CSV para la tienda (botón Despiece, `world_cutplan`). La cotización usa esos tableros, no un porcentaje.
 - [x] Pisos: baldosas dibujadas en la habitación, piezas enteras y cortes, cajas según la tienda, pega por formato y material, boquilla, guardaescobas; sumado al precio del mundo (`world_floor_plan`).
 - [x] Más muebles con el mismo generador: divisiones verticales (cuerpos iguales), cajones con correderas (frente visible o interiores tras puertas), barra de colgar con maletero, puertas de 2 por cuerpo. Con eso salen closets, cajoneras y bibliotecas con divisiones. Reglas nuevas: barra larga, closet poco profundo, cajón ancho.
@@ -84,11 +84,12 @@ Ver `docs/modulos/metal.md`.
 - [x] Calados dibujados y mesón por metro: el mesón lleva el hueco del lavaplatos y el de la estufa de empotrar, centrados en su módulo y a 50 del frente, con sus medidas en el 3D, el despiece, el plano de corte, el manual y Blender; se pueden pedir otras medidas. El mesón puede ser postformado, de granito o de cuarzo: sale de la melamina, se cotiza por metro, el cuerpo de los bajos baja lo que mide y, si pasa de la pieza más larga, va en piezas unidas sobre un costado y lejos de los calados (`world_kitchen` con `countertop` y `cutouts`, órdenes "cocina con mesón de granito" y "cocina con calado del lavaplatos de 76 x 44").
 - [x] Horno de torre: "cocina con nevera y horno de torre" pone junto a la nevera tres cajas apiladas con el horno a la altura de la vista, sin mesón ni alto encima. Si no cabe en ninguna punta, dice por qué y cómo pedir el horno bajo. Entra al precio y se va con el mismo "deshacer" (`world_kitchen` con `tower` en el horno).
 - [x] Costado de remate: si el lavavajillas no cabe junto al lavaplatos con un mueble al otro lado, va en la punta con un tablero de 18 mm que la cierra y sostiene el mesón. Lo demás de la cocina no se mueve. Entra al despiece y al precio con sus escuadras, su manual dice cómo se fija, y se va con el mismo "deshacer" (`world_kitchen`, `role: "panel"`).
+- [x] Plano 2D de la casa y mover muros: un solo dibujante en el motor (`buildPlan`, `planSvg`, `describePlan`) con muros de su grosor y esquinas cerradas, puertas con su barrido, ventanas, pasos, macizos, muebles, puntos, cotas y cada habitación como recinto con área libre y perímetro. En el visor (sección Espacios) se selecciona con clic, se acerca con la rueda y se baja en SVG a escala. `moveWall` corre un muro sin mover nada de la casa, también uno compartido con la vecina, y si algo deja de caber dice por qué y hasta dónde se puede: arrastrándolo en el plano, con flechas, o con "corre el muro 30 cm hacia afuera" (`world_plan`, `world_move_wall`).
 - [ ] Asistente de decisiones: cajón vs tapa con pistón, 15 vs 18 mm, telescópica vs oculta, con precio y movimiento de cada opción.
 
-- [ ] Menú de tres secciones: Espacios, Muebles, Objetos.
+- [x] Menú de tres secciones: Espacios, Muebles, Objetos. Objetos aún no trae piezas: dice qué será.
 - [ ] Tema claro y oscuro con tokens CSS; sigue al sistema y se puede forzar.
-- [ ] Espacios: editor de mapa 2D con muros de grosor configurable, puertas, ventanas, recintos; vista 3D.
+- [ ] Espacios: dibujar habitaciones y muros en el plano, puertas y ventanas con clic, lado y sentido de apertura de las puertas, recintos no rectangulares.
 
 - [ ] Visor 3D (react-three-fiber), piezas desde `placement`, animación de apertura por pieza.
 - [ ] Precio total en la esquina del visor con resumen al pasar el mouse; paneles plegables estilo Blender.

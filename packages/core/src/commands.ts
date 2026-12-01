@@ -8,7 +8,7 @@ import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type K
 import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
-  addBlock, addOpening, addRoom, attachRoom, frontDepth, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, updateItem, updateOpening, updateRoom,
+  addBlock, addOpening, addRoom, attachRoom, describeWallMove, frontDepth, moveWall, OPPOSITE, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, updateItem, updateOpening, updateRoom,
   wallLength, WALL_NAMES, type PlacedItem, type WallSide, type World,
 } from "./world.js";
 
@@ -177,10 +177,10 @@ export function runCommand(world: World, selection: Selection, text: string): Co
     const site = siteCommand(world, t);
     if (site) return site;
     switch (selection.kind) {
-      case "wall": return wallCommand(world, selection, t);
+      case "wall": return wallCommand(world, selection, t, true, true);
       case "item": return itemCommand(world, selection, t);
       case "opening": return openingCommand(world, selection, t);
-      case "room": return roomCommand(world, selection, t);
+      case "room": return roomCommand(world, selection, t, text);
       case "block": return blockCommand(world, selection, t);
       case "point": return pointCommand(world, selection, t);
       case "world": return worldCommand(world, t, text);
@@ -190,8 +190,15 @@ export function runCommand(world: World, selection: Selection, text: string): Co
   }
 }
 
-/** `island`: si "cocina con isla" pide la cocina con su isla. Desde la habitación no: ahí la isla es el mueble suelto de siempre. */
-function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t: string, island = true): CommandResult {
+/**
+ * `island`: si "cocina con isla" pide la cocina con su isla. Desde la habitación no: ahí la isla es el mueble suelto de siempre.
+ * `walls`: si la frase puede correr el muro. Solo cuando el muro está seleccionado de verdad; no cuando la habitación o un punto
+ * le pasan una frase de mueble o de cocina.
+ */
+function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t: string, island = true, walls = false): CommandResult {
+  // Correr el muro: va primero, pero solo con una frase completa de ese tipo, para no robarle frases a otras órdenes.
+  const moved = walls ? wallMoveCommand(world, sel, t) : null;
+  if (moved) return moved;
   const room = getRoom(world, sel.roomId);
   const len = wallLength(room, sel.wall);
   const anchor = parseAnchor(t);
@@ -291,6 +298,58 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
     return { ok: true, understood: true, message: `Grosor del ${WALL_NAMES[sel.wall]}: ${thickness} mm.` };
   }
   return unknown('En un muro puedes: "pon una puerta de 80 x 205 a 2 m de la izquierda", "ventana de 120 x 100 centrada, antepecho 100", "armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas", "closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones", "mesa de tubo de 120 x 75 x 60", "estantería metálica de 100 x 200 x 40 con 5 niveles", "grosor 20 cm".');
+}
+
+// ---------- Correr un muro ----------
+
+const MOVE_DIR = String.raw`(?: (?:hacia |para |por )?(?:el |al |a la )?(afuera|fuera|adentro|dentro|norte|sur|este|oriente|oeste|occidente))?`;
+/** "corre el muro 30 cm hacia afuera", "agranda 30 cm", "empuja el muro 30 cm", "sácalo 30 cm", "achica 20 cm", "mete el muro 20 cm", "corre el muro 10 mm al este". */
+const MOVE_WALL = new RegExp(String.raw`^(?:por favor )?(corre|correlo|mueve|muevelo|desplaza|desplazalo|empuja|empujalo|saca|sacalo|agranda|agrandalo|agrandala|amplia|amplialo|ampliala|achica|achicalo|achicala|mete|metelo|encoge|encogelo)(?: ((?:el|este|ese) muro|(?:la|esta|esa) pared|la habitacion|el cuarto))?${MOVE_DIR}(?: unos| en)? ${NUM} ?${UNIT}${MOVE_DIR}$`);
+const MOVE_OUT = /^(empuja|saca|agranda|amplia)/, MOVE_IN = /^(achica|mete|encoge)/;
+/** Con "la habitación" o "el cuarto" solo se agranda o se achica: "mueve el cuarto 1 m al norte" pide trasladarlo entero, y eso no es correr un muro. */
+const RESIZE_VERB = /^(agranda|amplia|achica|encoge)/;
+/** "que la habitación mida 4 m de ancho", "que mida 3,2 m de fondo", "que Cocina mida 4 m de ancho". Solo habla de la habitación: "que la puerta mida…" no es esto. */
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const roomSize = (room: { name: string }) => new RegExp(String.raw`^(?:que )?(?:(?:(?:la|el|mi|esta|este) )?(habitacion|cuarto|pieza|recinto|espacio|${escapeRe(norm(room.name))}) )?(?:mida|quede de|quede en|tenga) ${NUM} ?${UNIT} de (ancho|fondo|largo|profundidad)$`);
+
+function wallMoveCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t: string): CommandResult | null {
+  const room = getRoom(world, sel.roomId);
+  const done = (delta: number): CommandResult => ({ ok: true, understood: true, select: sel, message: describeWallMove(moveWall(world, room.id, sel.wall, delta)) });
+  const size = t.match(roomSize(room));
+  // "que la cocina tenga 60 cm de fondo" pide la cocina de muebles, aunque la habitación se llame Cocina: así era antes.
+  const byName = !!size?.[1] && !/^(habitacion|cuarto|pieza|recinto|espacio)$/.test(size[1]);
+  if (size && !(byName && kitchenWord(t))) {
+    const [, , num, unit, dim] = size;
+    const target = toMm(Number(num), unit);
+    // El largo de un muro es suyo: correrlo no lo cambia. Lo cambian los muros de sus extremos.
+    if (dim === "largo") {
+      const ends = sel.wall === "north" || sel.wall === "south" ? ["este", "oeste"] : ["norte", "sur"];
+      return fail(`El largo del ${WALL_NAMES[sel.wall]} no cambia al correrlo: cambia corriendo el muro ${ends[0]} o el ${ends[1]}. Selecciona uno y di "que mida ${target} mm de ${ends[0] === "este" ? "ancho" : "fondo"}".`);
+    }
+    const across = dim === "ancho" ? ["east", "west"] : ["north", "south"];
+    const label = dim === "ancho" ? "ancho" : "fondo";
+    if (!across.includes(sel.wall)) return fail(`El ${label} de ${room.name} se mide de ${label === "ancho" ? "oeste a este" : "norte a sur"}: selecciona el muro ${label === "ancho" ? "este o el oeste" : "norte o el sur"} y dilo otra vez.`);
+    const now = label === "ancho" ? room.width : room.depth;
+    if (target === now) return { ok: true, understood: true, select: sel, message: `${room.name} ya mide ${now} mm de ${label}.` };
+    return done(target - now);
+  }
+  const m = t.match(MOVE_WALL);
+  if (!m) return null;
+  if (m[2] && /^(la habitacion|el cuarto)$/.test(m[2]) && !RESIZE_VERB.test(m[1])) return null;
+  const amount = toMm(Number(m[4]), m[5]);
+  const word = m[3] ?? m[6];
+  let sign: number;
+  if (word) {
+    const side = WALL_WORD[word];
+    if (!side) sign = /^(afuera|fuera)$/.test(word) ? 1 : -1;
+    else if (side === sel.wall) sign = 1;
+    else if (side === OPPOSITE[sel.wall]) sign = -1;
+    else return fail(`El ${WALL_NAMES[sel.wall]} solo se corre hacia el ${WALL_NAMES[sel.wall].replace("muro ", "")} (afuera) o hacia el ${WALL_NAMES[OPPOSITE[sel.wall]].replace("muro ", "")} (adentro).`);
+  } else if (MOVE_OUT.test(m[1])) sign = 1;
+  else if (MOVE_IN.test(m[1])) sign = -1;
+  else return fail(`Dime hacia dónde: "corre el muro ${amount % 10 ? `${amount} mm` : `${amount / 10} cm`} hacia afuera" o "hacia adentro".`);
+  if (!amount) return fail("Dime cuánto correr el muro: \"corre el muro 30 cm hacia afuera\".");
+  return done(sign * amount);
 }
 
 function itemCommand(world: World, sel: Extract<Selection, { kind: "item" }>, t: string): CommandResult {
@@ -1124,9 +1183,42 @@ function openingCommand(world: World, sel: Extract<Selection, { kind: "opening" 
   return unknown('En una puerta o ventana puedes: "a 1,5 m de la derecha", "muévela 20 cm a la izquierda", "90 x 210", "ancho 90", "antepecho 110", "céntrala", "quítala".');
 }
 
-function roomCommand(world: World, sel: Extract<Selection, { kind: "room" }>, t: string): CommandResult {
+/** "llámala Estudio", "nombre Cocina", "renómbrala Baño social": el resto de la frase, tal como se escribió, es el nombre. */
+const RENAME = /^(?:llamala|llamalo|renombrala|renombralo|ponle(?: de| por)? nombre|cambiale el nombre a|que se llame|ahora se llama|se llama|nombre|nombrala|nombralo)(?: :|:)? (.+)$/;
+
+/** Quita el punto final y las comillas que encierran todo el nombre; las de dentro se quedan. */
+function unquote(s: string): string {
+  let out = s.trim().replace(/[.!]+$/, "").trim();
+  for (const [open, close] of [['"', '"'], ["'", "'"], ["“", "”"], ["«", "»"]]) {
+    if (out.length > 1 && out.startsWith(open) && out.endsWith(close) && !out.slice(1, -1).includes(close)) { out = out.slice(1, -1).trim(); break; }
+  }
+  return out;
+}
+
+function renameRoom(world: World, sel: Extract<Selection, { kind: "room" }>, t: string, raw: string): CommandResult | null {
+  const m = t.match(RENAME);
+  if (!m) return null;
+  const room = getRoom(world, sel.roomId);
+  const skip = t.slice(0, t.length - m[1].length).trim().split(" ").length;
+  // "nombre" suelto también empieza frases de mueble ("nombre del mueble", "nombre Alacena"): esas siguen su camino.
+  if (/^nombre /.test(t) && (/^(de|del|la|el|los|las) /.test(m[1]) || FURNITURE.test(m[1]))) return null;
+  const name = unquote(raw.trim().split(/\s+/).slice(skip).join(" "));
+  if (!name) return fail('Dime el nombre: "llámala Estudio".');
+  if (name.length > 60) return fail("Ese nombre es muy largo: usa uno de hasta 60 letras.");
+  const nice = name.charAt(0).toUpperCase() + name.slice(1);
+  if (norm(nice) === norm(room.name)) return { ok: true, understood: true, select: sel, message: `${room.name} ya se llama así.` };
+  const other = world.rooms.find((r) => r.id !== room.id && norm(r.name) === norm(nice));
+  if (other) return fail(`Ya hay una habitación que se llama ${other.name}. Escoge otro nombre.`);
+  const before = room.name;
+  room.name = nice;
+  return { ok: true, understood: true, select: sel, message: `${before} ahora se llama ${nice}.` };
+}
+
+function roomCommand(world: World, sel: Extract<Selection, { kind: "room" }>, t: string, raw = t): CommandResult {
   const room = getRoom(world, sel.roomId);
   const done = (message: string): CommandResult => ({ ok: true, understood: true, select: sel, message });
+  const renamed = renameRoom(world, sel, t, raw);
+  if (renamed) return renamed;
   const dims = parseDims(t);
 
   // Electricidad: luces en el techo y tomas repartidas por los muros libres.

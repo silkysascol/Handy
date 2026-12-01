@@ -598,4 +598,61 @@ describe("Handy MCP server", () => {
     expect(wider.data.item.params.countertop).toEqual({ span: 4000 });
     await client.close();
   });
+
+  it("plano 2D y correr muros: la IA ve los recintos, baja el SVG y corre un muro compartido sin mover nada más", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "handy-"));
+    const store = new WorldStore(join(dir, "casa.world.json"));
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = createHandyServer(undefined, store);
+    await server.connect(serverT);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientT);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      const content = r.content as Array<{ text: string }>;
+      return { text: content[0].text, all: content.map((c) => c.text), isError: r.isError, data: r.structuredContent as Record<string, any> };
+    };
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("world_plan");
+    expect(names).toContain("world_move_wall");
+
+    await call("world_create", { name: "Casa" });
+    await call("world_add_room", { name: "Cocina", width: 4000, depth: 3000 });
+    await call("world_add_room", { name: "Baño", width: 1500, depth: 2200, attachTo: "cocina", side: "east" });
+    await call("world_add_opening", { roomId: "cocina", wall: "east", type: "door", offset: 500, width: 800, height: 2050 });
+    await call("world_add_block", { roomId: "cocina", name: "Columna", x: 2000, z: 1000, width: 300, depth: 300 });
+    await call("world_place_cabinet", { roomId: "cocina", wall: "north", offset: 0, name: "Bajo", width: 800, height: 900, depth: 600 });
+
+    const plan = await call("world_plan");
+    expect(plan.all).toHaveLength(1);
+    expect(plan.text).toContain("Cocina: 4,00 x 3,00 m por dentro, 11,91 m² libres, perímetro 14,00 m; 1 puerta; da al este con Baño por el muro este.");
+    expect(plan.text).toContain("Baño: 1,50 x 2,20 m por dentro, 3,30 m² libres, perímetro 7,40 m; 1 puerta; da al oeste con Cocina por el muro oeste.");
+    expect(plan.text).toContain("Total: 15,21 m² libres.");
+    const drawn = await call("world_plan", { svg: true });
+    expect(drawn.all).toHaveLength(2);
+    expect(drawn.all[1]).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    expect(drawn.data.svg).toBe(drawn.all[1]);
+    expect(drawn.data.svg).toContain("Cocina · 11,91 m²");
+    expect(drawn.data.svg).toContain('class="plan-item"');
+    expect((await call("world_plan", { svg: true, items: false })).data.svg).not.toContain('class="plan-item"');
+
+    const bajo = (await call("world_describe")).data.world.items[0];
+    const moved = await call("world_move_wall", { roomId: "cocina", wall: "east", delta: 300 });
+    expect(moved.isError, moved.text).toBeFalsy();
+    expect(moved.text).toBe("Muro este corrido 300 mm hacia afuera: Cocina queda de 4300 x 3000; Baño queda de 1200 x 2200.");
+    expect(moved.data.neighbor).toMatchObject({ id: "bano", width: 1200, origin: [4450, 0] });
+    const after = (await call("world_describe")).data.world;
+    expect(after.items[0]).toEqual(bajo);
+    expect(after.rooms[0].openings[0]).toMatchObject({ wall: "east", offset: 500 });
+    // Lo que no cabe no cambia nada y dice hasta dónde se puede.
+    const tooFar = await call("world_move_wall", { roomId: "cocina", wall: "east", delta: 1000 });
+    expect([tooFar.isError, tooFar.text]).toEqual([true, "Así Baño quedaría de 200 x 2200 mm, y lo mínimo son 500 mm por lado: corre el muro hasta 700 mm hacia afuera."]);
+    expect((await call("world_describe")).data.world).toEqual({ ...after, updatedAt: expect.any(String) });
+    // Desde la vecina da lo mismo; y la orden en palabras también corre muros.
+    expect((await call("world_move_wall", { roomId: "bano", wall: "west", delta: 300 })).text).toBe("Muro oeste corrido 300 mm hacia afuera: Baño queda de 1500 x 2200; Cocina queda de 4000 x 3000.");
+    expect((await call("world_command", { roomId: "cocina", wall: "west", text: "corre el muro 20 cm hacia afuera" })).text).toBe("Muro oeste corrido 200 mm hacia afuera: Cocina queda de 4200 x 3000.");
+    expect((await call("world_command", { roomId: "cocina", text: "llámala Cocina abierta" })).text).toBe("Cocina ahora se llama Cocina abierta.");
+    expect((await call("world_plan")).text).toContain("Cocina abierta: 4,20 x 3,00 m por dentro");
+    await client.close();
+  });
 });

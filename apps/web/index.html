@@ -14,6 +14,11 @@
       Handy
     </div>
     <span id="world-name" class="muted"></span>
+    <nav id="sections" role="tablist" aria-label="Secciones">
+      <button type="button" role="tab" id="tab-espacios" data-section="espacios" aria-selected="false" aria-controls="view" tabindex="-1">Espacios</button>
+      <button type="button" role="tab" id="tab-muebles" data-section="muebles" aria-selected="true" aria-controls="view" tabindex="0">Muebles</button>
+      <button type="button" role="tab" id="tab-objetos" data-section="objetos" aria-selected="false" aria-controls="objects" tabindex="-1">Objetos</button>
+    </nav>
     <span id="sync" class="muted"></span>
     <div class="grow"></div>
     <button type="button" class="btn" id="frame" title="Encuadra toda la casa en la vista">Ver todo</button>
@@ -30,7 +35,16 @@
   <div class="body">
     <aside id="tree" aria-label="Contenido del mundo"></aside>
     <section id="view" aria-label="Vista 3D">
+      <div id="plan" hidden role="img" aria-label="Plano de la casa visto desde arriba. Haz clic en un muro, una puerta o un mueble para seleccionarlo; arrastra un muro de la habitación seleccionada para correrlo."></div>
+      <div id="plan-live" class="dim size" hidden></div>
       <div id="chips"><span class="chip" id="sel-chip">Nada seleccionado</span></div>
+      <div id="plan-tools" hidden>
+        <div class="seg" role="group" aria-label="Cómo ver los espacios">
+          <button type="button" id="mode-plan" aria-pressed="true">Plano</button>
+          <button type="button" id="mode-3d" aria-pressed="false">3D</button>
+        </div>
+        <button type="button" class="btn" id="download-plan" title="Baja el plano en SVG, para abrirlo o imprimirlo a escala">Descargar plano</button>
+      </div>
       <div id="sunbar" hidden>
         <div class="sun-row"><strong id="sun-label">Sol</strong><button type="button" class="btn" id="sun-close" aria-label="Ocultar el sol">×</button></div>
         <label class="sr" for="sun-time">Hora del día</label>
@@ -52,6 +66,13 @@
       </form>
     </section>
     <aside id="props" aria-label="Propiedades"></aside>
+    <section id="objects" hidden aria-labelledby="objects-title">
+      <div class="objects-card">
+        <h2 id="objects-title">Objetos</h2>
+        <p>Aquí vas a diseñar piezas pequeñas a tu medida, para imprimirlas en 3D o mandarlas a fabricar: soportes de repisa, tapas, tiradores, separadores de cajón, topes y ganchos.</p>
+        <p>Llega en una próxima versión. Mientras tanto, arma tus espacios en <strong>Espacios</strong> y tus muebles en <strong>Muebles</strong>.</p>
+      </div>
+    </section>
   </div>
 </div>
 <script type="module" src="/src/main.ts"></script>

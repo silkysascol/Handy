@@ -72,23 +72,30 @@ export const onWall = (p: ElectricPoint): p is ElectricPoint & { wall: WallSide;
 
 export interface PointInput { kind: PointKind; name?: string; wall?: WallSide; offset?: Millimeters; height?: Millimeters; x?: Millimeters; z?: Millimeters; gfci?: boolean }
 
-function assertPoint(world: World, room: Room, p: ElectricPoint): void {
+/** Por qué un punto no puede quedar así, o `undefined` si puede. */
+export function pointProblem(world: World, room: Room, p: ElectricPoint): string | undefined {
   if (!onWall(p)) {
-    if (p.x === undefined || p.z === undefined || p.x < 0 || p.z < 0 || p.x > room.width || p.z > room.depth) throw new Error(`La luz debe quedar dentro de ${room.name}, que mide ${room.width} x ${room.depth} mm.`);
+    if (p.x === undefined || p.z === undefined || p.x < 0 || p.z < 0 || p.x > room.width || p.z > room.depth) return `La luz debe quedar dentro de ${room.name}, que mide ${room.width} x ${room.depth} mm.`;
     const inside = (room.blocks ?? []).find((b) => !b.height && p.x! > b.x && p.x! < b.x + b.width && p.z! > b.z && p.z! < b.z + b.depth);
-    if (inside) throw new Error(`Ahí está ${inside.name}: la luz no puede ir dentro.`);
-    return;
+    if (inside) return `Ahí está ${inside.name}: la luz no puede ir dentro.`;
+    return undefined;
   }
   const len = wallLength(room, p.wall);
-  if (p.offset < 50 || p.offset > len - 50) throw new Error(`No cabe: ${p.name} debe quedar entre 50 y ${len - 50} mm del extremo izquierdo del ${WALL_NAMES[p.wall]}.`);
-  if (p.height < 100 || p.height > room.height - 100) throw new Error(`La altura debe estar entre 100 y ${room.height - 100} mm.`);
+  if (p.offset < 50 || p.offset > len - 50) return `No cabe: ${p.name} debe quedar entre 50 y ${len - 50} mm del extremo izquierdo del ${WALL_NAMES[p.wall]}.`;
+  if (p.height < 100 || p.height > room.height - 100) return `La altura debe estar entre 100 y ${room.height - 100} mm.`;
   for (const o of effectiveOpenings(world, room, p.wall)) {
-    if (p.offset > o.offset - 40 && p.offset < o.offset + o.width + 40 && p.height > o.sill - 40 && p.height < o.sill + o.height + 40) throw new Error(`Ahí está ${o.type === "window" ? "la ventana" : o.type === "door" ? "la puerta" : "el paso"} del ${WALL_NAMES[p.wall]}. Corre el punto al menos ${40} mm fuera del vano.`);
+    if (p.offset > o.offset - 40 && p.offset < o.offset + o.width + 40 && p.height > o.sill - 40 && p.height < o.sill + o.height + 40) return `Ahí está ${o.type === "window" ? "la ventana" : o.type === "door" ? "la puerta" : "el paso"} del ${WALL_NAMES[p.wall]}. Corre el punto al menos ${40} mm fuera del vano.`;
   }
   for (const b of room.blocks ?? []) {
     const span = blockOnWall(room, b, p.wall);
-    if (span && p.offset > span[0] && p.offset < span[1] && p.height < (b.height ?? room.height)) throw new Error(`Ese tramo del ${WALL_NAMES[p.wall]} lo tapa ${b.name}.`);
+    if (span && p.offset > span[0] && p.offset < span[1] && p.height < (b.height ?? room.height)) return `Ese tramo del ${WALL_NAMES[p.wall]} lo tapa ${b.name}.`;
   }
+  return undefined;
+}
+
+function assertPoint(world: World, room: Room, p: ElectricPoint): void {
+  const problem = pointProblem(world, room, p);
+  if (problem) throw new Error(problem);
 }
 
 /** Agrega un punto eléctrico. Sin altura, usa la habitual de su tipo; en zonas húmedas las tomas salen con protección. */
