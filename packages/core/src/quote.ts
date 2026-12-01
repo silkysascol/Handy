@@ -72,6 +72,23 @@ export async function buildQuote(model: FurnitureModel, providers: PriceProvider
     });
   }
 
+  // Mesón por metro: una línea por material, con los metros de sus tramos redondeados a 10 cm.
+  for (const r of cutlist.countertops) {
+    const offer = await bestOffer(providers, { category: "countertop", thickness: r.thickness, finish: r.finish, region: opts.region });
+    note(offer);
+    lines.push({
+      description: r.name,
+      category: "countertop",
+      qty: r.meters,
+      unit: "meter",
+      unitPrice: offer?.price ?? 0,
+      total: Number(((offer?.price ?? 0) * r.meters).toFixed(2)),
+      offer,
+      missing: !offer,
+      need: { category: "countertop", unit: "meter", attributes: { thickness: r.thickness, ...(r.finish ? { finish: r.finish } : {}) } },
+    });
+  }
+
   for (const [edgeId, meters] of Object.entries(cutlist.edgeBandMeters)) {
     const mat = model.materials.find((x) => x.id === edgeId);
     const offer = await bestOffer(providers, { category: "edgeband", finish: mat?.finish, region: opts.region });

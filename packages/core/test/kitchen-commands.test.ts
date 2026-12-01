@@ -227,7 +227,7 @@ describe("la orden cocina con electrodomésticos", () => {
     const { w, r } = order("cocina sin altos con lavavajillas de 45 cm", TYPICAL);
     expect(r.ok, r.message).toBe(true);
     expect(row(w)).toEqual([["Bajo 1", 0, 350], ["Lavavajillas", 350, 450], ["Bajo lavaplatos", 800, 800], ["Bajo 2", 1600, 500], ["Cajonera de cocina", 2100, 500], ["Bajo estufa", 2600, 600], ["Bajo 3", 3200, 800]]);
-    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 4000 });
+    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 4000, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }, { kind: "cooktop", x: 2620, y: 50, width: 560, depth: 490 }] });
     expect(uppers(w)).toEqual([]);
   });
 

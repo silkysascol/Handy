@@ -1,6 +1,7 @@
 import type { Joinery } from "./model/index.js";
 import { defaultFloorSpec, planFloor, type FloorSpec } from "./flooring.js";
 import type { FrameOptions } from "./generators/frame.js";
+import { COUNTERTOPS, counterThickness, countertopMaterial, countertopWords, droppedCutoutsNote, pickJoints, type CountertopMaterial } from "./generators/cabinet.js";
 import { profileBySide } from "./profiles.js";
 import { compassName, setSite } from "./sun.js";
 import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type KitchenApplianceOption, type KitchenApplianceType, type KitchenCornerOption, type KitchenIslandOption, type KitchenOptions } from "./kitchen.js";
@@ -8,7 +9,7 @@ import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
   addBlock, addOpening, addRoom, attachRoom, frontDepth, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, updateItem, updateOpening, updateRoom,
-  wallLength, WALL_NAMES, type WallSide, type World,
+  wallLength, WALL_NAMES, type PlacedItem, type WallSide, type World,
 } from "./world.js";
 
 /**
@@ -221,7 +222,9 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
 
   // Cocina por módulos sobre este muro: "cocina", "cocina de 3 m a 20 cm de la izquierda", "cocina sin altos", "cocina con nevera y lavavajillas", "cocina con isla".
   // La isla se aparta antes que nada: sin ella, "cocina con isla" sería un mueble suelto llamado Isla. Con tres medidas ("cocina con isla de 180 x 90 x 60") lo sigue siendo.
-  const isle = island ? kitchenIsland(t) : { rest: t };
+  // El mesón (su material y los calados) se aparta primero: "mesón de granito" o "lavaplatos de 78 x 48" no son el largo, ni un aparato, ni un mueble suelto.
+  const counter = kitchenWord(t) ? kitchenCounter(t) : { rest: t };
+  const isle = island ? kitchenIsland(counter.rest) : { rest: counter.rest };
   if (isKitchenOrder(isle.rest)) {
     // Las palabras del puente y las de tomas se apartan primero: lo demás de la orden se lee igual con ellas que sin ellas.
     const span = kitchenBridge(isle.rest);
@@ -235,7 +238,7 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
     // Un "ancho" de nevera que solo puede ser un alto ("nevera de 1,85 m") no se arma: la respuesta enseña cómo decir el alto.
     const tallWidth = ask.appliances.find((a) => a.type === "fridge" && a.height === undefined && a.width !== undefined && a.width >= 1400 && a.width <= 2100)?.width;
     if (tallWidth !== undefined) return fail(`Nevera: el ancho va de 500 a 1000 mm; pediste ${tallWidth}. ¿Es el alto? Di "nevera de ${tallWidth % 10 ? `${tallWidth} mm` : `${tallWidth / 10} cm`} de alto".`);
-    const opts: KitchenOptions = { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: main ?? kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets, bridge: span.bridge, ...(corner ? { corner } : {}), ...(isle.island ? { island: isle.island } : {}) };
+    const opts: KitchenOptions = { roomId: room.id, wall: sel.wall, from: start && start.from === "left" ? start.distance : undefined, length: main ?? kitchenLength(rest), uppers: !NO_UPPERS.test(rest), appliances: ask.appliances, outlets, bridge: span.bridge, ...(corner ? { corner } : {}), ...(isle.island ? { island: isle.island } : {}), ...(counter.countertop ? { countertop: counter.countertop } : {}), ...(counter.cutouts ? { cutouts: counter.cutouts } : {}) };
     // Una estufa eléctrica nombrada sin el horno no marca dónde se cocina. Si al pedir también el horno su mueble saldría como zona de cocción, la respuesta lo dice. Se ensaya antes de armar, sobre el mundo de ahora.
     const electric = namesElectricStove(rest) && !ask.appliances.some((a) => a.type === "oven" || a.type === "range");
     const hint = electric && (() => { try { const plan = planKitchen(world, { ...opts, island: undefined, appliances: [...ask.appliances, { type: "oven" }] }), trial = [...plan.modules, ...(plan.turn?.modules ?? [])]; return trial.some((m) => m.role === "oven") && !trial.some((m) => m.role === "stove"); } catch { return false; } })();
@@ -297,7 +300,9 @@ function itemCommand(world: World, sel: Extract<Selection, { kind: "item" }>, t:
   const len = wallLength(room, item.wall);
   const p = item.params;
   const L = firstLength(t);
-  const done = (message: string): CommandResult => ({ ok: true, understood: true, select: sel, message });
+  // Si con las medidas nuevas un calado del mesón ya no cabe, se quita: la respuesta lo dice, para no cortar ni comprar sin él.
+  const cutsBefore = p.countertop;
+  const done = (message: string): CommandResult => ({ ok: true, understood: true, select: sel, message: message + droppedCutoutsNote(cutsBefore, item.params.countertop) });
 
   // "quita la barra" o "quita un cajón" quitan una parte, no el mueble.
   if (DELETE.test(t) && !/repisa|puerta|zocalo|entrepano|barra|tubo|colgador|cajon|gaveta|division|divisor/.test(t)) {
@@ -386,6 +391,10 @@ function itemCommand(world: World, sel: Extract<Selection, { kind: "item" }>, t:
   if (/confirmat/.test(t)) { updateItem(world, item.id, { params: { joinery: "confirmat" } }); return done(`${item.name}: unión confirmat.`); }
   if (/tarugo/.test(t)) { updateItem(world, item.id, { params: { joinery: "dowel" } }); return done(`${item.name}: unión con tarugos.`); }
 
+  // Material del mesón: "mesón de granito", "cubierta de cuarzo", "mesón de melamina". Cambia el de todos los muebles que comparten ese mesón.
+  const counterMat = item.kind === "cabinet" ? t.match(COUNTER_MATERIAL) ?? (p.countertop || p.underCountertop ? t.match(COUNTER_SWITCH) : null) : null;
+  if (counterMat && (p.countertop || p.underCountertop)) return counterMaterialCommand(world, item, MATERIAL_WORD[counterMat[1]], sel);
+
   // Cubierta y esquinas redondeadas: "ponle cubierta", "esquinas redondeadas", "radio 8 cm", "esquinas rectas"
   if (/redond|\bradio\b|esquinas (rectas|vivas|cuadradas)|cubierta|meson|encimera|\bvuel[oa]\b/.test(t) && !/tablero/.test(t)) {
     const straight = /esquinas (rectas|vivas|cuadradas)|sin redond/.test(t);
@@ -402,13 +411,19 @@ function itemCommand(world: World, sel: Extract<Selection, { kind: "item" }>, t:
     if (/sin (cubierta|meson|encimera)|quita la (cubierta|encimera)|quita el meson/.test(t)) { updateItem(world, item.id, { params: { countertop: undefined } }); return done(`${item.name}: sin cubierta.`); }
     const prev = p.countertop ?? {};
     const overhang = lengthAfter(t, "vuelo|vuela|sobresal[a-z]*") ?? prev.overhang;
+    // El material, los calados y las uniones siguen como estaban: el vuelo y las esquinas no los cambian. "ponle cubierta de granito" la pone de granito.
+    const material = counterMat ? MATERIAL_WORD[counterMat[1]] : prev.material;
     const next = {
+      ...(material && material !== "melamine" ? { material } : {}),
       ...(overhang !== undefined ? { overhang } : {}),
       ...(straight ? {} : radius ? { cornerRadius: radius } : prev.cornerRadius ? { cornerRadius: prev.cornerRadius } : {}),
       ...((straight ? false : (radius ?? prev.cornerRadius)) ? { roundAll: allFour ?? prev.roundAll ?? !!item.gap } : {}),
+      ...(prev.cutouts ? { cutouts: prev.cutouts } : {}),
+      ...(prev.joints && material === prev.material ? { joints: prev.joints } : {}),
     };
     updateItem(world, item.id, { params: { countertop: next } });
     const c = item.params.countertop!;
+    if (c.material && c.material !== "melamine") return done(`${item.name}: cubierta ${countertopWords(c.material, true)}, de ${COUNTERTOPS[c.material].thickness} mm, que vuela ${c.overhang ?? 20} mm al frente${c.cornerRadius ? `, con ${c.roundAll ? "las 4 esquinas" : "las 2 esquinas del frente"} redondeadas a R${c.cornerRadius} mm` : straight ? ", con esquinas rectas" : ""}. Se compra por metro y la corta la tienda. La altura total sigue en ${item.params.height} mm.`);
     return done(`${item.name}: cubierta que vuela ${c.overhang ?? 20} mm al frente${c.cornerRadius ? `, con ${c.roundAll ? "las 4 esquinas" : "las 2 esquinas del frente"} redondeadas a R${c.cornerRadius} mm. El despiece trae la plantilla a tamaño real` : ", con esquinas rectas"}. La altura total sigue en ${item.params.height} mm.`);
   }
 
@@ -695,6 +710,92 @@ function kitchenBridge(t: string): { bridge: boolean; rest: string } {
   const deny = (m: string, offset: number, whole: string) => { denied = true; return leave(m, offset, whole); };
   const plain = tail.replace(KITCHEN_BRIDGE_NOT, deny).replace(KITCHEN_NO_BRIDGE, deny).replace(KITCHEN_BRIDGE, leave);
   return { bridge: !denied, rest: (t.slice(0, at) + plain).replace(/\s+/g, " ").trim() };
+}
+
+/** El material del mesón: "mesón de granito", "meson en granito", "encimera de cuarzo", "mesón postformado", "cubierta de melamina". */
+const COUNTER_MATERIAL = /\b(?:(?:con|y|de|en)\s+)?(?:(?:un|el|una|la|su|los|las|sus)\s+)?(?:mesones|meson|encimeras?|cubiertas?|topes?)(?:\s+(?:de|en|a))?\s+(granito|cuarzo|postformado|melamina)\b/;
+/** Con un mueble que tiene cubierta: "vuelve a melamina", "pásalo a granito", "cambia la cubierta a cuarzo". */
+const COUNTER_SWITCH = /\b(?:vuelve(?:l[oa])?|pasa(?:l[oa])?|cambia(?:l[oa])?)(?:\s+(?:el meson|la cubierta|la encimera|el tope))?\s+(?:a|en)\s+(granito|cuarzo|postformado|melamina)\b/;
+const MATERIAL_WORD: Record<string, CountertopMaterial> = { granito: "granito", cuarzo: "cuarzo", postformado: "postformado", melamina: "melamine" };
+/** Las medidas de un calado: "de 78 x 48" (centímetros), "de 760 x 440", "de 76 x 44 cm". */
+const CUT_DIMS = String.raw`\s+de\s+${NUM} ?${UNIT} ?(?:x|por) ?${NUM} ?${UNIT}(?![a-z])`;
+/** "lavaplatos de 78 x 48", "calado del lavaplatos de 76 x 44". */
+const CUT_SINK = new RegExp(String.raw`\b(?:(?:con|y)\s+)?(?:(?:el|un)\s+)?(?:calado\s+(?:del|de|para el)\s+)?lavaplatos(?:\s+de\s+sobreponer)?${CUT_DIMS}`);
+/** "estufa de empotrar de 58 x 50", "calado de la estufa de 56 x 49". */
+const CUT_COOKTOP = new RegExp(String.raw`\b(?:(?:con|y)\s+)?(?:(?:la|una)\s+)?(?:calado\s+(?:de la|para la|de)\s+(?:estufa|cubierta)(?:\s+de\s+empotrar)?|(?:estufa|cubierta)\s+de\s+empotrar)${CUT_DIMS}`);
+/** Ancho y fondo de un calado leídos: la unidad del último número vale para los dos; sin unidad, como en obra (menos de 300 son centímetros). */
+function cutSize(m: RegExpMatchArray): { width: number; depth: number } {
+  const unit = m[4] ?? m[2] ?? (Math.max(Number(m[1]), Number(m[3])) >= 300 ? "mm" : undefined);
+  return { width: toMm(Number(m[1]), m[2] ?? unit), depth: toMm(Number(m[3]), m[4] ?? unit) };
+}
+
+/**
+ * El mesón de la orden de cocina: su material y las medidas de los calados, y la frase sin esas palabras (tapadas con espacios), para leer lo demás como siempre.
+ * Solo cuenta lo dicho después de "cocina". "Mesón de melamina" es el de siempre: no pide nada.
+ */
+function kitchenCounter(t: string): { countertop?: { material: CountertopMaterial }; cutouts?: NonNullable<KitchenOptions["cutouts"]>; rest: string } {
+  const at = kitchenAt(t);
+  if (at < 0) return { rest: t };
+  let tail = t.slice(at), countertop: { material: CountertopMaterial } | undefined;
+  const cutouts: NonNullable<KitchenOptions["cutouts"]> = {};
+  const blank = (m: RegExpMatchArray) => { tail = tail.slice(0, m.index!) + " ".repeat(m[0].length) + tail.slice(m.index! + m[0].length); };
+  const mat = tail.match(COUNTER_MATERIAL);
+  if (mat) { blank(mat); if (MATERIAL_WORD[mat[1]] !== "melamine") countertop = { material: MATERIAL_WORD[mat[1]] }; }
+  const sink = tail.match(CUT_SINK);
+  if (sink) { blank(sink); cutouts.sink = cutSize(sink); }
+  const cook = tail.match(CUT_COOKTOP);
+  if (cook) { blank(cook); cutouts.cooktop = cutSize(cook); }
+  return { ...(countertop ? { countertop } : {}), ...(cutouts.sink || cutouts.cooktop ? { cutouts } : {}), rest: t.slice(0, at) + tail };
+}
+
+/**
+ * Los muebles que comparten un mesón: el que lo lleva y los que van debajo de él, en el mismo muro y a la misma distancia de él.
+ * Con un mueble que va debajo, el que lo lleva es el que lo cubre.
+ */
+function counterGroup(world: World, item: PlacedItem): PlacedItem[] {
+  const near = (i: PlacedItem) => i.roomId === item.roomId && i.wall === item.wall && (i.gap ?? 0) === (item.gap ?? 0) && i.elevation === 0 && i.kind === "cabinet";
+  const covers = (c: PlacedItem, i: PlacedItem) => { const k = c.params.countertop!; return i.offset >= c.offset - (k.lead ?? 0) && i.offset + i.params.width <= c.offset + Math.max(c.params.width, k.span ?? c.params.width); };
+  const carrier = item.params.countertop ? item : world.items.filter((c) => near(c) && c.params.countertop && covers(c, item)).sort((a, b) => b.offset - a.offset)[0];
+  if (!carrier) return [item];
+  return [carrier, ...world.items.filter((i) => i !== carrier && near(i) && i.params.underCountertop && !i.params.countertop && covers(carrier, i))];
+}
+
+/** Cambia el material del mesón de un mueble y de los que lo comparten, de una vez: si alguno no se puede, no cambia nada. */
+function counterMaterialCommand(world: World, item: PlacedItem, mat: CountertopMaterial, sel: Selection): CommandResult {
+  const group = counterGroup(world, item), carrier = group[0], snapshot = JSON.stringify(world.items);
+  // Un mesón más grueso baja su cara de abajo: lo que va debajo de él (un lavavajillas, un mueble viejo) tiene que seguir cabiendo, como al armar la cocina.
+  const c0 = carrier.params.countertop;
+  if (c0) {
+    const from = carrier.offset - (c0.lead ?? 0), to = carrier.offset + Math.max(carrier.params.width, c0.span ?? carrier.params.width);
+    const oldBottom = carrier.elevation + carrier.params.height - counterThickness(carrier.params);
+    const newBottom = carrier.elevation + carrier.params.height - (mat === "melamine" ? carrier.params.boardThickness ?? 18 : COUNTERTOPS[mat].thickness);
+    const below = newBottom < oldBottom && world.items.find((i) => !group.includes(i) && i.roomId === carrier.roomId && i.wall === carrier.wall && (i.gap ?? 0) === (carrier.gap ?? 0)
+      && i.offset < to && i.offset + i.params.width > from && i.elevation < newBottom && i.elevation + i.params.height > newBottom);
+    if (below) throw new Error(`${below.name} mide ${below.elevation + below.params.height} mm de alto y bajo un mesón ${countertopWords(mat)} caben ${newBottom - carrier.elevation} mm. El mesón sigue ${countertopWords(countertopMaterial(carrier.params))}.`);
+  }
+  try {
+    const c = carrier.params.countertop;
+    if (c) {
+      const { material: _m, joints: _j, ...rest } = c;
+      // Las uniones van sobre los costados de los muebles y lejos de los calados, como en la cocina.
+      const lead = c.lead ?? 0, total = Math.max(carrier.params.width, c.span ?? carrier.params.width) + lead;
+      const spots = group.flatMap((i) => [i.offset - carrier.offset, i.offset + i.params.width - carrier.offset]).map((u) => u + lead);
+      const holes = (c.cutouts ?? []).map((h): [number, number] => [(h.x ?? 0) + lead, (h.x ?? 0) + lead + (h.width ?? 0)]);
+      const joints = mat === "melamine" ? undefined : pickJoints(total, COUNTERTOPS[mat].maxLength, spots, holes)?.map((u) => u - lead);
+      updateItem(world, carrier.id, { params: { countertop: { ...rest, ...(mat === "melamine" ? {} : { material: mat }), ...(joints?.length ? { joints } : {}) } } });
+    }
+    for (const i of group) if (i !== carrier) updateItem(world, i.id, { params: { underCountertop: mat === "melamine" ? true : { material: mat } } });
+  } catch (e) {
+    world.items.splice(0, world.items.length, ...(JSON.parse(snapshot) as PlacedItem[]));
+    throw e;
+  }
+  const t = counterThickness(carrier.params), pieces = itemModel(carrier).panels.filter((x) => /^countertop(-\d+)?$/.test(x.id)).length;
+  const who = group.length > 1 ? `${carrier.name} y los ${group.length - 1} muebles que comparten su mesón` : carrier.name;
+  const what = carrier.params.countertop && (carrier.params.countertop.span ?? 0) > carrier.params.width ? "mesón" : "cubierta";
+  const body = `${group.length > 1 ? "Los cuerpos quedan" : "El cuerpo queda"} de ${carrier.params.height - t} mm y el alto total sigue en ${carrier.params.height}.`;
+  return { ok: true, understood: true, select: sel, message: mat === "melamine"
+    ? `${who}: ${what} de melamina, del mismo tablero. ${body}`
+    : `${who}: ${what} ${countertopWords(mat, what === "cubierta")}, de ${t} mm${pieces > 1 ? `, en ${pieces} piezas` : ""}. ${body} Se compra por metro y ${what === "cubierta" ? "la" : "lo"} corta la tienda.` };
 }
 
 /** La isla de la cocina: "isla", "una isla", "isla central", con su ancho ("isla de 1,8 m", "isla de 180 cm de largo") y su pasillo ("y pasillo de 1,1 m", ", pasillo de 110 cm"). */

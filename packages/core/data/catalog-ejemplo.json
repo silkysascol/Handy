@@ -60,6 +60,51 @@
       }
     },
     {
+      "sku": "MES-POST-28",
+      "category": "countertop",
+      "name": "Mesón postformado 28 mm (metro)",
+      "price": 38.0,
+      "currency": "USD",
+      "unit": "meter",
+      "attributes": {
+        "material": "postformado",
+        "finish": "Postformado",
+        "thickness": 28,
+        "maxDepth": 650,
+        "maxLength": 3050
+      }
+    },
+    {
+      "sku": "MES-GRAN-20",
+      "category": "countertop",
+      "name": "Mesón de granito 20 mm (metro)",
+      "price": 120.0,
+      "currency": "USD",
+      "unit": "meter",
+      "attributes": {
+        "material": "granito",
+        "finish": "Granito",
+        "thickness": 20,
+        "maxDepth": 650,
+        "maxLength": 3000
+      }
+    },
+    {
+      "sku": "MES-CUAR-20",
+      "category": "countertop",
+      "name": "Mesón de cuarzo 20 mm (metro)",
+      "price": 185.0,
+      "currency": "USD",
+      "unit": "meter",
+      "attributes": {
+        "material": "cuarzo",
+        "finish": "Cuarzo",
+        "thickness": 20,
+        "maxDepth": 650,
+        "maxLength": 3000
+      }
+    },
+    {
       "sku": "BIS-35",
       "category": "hinge",
       "name": "Bisagra cazoleta 35 mm recta",
@@ -134,6 +179,14 @@
       "category": "bracket",
       "name": "Escuadra metálica 40 mm",
       "price": 0.35,
+      "currency": "USD",
+      "unit": "unit"
+    },
+    {
+      "sku": "SIL-SAN-280",
+      "category": "sealant",
+      "name": "Silicona sanitaria transparente (tubo 280 ml)",
+      "price": 4.5,
       "currency": "USD",
       "unit": "unit"
     },

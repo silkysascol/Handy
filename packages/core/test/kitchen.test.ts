@@ -31,7 +31,7 @@ describe("cocina por módulos", () => {
     // Las puertas de un módulo no chocan con el vecino por culpa del vuelo del mesón.
     expect(checkWorld(w).filter((i) => i.code === "motion-collision" && /choca con (Bajo|Cajonera|Alto)/.test(i.message))).toEqual([]);
     expect(items).toHaveLength(w.items.length);
-    expect(plan.notes.join(" ")).toMatch(/calado del lavaplatos/);
+    expect(plan.notes.join(" ")).toMatch(/Calado del lavaplatos: 760 x 440 mm/);
   });
 
   it("un solo mesón corrido cubre toda la fila y los demás módulos van debajo", () => {
@@ -140,10 +140,10 @@ describe("cocina con electrodomésticos", () => {
     expect([plan.appliances, plan.skipped]).toEqual([[], []]);
     expect(widths(w, 0)).toEqual([["Bajo 1", 0, 800], ["Bajo lavaplatos", 800, 800], ["Bajo 2", 1600, 500], ["Cajonera de cocina", 2100, 500], ["Bajo estufa", 2600, 600], ["Bajo 3", 3200, 800]]);
     expect(widths(w, 1500)).toEqual([["Alto 1", 0, 650], ["Alto 2", 650, 650], ["Alto 3", 1300, 650], ["Alto 4", 1950, 650], ["Alto 5", 3200, 800]]);
-    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 4000 });
-    // El texto es el de hoy, letra por letra.
+    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 4000, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }, { kind: "cooktop", x: 2620, y: 50, width: 560, depth: 490 }] });
+    // El texto es el de hoy, letra por letra, salvo las notas de los calados, que ahora dan su medida y su sitio.
     expect(text(plan)).toMatch(/^Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 6 bajo\(s\) con mesón corrido y 5 alto\(s\)\. Bajos: Bajo 1 800 · Bajo lavaplatos 800 · Bajo 2 500 · Cajonera de cocina 500 · Bajo estufa 600 · Bajo 3 800\./);
-    expect(text(plan)).toHaveLength(681);
+    expect(text(plan)).toHaveLength(843);
   });
 
   it("nevera en la punta y lavavajillas junto al lavaplatos, bajo el mesón", () => {
@@ -194,7 +194,7 @@ describe("cocina con electrodomésticos", () => {
     const { plan, items } = buildKitchen(w, { ...o, appliances: T("fridge", "dishwasher", "oven") });
     // A la derecha del "Bajo horno" queda una regleta de 3800 a 4000.
     expect(widths(w, 0)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Lavavajillas", 1675, 600], ["Bajo 1", 2275, 325], ["Bajo estufa", 2600, 600], ["Bajo horno", 3200, 600]]);
-    expect(named(w, "Bajo lavaplatos").params.countertop).toEqual({ span: 2925 });
+    expect(named(w, "Bajo lavaplatos").params.countertop).toEqual({ span: 2925, cutouts: [{ kind: "sink", x: 50, y: 50, width: 730, depth: 440 }, { kind: "cooktop", x: 1745, y: 50, width: 560, depth: 490 }] });
     expect(plan.modules.find((m) => m.name === "Bajo horno")).toMatchObject({ role: "oven", params: { doors: 0, shelves: 0 } });
     expect(named(w, "Horno")).toMatchObject({ kind: "appliance", appliance: { type: "oven" }, offset: 3218, elevation: 118, params: { width: 564, height: 600, depth: 550 } });
     expect(widths(w, 1500)).toEqual([["Alto 1", 750, 600], ["Alto 2", 1350, 625], ["Alto 3", 1975, 625], ["Alto 4", 3200, 800]]);
@@ -288,7 +288,7 @@ describe("cocina con electrodomésticos", () => {
     addFixture(w, room.id, "lavaplatos", "north", 1200);
     const { plan } = buildKitchen(w, { ...o, appliances: T("fridge", "dishwasher") });
     expect(widths(w, 0)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Lavavajillas", 1675, 600], ["Costado de remate", 2275, 18]]);
-    expect(named(w, "Bajo lavaplatos").params.countertop).toEqual({ span: 1418 });
+    expect(named(w, "Bajo lavaplatos").params.countertop).toEqual({ span: 1418, cutouts: [{ kind: "sink", x: 50, y: 50, width: 730, depth: 440 }] });
     expect(widths(w, 1500)).toEqual([["Alto 1", 750, 550], ["Alto 2", 1300, 550], ["Alto 3", 1850, 550]]);
     expect(named(w, "Alto 1").params).toMatchObject({ doors: 1, hingeSide: "right" });
     expect(plan.appliances.map((a) => a.type)).toEqual(["fridge", "dishwasher"]);
@@ -307,7 +307,7 @@ describe("cocina con electrodomésticos", () => {
     addFixture(low.w, low.room.id, "lavaplatos", "north", 1200);
     const built = buildKitchen(low.w, { ...low.o, appliances: T("fridge") });
     expect(widths(low.w, 0)).toEqual([["Bajo 1", 0, 800], ["Bajo lavaplatos", 800, 800], ["Bajo 2", 1600, 700], ["Bajo 3", 2300, 700]]);
-    expect(named(low.w, "Bajo 1").params.countertop).toEqual({ span: 3000 });
+    expect(named(low.w, "Bajo 1").params.countertop).toEqual({ span: 3000, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }] });
     expect(low.w.items.some((i) => i.elevation > 0 || i.kind === "appliance")).toBe(false);
     expect([built.plan.appliances, built.plan.skipped]).toEqual([[], [{ type: "fridge", reason: "Nevera: sin colocar. Mide 1750 mm de alto y el cuarto 1700." }]]);
     expect(text(built.plan)).toContain("El cuarto mide 1700 mm de alto: no caben muebles altos a 1500 mm.");
@@ -325,7 +325,7 @@ describe("cocina con electrodomésticos", () => {
     const { plan, items } = buildKitchen(w, o);
     expect(widths(w, 0)).toEqual([["Bajo 1", 0, 400], ["Bajo lavaplatos", 400, 800], ["Bajo 2", 1200, 600], ["Nevera", 1800, 700], ["Cajonera de cocina", 2500, 500], ["Bajo estufa", 3000, 600], ["Bajo 3", 3600, 400]]);
     expect(widths(w, 1500)).toEqual([["Alto 1", 0, 600], ["Alto 2", 600, 600], ["Alto 3", 1200, 600], ["Alto 4", 2500, 500], ["Alto 5", 3600, 400]]);
-    expect([named(w, "Bajo 1").params.countertop, named(w, "Cajonera de cocina").params.countertop]).toEqual([{ span: 1800 }, { span: 1500 }]);
+    expect([named(w, "Bajo 1").params.countertop, named(w, "Cajonera de cocina").params.countertop]).toEqual([{ span: 1800, cutouts: [{ kind: "sink", x: 420, y: 50, width: 760, depth: 440 }] }, { span: 1500, cutouts: [{ kind: "cooktop", x: 520, y: 50, width: 560, depth: 490 }] }]);
     // Los vecinos de la nevera llevan una puerta con la bisagra del lado contrario a ella.
     expect(named(w, "Bajo 2").params).toMatchObject({ doors: 1 });
     expect(named(w, "Bajo 2").params.hingeSide).toBeUndefined();
@@ -370,7 +370,7 @@ describe("cocina con electrodomésticos", () => {
     const { plan } = buildKitchen(w, o);
     expect([plan.from, plan.length, plan.appliances]).toEqual([600, 3400, []]);
     expect(widths(w, 0)).toEqual([["Lavadora", 0, 600], ["Bajo 1", 600, 500], ["Bajo 2", 1100, 500], ["Bajo lavaplatos", 1600, 800], ["Bajo 3", 2400, 800], ["Bajo 4", 3200, 800]]);
-    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 3400 });
+    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 3400, cutouts: [{ kind: "sink", x: 1020, y: 50, width: 760, depth: 440 }] });
     expect(widths(w, 1500).map(([, at, width]) => [at, width])).toEqual([[600, 680], [1280, 680], [1960, 680], [2640, 680], [3320, 680]]);
     expect(issues(w, /service-shelf|service-drawers|items-overlap/)).toEqual([]);
     expect(plan.notes.join(" ")).not.toMatch(/No hay punto de lavaplatos en este tramo/);
@@ -448,7 +448,7 @@ describe("cocina con electrodomésticos", () => {
     addFixture(w, room.id, "estufa", "north", 2900);
     const { plan } = buildKitchen(w, { ...o, appliances: T("oven") });
     expect(widths(w, 0)).toEqual([["Bajo 1", 0, 800], ["Bajo lavaplatos", 800, 800], ["Bajo 2", 1600, 500], ["Cajonera de cocina", 2100, 500], ["Bajo estufa", 2600, 600], ["Bajo horno", 3200, 600]]);
-    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 3800 });
+    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 3800, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }, { kind: "cooktop", x: 2620, y: 50, width: 560, depth: 490 }] });
     expect(named(w, "Bajo estufa").params.doors).toBe(0);
     expect(named(w, "Horno")).toMatchObject({ offset: 3218, elevation: 118 });
     expect(plan.notes.join(" ")).toContain("Queda un remate de 200 mm a 3800 mm de la izquierda");
@@ -485,7 +485,7 @@ describe("cocina con electrodomésticos", () => {
     addFixture(slim.w, slim.room.id, "estufa", "north", 2900);
     buildKitchen(slim.w, { ...slim.o, uppers: false, appliances: [{ type: "dishwasher", width: 450 }] });
     expect(widths(slim.w, 0)).toEqual([["Bajo 1", 0, 350], ["Lavavajillas", 350, 450], ["Bajo lavaplatos", 800, 800], ["Bajo 2", 1600, 500], ["Cajonera de cocina", 2100, 500], ["Bajo estufa", 2600, 600], ["Bajo 3", 3200, 800]]);
-    expect(named(slim.w, "Bajo 1").params.countertop).toEqual({ span: 4000 });
+    expect(named(slim.w, "Bajo 1").params.countertop).toEqual({ span: 4000, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }, { kind: "cooktop", x: 2620, y: 50, width: 560, depth: 490 }] });
     // Nevecón de 910: hueco de 960. Y de cada tipo se usa solo el primero de la lista.
     const wide = planKitchen(kitchen().w, { roomId: "cocina", wall: "north", appliances: [{ type: "fridge", width: 910 }, { type: "fridge", width: 500 }] });
     expect(wide.appliances).toEqual([{ type: "fridge", name: "Nevera", offset: 25, elevation: 0, params: { width: 910, height: 1750, depth: 700 } }]);

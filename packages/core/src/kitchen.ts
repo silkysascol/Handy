@@ -1,4 +1,5 @@
-import type { CabinetParams } from "./generators/cabinet.js";
+import { COUNTERTOPS, CUTOUT, CUTOUT_NAME, countertopMaterial, countertopWords, defaultCutout, pickJoints, type CabinetParams, type CountertopMaterial, type CountertopOptions } from "./generators/cabinet.js";
+import type { Cutout } from "./model/index.js";
 import { APPLIANCES, NEED_NAME, missingConnections } from "./appliances.js";
 import { addPoint, POINT_HEIGHT } from "./electrical.js";
 import type { AABB } from "./collision.js";
@@ -36,7 +37,15 @@ export interface KitchenOptions {
    * Si no cabe, la cocina se arma igual sin ella y `skipped` dice por qué.
    */
   island?: boolean | KitchenIslandOption;
+  /** De qué es el mesón: del mismo tablero (`melamine`, por defecto) o uno por metro. La isla y la L llevan el mismo. */
+  countertop?: { material: CountertopMaterial };
+  /** Medidas de los calados, si no son las de costumbre (lavaplatos 760 x 440, estufa de empotrar 560 x 490). Ver `CUTOUT_LIMITS`. */
+  cutouts?: { sink?: KitchenCutoutSize; cooktop?: KitchenCutoutSize };
 }
+
+export interface KitchenCutoutSize { width: number; depth: number }
+/** Medidas que se pueden pedir para cada calado: ancho y fondo, en mm. */
+export const CUTOUT_LIMITS: Record<Cutout["kind"], { width: [number, number]; depth: [number, number] }> = { sink: { width: [300, 1000], depth: [300, 550] }, cooktop: { width: [400, 900], depth: [400, 550] } };
 
 export interface KitchenCornerOption { side?: "left" | "right"; length?: number }
 export interface KitchenIslandOption { width?: number; aisle?: number }
@@ -374,6 +383,7 @@ function planBridges(world: World, room: Room, wired: Room, wall: WallSide, frid
 
 /** Calcula la cocina sin tocar el mundo. Lanza un error si el pedido no es válido o si en ese muro no cabe ni un módulo. Con `corner`, la cocina en L. */
 export function planKitchen(world: World, opts: KitchenOptions): KitchenPlan {
+  counterAsk(opts);
   const island = islandAsk(opts);
   const plan = opts.corner ? planCorner(world, opts) : planRow(world, opts);
   return island ? planIsland(world, opts, plan, island) : plan;
@@ -390,6 +400,89 @@ function wantedOf(opts: KitchenOptions): Map<KitchenApplianceType, KitchenApplia
     if (!wanted.has(a.type)) wanted.set(a.type, a);
   }
   return wanted;
+}
+
+/** El mesón pedido: su material y las medidas de los calados, validados antes de mirar el muro. */
+function counterAsk(opts: KitchenOptions): void {
+  if (opts.countertop) countertopMaterial({ countertop: { material: opts.countertop.material } });
+  for (const kind of ["sink", "cooktop"] as const) {
+    const a = opts.cutouts?.[kind], lim = CUTOUT_LIMITS[kind];
+    if (!a) continue;
+    if (!(a.width >= lim.width[0] && a.width <= lim.width[1])) throw new Error(`${CUTOUT_NAME[kind]}: el ancho va de ${lim.width[0]} a ${lim.width[1]} mm; pediste ${a.width}.`);
+    if (!(a.depth >= lim.depth[0] && a.depth <= lim.depth[1])) throw new Error(`${CUTOUT_NAME[kind]}: el fondo va de ${lim.depth[0]} a ${lim.depth[1]} mm; pediste ${a.depth}.`);
+  }
+}
+
+/** El material del mesón de la cocina. */
+const materialOf = (opts: KitchenOptions): CountertopMaterial => opts.countertop?.material ?? "melamine";
+/** Lo que se agrega a los params del que lleva el mesón y de los que van debajo, según el material. Con melamina, nada: todo como siempre. */
+const counterParams = (m: CountertopMaterial): { top: Pick<CountertopOptions, "material">; under: true | { material: CountertopMaterial } } => (m === "melamine" ? { top: {}, under: true } : { top: { material: m }, under: { material: m } });
+/** Espesor del mesón de la cocina. */
+const counterT = (m: CountertopMaterial) => (m === "melamine" ? BOARD : COUNTERTOPS[m].thickness);
+
+/**
+ * Calados y piezas de los mesones de una fila ya repartida en tramos: el del lavaplatos sobre su módulo y el de la estufa sobre el suyo
+ * (o sobre el mueble del horno cuando es la zona de cocción). Van en los params del que lleva cada mesón. Devuelve las notas.
+ * Un calado pedido que no cabe es un error con sus números; el de costumbre, si no cabe entero junto a una punta, se angosta, y si ni así, no se dibuja y se dice.
+ */
+function fitCounters(tramos: KitchenModule[][], opts: KitchenOptions, cook: (m: KitchenModule) => boolean): string[] {
+  const mat = materialOf(opts), linear = mat === "melamine" ? undefined : COUNTERTOPS[mat];
+  const notes: string[] = [], kinds = new Set<Cutout["kind"]>();
+  const full = tramos.filter((t) => t.length);
+  full.forEach((t) => {
+    const carrier = t[0], c = carrier.params.countertop!, lead = c.lead ?? 0, span = c.span!, total = span + lead;
+    const depth = frontDepth(carrier.params) + (c.overhang ?? 20);
+    const holes: (Cutout & { module: KitchenModule; narrow?: boolean })[] = [];
+    for (const m of t) {
+      const kind: Cutout["kind"] | undefined = m.role === "sink" ? "sink" : m.role === "stove" || cook(m) ? "cooktop" : undefined;
+      if (!kind) continue;
+      const asked = opts.cutouts?.[kind], w = m.params.width, tb = m.params.boardThickness ?? BOARD, mx = m.offset - carrier.offset;
+      const label = `${CUTOUT_NAME[kind]} de ${asked ? `${asked.width} x ${asked.depth}` : ""}`.trim();
+      let { width: cw, depth: cd } = asked ?? defaultCutout(kind, w);
+      if (asked && cw > w - 2 * tb) throw new Error(`${label}: no cabe entre los costados de su mueble. ${m.name} mide ${w} y entre sus costados quedan ${w - 2 * tb} mm: el calado puede medir hasta ${w - 2 * tb} de ancho.`);
+      if (asked && CUTOUT.front + cd > depth - CUTOUT.margin) throw new Error(`${label}: no cabe de fondo. El mesón mide ${depth} y el calado va a ${CUTOUT.front} del frente y a ${CUTOUT.margin} o más del canto de atrás: puede medir hasta ${depth - 2 * CUTOUT.margin}.`);
+      // Dónde puede ir: entre los costados del módulo y a 50 o más de las puntas del mesón. Centrado en el módulo si cabe así.
+      const pad = asked ? tb : CUTOUT.side, lo = Math.max(mx + pad, -lead + CUTOUT.margin), hi = Math.min(mx + w - pad, span - CUTOUT.margin);
+      if (hi - lo < cw) {
+        if (asked) throw new Error(`${label}: no cabe. ${m.name} queda en la punta del mesón y el calado va a ${CUTOUT.margin} o más de ella: ahí caben ${Math.max(0, hi - lo)} mm de ancho.`);
+        if (hi - lo < CUTOUT[kind].min) { notes.push(`${CUTOUT_NAME[kind]}: no lo dibujé. Sobre ${m.name}, junto a la punta del mesón, caben ${Math.max(0, hi - lo)} mm y el calado pide ${CUTOUT[kind].min} o más. Márcalo con la plantilla.`); continue; }
+        cw = hi - lo;
+      }
+      const x = Math.min(Math.max(mx + Math.floor((w - cw) / 2), lo), hi - cw);
+      holes.push({ kind, x, y: CUTOUT.front, width: cw, depth: cd, module: m, ...(!asked && cw < defaultCutout(kind, w).width ? { narrow: true } : {}) });
+    }
+    // Piezas: por metro, hasta el largo máximo del material, unidas sobre un costado y lejos de los calados. Si ni corriendo la unión se puede, el calado que estorba no se dibuja.
+    let joints: number[] = [];
+    if (linear && total > linear.maxLength) {
+      const spots = t.flatMap((m) => [m.offset - carrier.offset, m.offset + m.params.width - carrier.offset]).map((u) => u + lead);
+      let got = pickJoints(total, linear.maxLength, spots, holes.map((h) => [h.x + lead, h.x + lead + h.width]));
+      while (!got && holes.length) {
+        const ideal = Array.from({ length: Math.ceil(total / linear.maxLength) - 1 }, (_, i) => (total * (i + 1)) / Math.ceil(total / linear.maxLength) - lead);
+        const k = holes.map((h, i) => ({ i, d: Math.min(...ideal.map((u) => Math.abs(h.x + h.width / 2 - u))) })).sort((a, b) => a.d - b.d)[0].i;
+        const [h] = holes.splice(k, 1);
+        notes.push(`${CUTOUT_NAME[h.kind]}: no lo dibujé. El mesón ${countertopWords(mat)} sale en piezas de hasta ${linear.maxLength} mm y la unión caería sobre él. Márcalo con la plantilla.`);
+        got = pickJoints(total, linear.maxLength, spots, holes.map((x) => [x.x + lead, x.x + lead + x.width]));
+      }
+      joints = (got ?? []).map((u) => u - lead);
+      const cuts = [-lead, ...joints, span], lens = cuts.slice(1).map((u, i) => u - cuts[i]);
+      const onSide = joints.every((u) => spots.includes(u + lead));
+      notes.push(`El mesón ${countertopWords(mat)}${full.length > 1 ? ` de ${total} mm` : ""} va en ${lens.length} piezas, de ${listed(lens)} mm: la pieza más larga que se vende mide ${linear.maxLength}.${onSide ? ` ${joints.length > 1 ? "Las uniones van" : "La unión va"} sobre el costado de un mueble.` : ""}`);
+    }
+    if (holes.length || joints.length) carrier.params = { ...carrier.params, countertop: { ...c, ...(holes.length ? { cutouts: holes.map((h) => ({ kind: h.kind, x: h.x, y: h.y, width: h.width, depth: h.depth })) } : {}), ...(joints.length ? { joints } : {}) } };
+    // Las notas dicen dónde marcar: en la pieza que lleva el calado, desde su punta izquierda.
+    const starts = [-lead, ...joints];
+    for (const h of holes) {
+      kinds.add(h.kind);
+      const k = starts.filter((u) => u <= h.x).length - 1, at = h.x - starts[k];
+      const where = joints.length ? `de la pieza ${k + 1} del mesón` : full.length > 1 ? `del tramo de ${total} mm` : "del mesón";
+      const head = `${CUTOUT_NAME[h.kind]}: ${h.width} x ${h.depth} mm, a ${h.y} del frente y a ${at} de la punta izquierda ${where}.${h.narrow ? ` Es más angosto que los ${defaultCutout(h.kind, h.module.params.width).width} de costumbre, porque ${h.module.name} queda junto a la punta del mesón: revisa que ${h.kind === "sink" ? "tu lavaplatos quepa" : "tu estufa quepa"}.` : ""}`;
+      notes.push(h.kind === "sink" ? `${head} Antes de cortar, confírmalo con la plantilla del lavaplatos.`
+        : `${head} Es para una estufa de empotrar: antes de cortar, confírmalo con su plantilla.${h.module.role === "stove" ? " Si es de piso, quita ese módulo y deja el espacio." : ""}`);
+    }
+  });
+  const templates = kinds.size > 1 ? "la plantilla del lavaplatos y la de la estufa" : kinds.has("sink") ? "la plantilla del lavaplatos" : "la plantilla de la estufa";
+  if (linear && kinds.size) notes.push(linear.stone ? `En ${mat}, los calados los corta la tienda: lleva ${templates}.` : "En postformado, los calados se cortan en casa, como en melamina.");
+  return notes;
 }
 
 /** Los aparatos que se apoyan en el muro y por los que la cocina puede pasar: los que ya estaban pegados a él, bajo el mesón. */
@@ -877,7 +970,9 @@ function planRow(world: World, opts: KitchenOptions, arm?: Arm): KitchenPlan {
     if (gasOpen && shortGas !== undefined) notes.push(`El punto de gas quedó en un tramo de ${shortGas} mm, más corto que el módulo de la estufa: ese mueble va abierto.`);
 
     // Mesón por tramos: lo corta lo que no cabe debajo o no tiene mueble a los dos lados. En cada tramo lo lleva el primer módulo y los demás van debajo.
-    const under = (s: Slot) => s.top <= UNDER && s.reach <= FRONT;
+    // Lo que cabe bajo el mesón: hasta su cara de abajo, que depende de lo que él mide.
+    const mat = materialOf(opts), cp = counterParams(mat);
+    const under = (s: Slot) => s.top <= KITCHEN.baseHeight - counterT(mat) && s.reach <= FRONT;
     const line = [...modules.map((m) => ({ a: m.offset, m, s: undefined })), ...slots.map((s) => ({ a: s.a, m: undefined, s }))].sort((x, y) => x.a - y.a);
     const tramos: KitchenModule[][] = [[]];
     line.forEach((e, i) => {
@@ -888,7 +983,7 @@ function planRow(world: World, opts: KitchenOptions, arm?: Arm): KitchenPlan {
     });
     const spans = tramos.filter((t) => t.length).map((t) => {
       const span = t[t.length - 1].offset + t[t.length - 1].params.width - t[0].offset;
-      t.forEach((m, i) => { m.params = i === 0 ? { ...m.params, countertop: { span } } : { ...m.params, underCountertop: true }; });
+      t.forEach((m, i) => { m.params = i === 0 ? { ...m.params, countertop: { span, ...cp.top } } : { ...m.params, underCountertop: cp.under }; });
       return span;
     });
     // En el brazo de giro, el mesón que llega a la esquina sigue hasta el canto del mesón del otro muro, para unirse a tope con él.
@@ -910,10 +1005,11 @@ function planRow(world: World, opts: KitchenOptions, arm?: Arm): KitchenPlan {
       if (hinge) turned = true;
       modules.push(...towerBoxes(tower.a, tower.top, hinge)); modules.sort((a, b) => a.offset - b.offset);
     }
+    // Calados y piezas del mesón, con su largo ya completo.
+    const counterNotes = fitCounters(tramos, opts, (m) => !!hob && m.role === "oven" && m.offset === hob.offset);
     if (spans.length > 1) notes.push(`El mesón va en ${spans.length} tramos: ${spans.length > 2 ? `${spans.slice(0, -1).join(", ")} y ${spans[spans.length - 1]}` : spans.join(" y ")} mm.`);
-    for (const span of spans) if (span > 2440) notes.push(spans.length > 1 ? `El tramo de ${span} mm no sale de un tablero de 2,44 m: se hace con unión, o se compra postformado o en piedra por metro.` : `El mesón mide ${span} mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.`);
-    if (modules.some((m) => m.role === "sink")) notes.push("El mesón lleva el calado del lavaplatos: se marca con la plantilla del fabricante y se corta con caladora.");
-    if (modules.some((m) => m.role === "stove")) notes.push("El mesón lleva el calado de la estufa si es de empotrar; si es de piso, quita ese módulo y deja el espacio.");
+    if (mat === "melamine") for (const span of spans) if (span > 2440) notes.push(spans.length > 1 ? `El tramo de ${span} mm no sale de un tablero de 2,44 m: se hace con unión, o se compra postformado o en piedra por metro.` : `El mesón mide ${span} mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.`);
+    notes.push(...counterNotes);
 
     let bridgeAt: number | undefined; // dónde van las notas de los puentes; sin altos no hay puentes
     if (opts.uppers !== false) {
@@ -1249,7 +1345,12 @@ function planCorner(world: World, opts: KitchenOptions): KitchenPlan {
   ];
   // El mesón del brazo de giro llega hasta el canto del otro solo si arranca en la esquina con un mueble debajo.
   const joined = turn.modules.some((m) => m.params.countertop && (turnEnd === "left" ? (m.params.countertop.lead ?? 0) > 0 : m.offset + m.params.countertop.span! === turnLen - turnArm.edge!));
-  if (joined) corner.push("Mesón: va en dos piezas, una por muro, unidas a tope en la esquina con herraje de unión de mesón por debajo. Si lo haces en piedra, el corte a 45° lo hace quien lo corte.");
+  // Por metro, cada muro ya dice en cuántas piezas va su mesón: la nota solo dice cómo se unen en la esquina. En piedra, la unión la hace el instalador.
+  const cmat = materialOf(opts);
+  if (joined) corner.push(cmat === "melamine"
+    ? "Mesón: va en dos piezas, una por muro, unidas a tope en la esquina con herraje de unión de mesón por debajo. Si lo haces en piedra, el corte a 45° lo hace quien lo corte."
+    : COUNTERTOPS[cmat].stone ? "Mesón: el de cada muro se une a tope con el del otro en la esquina. Esa unión la hace el instalador de la tienda."
+      : "Mesón: el de cada muro se une a tope con el del otro en la esquina, con herraje de unión de mesón por debajo.");
 
   // Los módulos se numeran de izquierda a derecha en toda la L.
   const [left, right] = side === "right" ? [main, turn] : [turn, main];
@@ -1399,10 +1500,11 @@ function planIsland(world: World, opts: KitchenOptions, plan: KitchenPlan, ask: 
   const centerOf = (k: number) => at[k] + widthsOf[k] / 2;
   const drawerAt = cook ? widthsOf.map((_, k) => k).sort((a, b) => Math.abs(centerOf(a) - (cook.offset + cook.params.width / 2)) - Math.abs(centerOf(b) - (cook.offset + cook.params.width / 2)) || a - b)[0] : Math.floor((widthsOf.length - 1) / 2);
   const base = { height: KITCHEN.baseHeight, depth: KITCHEN.baseDepth, joinery: "minifix" as const, plinthHeight: PLINTH };
+  const mat = materialOf(opts), cp = counterParams(mat);
   let n = 0;
   const modules: KitchenModule[] = widthsOf.map((w, k) => {
     const params: CabinetParams = k === drawerAt ? { ...base, width: w, drawers: 3, drawerHeight: 240 } : { ...base, width: w, doors: w <= 500 ? 1 : 2, shelves: 1 };
-    return { name: k === drawerAt ? `${ISLAND_NAME} · cajonera` : widthsOf.length > 1 ? `${ISLAND_NAME} ${++n}` : ISLAND_NAME, role: "island", offset: len - at[k] - w, elevation: 0, params: { ...params, ...(k === widthsOf.length - 1 ? { countertop: { span: W } } : { underCountertop: true }) } };
+    return { name: k === drawerAt ? `${ISLAND_NAME} · cajonera` : widthsOf.length > 1 ? `${ISLAND_NAME} ${++n}` : ISLAND_NAME, role: "island", offset: len - at[k] - w, elevation: 0, params: { ...params, ...(k === widthsOf.length - 1 ? { countertop: { span: W, ...cp.top } } : { underCountertop: cp.under }) } };
   });
   const gap = span - got.front - got.aisle - ISLAND_DEPTH;
 
@@ -1426,7 +1528,7 @@ function planIsland(world: World, opts: KitchenOptions, plan: KitchenPlan, ask: 
     notes.push(`Isla: pediste ${ask.width} mm de ancho. ${why}`);
   }
   if (got.aisle < ask.aisle) notes.push(ask.asked ? `Isla: pediste un pasillo de ${ask.aisle} mm y caben ${got.aisle}.` : `Isla: el pasillo quedó de ${got.aisle} mm. Para ${ask.aisle} no queda espacio detrás.`);
-  if (W > 2440) notes.push(`Isla: su mesón mide ${W} mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.`);
+  if (mat === "melamine" && W > 2440) notes.push(`Isla: su mesón mide ${W} mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.`);
   notes.push(ISLAND_BACK_NOTE);
   return { ...plan, island: { wall: back, gap, from: got.x, width: W, aisle: got.aisle, passage: got.passage, modules, notes } };
 }
@@ -1467,10 +1569,19 @@ export function describeKitchen(plan: KitchenPlan): string[] {
     `Cocina de ${plan.length} mm en el ${WALL_NAMES[plan.wall]}, desde ${plan.from} mm de la izquierda: ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}` : parts[0]}.`,
     plan.appliances.length ? `De izquierda a derecha: ${row.join(" · ")}.` : `Bajos: ${bases.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`,
     ...(uppers.length ? [`Altos: ${uppers.map((m) => `${m.name} ${m.params.width}`).join(" · ")}.`] : []),
+    ...counterSentence(plan),
     ...(outlets.length ? [`Tomas nuevas, con protección GFCI: ${outlets.join("; ")}.`] : []),
     ...plan.notes,
     ...describeIsland(plan),
   ];
+}
+
+/** El mesón por metro dicho en una frase: material, largo total y piezas, contando la L y la isla. Con el de tablero, nada: se dice como siempre. */
+function counterSentence(plan: KitchenPlan): string[] {
+  const tops = [...plan.modules, ...(plan.turn?.modules ?? []), ...(plan.island?.modules ?? [])].map((m) => m.params.countertop).filter((c): c is CountertopOptions => !!c && !!c.material && c.material !== "melamine");
+  if (!tops.length) return [];
+  const m = tops[0].material as Exclude<CountertopMaterial, "melamine">, total = tops.reduce((a, c) => a + (c.span ?? 0) + (c.lead ?? 0), 0), pieces = tops.reduce((a, c) => a + (c.joints?.length ?? 0) + 1, 0);
+  return [`${COUNTERTOPS[m].name}: ${total} mm en total, en ${pieces > 1 ? `${pieces} piezas` : "una pieza"}. Se compra por metro y lo corta la tienda.`];
 }
 
 /** Las partes de un tramo de cocina: los bajos, los altos, la fila de izquierda a derecha, el resumen y las tomas. */
@@ -1513,6 +1624,7 @@ function describeCorner(main: KitchenPlan, turn: KitchenPlan, corner: NonNullabl
   return [
     `Cocina en L de ${reach(arms[0])} y ${reach(arms[1])} mm, con la esquina entre el ${WALL_NAMES[arms[0].wall]} y el ${WALL_NAMES[arms[1].wall]}.`,
     ...arms.map(said),
+    ...counterSentence(main),
     ...arms.flatMap((p) => { const { outlets } = rowOf(p); return outlets.length ? [`Tomas nuevas en el ${WALL_NAMES[p.wall]}, con protección GFCI: ${outlets.join("; ")}.`] : []; }),
     ...corner.notes,
     ...both,

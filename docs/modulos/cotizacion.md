@@ -35,7 +35,7 @@ Límites: no hay impuestos ni transporte, no se comparan sucursales, y un precio
 
 1. `buildCutlist()` produce m² por material y metros de tapacanto.
 2. `buildQuote()` consulta la lista de `PriceProvider` y toma la oferta más barata por unidad. `activeProviders(libro, otros)` pone primero el libro de precios propio y aparta los catálogos de ejemplo.
-3. Tableros se cotizan por tableros enteros según el plano de corte. Cantos por metro o rollo. Herrajes por unidad o paquete. Perfiles por barra de 6 m.
+3. Tableros se cotizan por tableros enteros según el plano de corte. Cantos por metro o rollo. Herrajes por unidad o paquete. Perfiles por barra de 6 m. El mesón postformado, de granito o de cuarzo va aparte, por metro lineal (categoría `countertop`, con su espesor y su acabado): una línea por material con el largo de cada tramo redondeado hacia arriba a 10 cm. No entra a la cuenta de tableros ni al tapacanto. La silicona del calado del lavaplatos va como herraje (categoría `sealant`).
 4. Cada línea guarda la oferta original (tienda, URL, fecha) y su `need`: lo que haría falta para ponerle precio. Lo que no se encuentra queda marcado como faltante, nunca inventado.
 
 ## Interfaz de proveedor

@@ -1,6 +1,7 @@
 import type { AABB } from "./collision.js";
 import { panelBox, panelInstances } from "./collision.js";
 import { pointPosition } from "./electrical.js";
+import { COUNTERTOPS } from "./generators/cabinet.js";
 import { blockBox, roomArea, effectiveOpenings, itemModel, itemTransform, wallLength, WALL_NAMES, type Opening, type Room, type WallSide, type World } from "./world.js";
 
 /**
@@ -19,7 +20,40 @@ const PALETTE: Record<string, [number, number, number]> = {
   hdf: [0.88, 0.87, 0.84],
   wood: [0.72, 0.54, 0.35],
   metal: [0.62, 0.64, 0.66],
+  postformado: [0.84, 0.78, 0.66],
+  granito: [0.27, 0.27, 0.29],
+  cuarzo: [0.91, 0.9, 0.87],
 };
+/** Nombre del material en Blender: el de siempre (su clave) o, en los mesones por metro, el suyo. */
+const MATERIAL_NAME: Record<string, string> = { postformado: COUNTERTOPS.postformado.name, granito: COUNTERTOPS.granito.name, cuarzo: COUNTERTOPS.cuarzo.name };
+
+/**
+ * Tablero acostado con huecos rectangulares (los calados), centrado en el origen, en metros: arriba y abajo en cuadros que no caen en un hueco,
+ * los cuatro cantos y las paredes de cada hueco. Las esquinas de radio 10 del calado no se modelan: el hueco sale recto.
+ */
+function slabWithHoles(L: number, T: number, D: number, holes: [number, number, number, number][]): { positions: Float32Array; normals: Float32Array; indices: Uint16Array; min: Vec3; max: Vec3 } {
+  const pos: number[] = [], nor: number[] = [], idx: number[] = [];
+  const quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, n: Vec3) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const facing = (u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2];
+    const pts = facing >= 0 ? [a, b, c, d] : [d, c, b, a], k = pos.length / 3;
+    for (const p of pts) { pos.push(...p); nor.push(...n); }
+    idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  };
+  const x0 = -L / 2, x1 = L / 2, y0 = -T / 2, y1 = T / 2, z0 = -D / 2, z1 = D / 2;
+  const xs = [...new Set([x0, x1, ...holes.flatMap((h) => [h[0], h[1]])])].sort((a, b) => a - b), zs = [...new Set([z0, z1, ...holes.flatMap((h) => [h[2], h[3]])])].sort((a, b) => a - b);
+  for (let i = 0; i + 1 < xs.length; i++) for (let j = 0; j + 1 < zs.length; j++) {
+    const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2;
+    if (holes.some((h) => cx > h[0] && cx < h[1] && cz > h[2] && cz < h[3])) continue;
+    quad([xs[i], y1, zs[j]], [xs[i + 1], y1, zs[j]], [xs[i + 1], y1, zs[j + 1]], [xs[i], y1, zs[j + 1]], [0, 1, 0]);
+    quad([xs[i], y0, zs[j]], [xs[i + 1], y0, zs[j]], [xs[i + 1], y0, zs[j + 1]], [xs[i], y0, zs[j + 1]], [0, -1, 0]);
+  }
+  const wall = (ax: number, az: number, bx: number, bz: number, n: Vec3) => quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], n);
+  wall(x0, z0, x1, z0, [0, 0, -1]); wall(x0, z1, x1, z1, [0, 0, 1]); wall(x0, z0, x0, z1, [-1, 0, 0]); wall(x1, z0, x1, z1, [1, 0, 0]);
+  // Las paredes del hueco miran hacia adentro de él.
+  for (const [hx0, hx1, hz0, hz1] of holes) { wall(hx0, hz0, hx1, hz0, [0, 0, 1]); wall(hx0, hz1, hx1, hz1, [0, 0, -1]); wall(hx0, hz0, hx0, hz1, [1, 0, 0]); wall(hx1, hz0, hx1, hz1, [-1, 0, 0]); }
+  return { positions: new Float32Array(pos), normals: new Float32Array(nor), indices: new Uint16Array(idx), min: [x0, y0, z0], max: [x1, y1, z1] };
+}
 
 function base64(bytes: Uint8Array): string {
   const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -54,6 +88,8 @@ const mm = (v: number) => Math.round(v * M * 1e6) / 1e6;
 
 function materialKey(materialId: string): string {
   const id = materialId.toLowerCase();
+  const counter = id.match(/^countertop-(postformado|granito|cuarzo)$/);
+  if (counter) return counter[1];
   if (id.includes("hdf")) return "hdf";
   if (id.includes("roble") || id.includes("oak") || id.includes("wood") || id.includes("madera")) return "wood";
   return "white";
@@ -88,12 +124,9 @@ export function wallRectToBox(room: Room, wall: WallSide, r: { u0: number; u1: n
 
 export function exportGltf(world: World): string {
   const cube = unitCube();
-  const bytes = new Uint8Array(cube.positions.byteLength + cube.normals.byteLength + cube.indices.byteLength);
-  bytes.set(new Uint8Array(cube.positions.buffer), 0);
-  bytes.set(new Uint8Array(cube.normals.buffer), cube.positions.byteLength);
-  bytes.set(new Uint8Array(cube.indices.buffer), cube.positions.byteLength + cube.normals.byteLength);
-
   const materialKeys = Object.keys(PALETTE);
+  /** Mallas propias, después de la caja de cada material: los mesones con calados. */
+  const extra: { name: string; material: number; geo: ReturnType<typeof slabWithHoles> }[] = [];
   const nodes: GltfNode[] = [];
   const add = (n: GltfNode): number => nodes.push(n) - 1;
   const boxNode = (name: string, box: AABB, material: string, extras?: Record<string, unknown>): number =>
@@ -136,6 +169,14 @@ export function exportGltf(world: World): string {
         units.forEach((u, i) => {
           const box = panelBox(p, u.placement);
           if (!box) return;
+          // Un mesón con calados lleva su propia malla, con los huecos. Las medidas del calado van además en extras.
+          if (p.cutouts?.length && u.placement?.normal === "y" && (u.placement.along ?? "x") === "x") {
+            const cx = (box.min[0] + box.max[0]) / 2, cy = (box.min[1] + box.max[1]) / 2, cz = (box.min[2] + box.max[2]) / 2;
+            const holes = p.cutouts.map((c): [number, number, number, number] => [mm(box.min[0] + c.x - cx), mm(box.min[0] + c.x + c.width - cx), mm(box.max[2] - c.y - c.depth - cz), mm(box.max[2] - c.y - cz)]);
+            const mesh = materialKeys.length + extra.push({ name: `${item.name} · ${p.name}`, material: materialKeys.indexOf(materialKey(p.materialId)), geo: slabWithHoles(mm(box.max[0] - box.min[0]), mm(box.max[1] - box.min[1]), mm(box.max[2] - box.min[2]), holes) }) - 1;
+            parts.push(add({ name: units.length > 1 ? `${p.name} ${i + 1}` : p.name, mesh, translation: [mm(cx), mm(cy), mm(cz)], extras: { handy: { panelId: p.id, lengthMm: p.height, widthMm: p.width, thicknessMm: p.thickness, materialId: p.materialId, edges: p.edgeBanding, cutouts: p.cutouts } } }));
+            return;
+          }
           parts.push(boxNode(units.length > 1 ? `${p.name} ${i + 1}` : p.name, box, materialKey(p.materialId), { handy: { panelId: p.id, ...(p.cornerRadius ? { cornerRadiusMm: p.cornerRadius, roundedCorners: p.roundedCorners } : {}), lengthMm: p.height, widthMm: p.width, thicknessMm: p.thickness, materialId: p.materialId, edges: p.edgeBanding } }));
         });
       }
@@ -156,24 +197,44 @@ export function exportGltf(world: World): string {
   }
   const root = add({ name: `Handy · ${world.name}`, children: roomNodes });
 
-  const posLen = cube.positions.byteLength, norLen = cube.normals.byteLength, idxLen = cube.indices.byteLength;
+  // Un solo buffer: la caja y luego cada malla propia, con cada vista alineada a 4 bytes.
+  const chunks: Uint8Array[] = [];
+  let offset = 0;
+  const bufferViews: { buffer: number; byteOffset: number; byteLength: number; target: number }[] = [];
+  const view = (data: Float32Array | Uint16Array, target: number) => {
+    const raw = new Uint8Array(data.buffer, data.byteOffset, data.byteLength), pad = (4 - (raw.byteLength % 4)) % 4;
+    bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: raw.byteLength, target });
+    chunks.push(raw, new Uint8Array(pad));
+    offset += raw.byteLength + pad;
+    return bufferViews.length - 1;
+  };
+  view(cube.positions, 34962); view(cube.normals, 34962); view(cube.indices, 34963);
+  const accessors: Record<string, unknown>[] = [
+    { bufferView: 0, componentType: 5126, count: 24, type: "VEC3", min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] },
+    { bufferView: 1, componentType: 5126, count: 24, type: "VEC3" },
+    { bufferView: 2, componentType: 5123, count: 36, type: "SCALAR" },
+  ];
+  const meshes = materialKeys.map((k, i) => ({ name: `caja-${k}`, primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: i }] }));
+  for (const e of extra) {
+    const n = e.geo.positions.length / 3, a = accessors.length;
+    accessors.push({ bufferView: view(e.geo.positions, 34962), componentType: 5126, count: n, type: "VEC3", min: e.geo.min, max: e.geo.max });
+    accessors.push({ bufferView: view(e.geo.normals, 34962), componentType: 5126, count: n, type: "VEC3" });
+    accessors.push({ bufferView: view(e.geo.indices, 34963), componentType: 5123, count: e.geo.indices.length, type: "SCALAR" });
+    meshes.push({ name: e.name, primitives: [{ attributes: { POSITION: a, NORMAL: a + 1 }, indices: a + 2, material: e.material }] });
+  }
+  const bytes = new Uint8Array(offset);
+  let at = 0;
+  for (const c of chunks) { bytes.set(c, at); at += c.byteLength; }
+
   const gltf = {
     asset: { version: "2.0", generator: "Handy" },
     scene: 0,
     scenes: [{ name: world.name, nodes: [root] }],
     nodes,
-    meshes: materialKeys.map((k, i) => ({ name: `caja-${k}`, primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: i }] })),
-    materials: materialKeys.map((k) => ({ name: k, pbrMetallicRoughness: { baseColorFactor: [...PALETTE[k], 1], metallicFactor: 0, roughnessFactor: k === "floor" ? 0.9 : 0.7 } })),
-    accessors: [
-      { bufferView: 0, componentType: 5126, count: 24, type: "VEC3", min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] },
-      { bufferView: 1, componentType: 5126, count: 24, type: "VEC3" },
-      { bufferView: 2, componentType: 5123, count: 36, type: "SCALAR" },
-    ],
-    bufferViews: [
-      { buffer: 0, byteOffset: 0, byteLength: posLen, target: 34962 },
-      { buffer: 0, byteOffset: posLen, byteLength: norLen, target: 34962 },
-      { buffer: 0, byteOffset: posLen + norLen, byteLength: idxLen, target: 34963 },
-    ],
+    meshes,
+    materials: materialKeys.map((k) => ({ name: MATERIAL_NAME[k] ?? k, pbrMetallicRoughness: { baseColorFactor: [...PALETTE[k], 1], metallicFactor: 0, roughnessFactor: k === "floor" ? 0.9 : k === "granito" || k === "cuarzo" ? 0.35 : 0.7 } })),
+    accessors,
+    bufferViews,
     buffers: [{ byteLength: bytes.byteLength, uri: `data:application/octet-stream;base64,${base64(bytes)}` }],
   };
   return JSON.stringify(gltf, null, 1);

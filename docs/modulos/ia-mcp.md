@@ -32,7 +32,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_free_runs` | Tramos de muro donde cabe un mueble de cierta altura. |
 | `world_place_cabinet` | Coloca un gabinete contra un muro y devuelve los avisos que provoca. Con una sola puerta, `hingeSide` dice de qué lado van las bisagras (`left` por defecto). |
 | `world_place_frame` | Coloca una mesa o estantería de tubo cuadrado; devuelve barras de 6 m, peso y avisos. |
-| `world_update_item` | Cambia medidas, posición o partes de un mueble; valida que quepa. |
+| `world_update_item` | Cambia medidas, posición o partes de un mueble; valida que quepa. Si un calado del mesón ya no cabe con las medidas nuevas, lo quita y la respuesta lo dice. |
 | `world_command` | Aplica una orden corta en español sobre una selección, igual que la barra del visor. |
 | `world_remove_item` | Quita un mueble. |
 | `world_check` | Revisa todo: solapes, aberturas tapadas, colisiones al abrir, reglas constructivas. |
@@ -44,7 +44,7 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_add_point` | Toma, interruptor o punto de datos en un muro, o luz en el techo, a la altura habitual de su tipo. Para mover o quitar: `world_command` con `roomId` y `pointId`. |
 | `world_electrical` | Puntos de una habitación, franjas donde no perforar, estimado de cajas, tubería y cable, y avisos. Con `spread: true` reparte tomas. |
 | `world_add_fixture` | Puntos de agua, desagüe y gas de un aparato (lavaplatos, lavamanos, lavadora, lavadero, sanitario, ducha, calentador, estufa) a sus alturas habituales. Los puntos sueltos van con `world_add_point` (`water`, `drain`, `gas`). |
-| `world_kitchen` | Propone una cocina por módulos sobre un muro, o en L sobre dos con `corner`, y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Sin punto de gas en la fila, el horno va con la estufa eléctrica encima. Con `tower: true` en el horno, va en una torre junto a la nevera. Si el lavavajillas no tiene sitio para un mueble al otro lado porque ahí termina la fila, va en la punta con un costado de remate: un tablero de 18 mm con `role: "panel"` que la cierra y sostiene el mesón. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Si lleva altos, pone un mueble puente sobre cada nevera, salvo con `bridge: false`. Con `corner` la cocina va en L, con un esquinero en la esquina. Con `island` pone además una isla frente a la fila. Detalle abajo. |
+| `world_kitchen` | Propone una cocina por módulos sobre un muro, o en L sobre dos con `corner`, y, con `apply: true`, la coloca. Usa los puntos de lavaplatos y gas que ya estén en ese muro. Con `appliances` les reserva sitio a nevera, lavavajillas, horno y estufa de piso, y los coloca como volúmenes de referencia. Sin punto de gas en la fila, el horno va con la estufa eléctrica encima. Con `tower: true` en el horno, va en una torre junto a la nevera. Si el lavavajillas no tiene sitio para un mueble al otro lado porque ahí termina la fila, va en la punta con un costado de remate: un tablero de 18 mm con `role: "panel"` que la cierra y sostiene el mesón. Lo que no cabe vuelve en `plan.skipped` con su motivo. Con `outlets: true` pone también sus tomas: las de los aparatos nuevos y las del mesón. Si lleva altos, pone un mueble puente sobre cada nevera, salvo con `bridge: false`. Con `corner` la cocina va en L, con un esquinero en la esquina. Con `island` pone además una isla frente a la fila. El mesón lleva sus calados; con `cutouts` se piden otras medidas y con `countertop` se hace postformado, de granito o de cuarzo, por metro. Detalle abajo. |
 | `world_place_appliance` | Nevera, estufa, lavadora, lavavajillas, horno, microondas o secadora como volumen de referencia, con sus avisos de conexiones y espacio al frente. |
 | `world_set_site` | Ciudad o coordenadas de la casa y hacia dónde mira de verdad el muro norte del modelo. |
 | `world_sun` | Por ventana: horas de sol directo, horario, alcance y muebles asoleados, en una fecha o en solsticios y equinoccio. |
@@ -136,7 +136,27 @@ Ejemplo: `{ "roomId": "cocina", "wall": "north", "appliances": [{ "type": "fridg
 - Con `apply: true`, `itemIds` los trae todos, con los de la isla al final, e `islandIds` solo los de la isla.
 - Si no cabe no es un error: la cocina sale igual, sin ella, y `plan.skipped` trae `{ type: "island", reason }` con cuánto pide y cuánto hay. Un `width` o un `aisle` fuera de rango sí es un error, y no coloca nada.
 
-Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", las del puente en "Mueble puente sobre la nevera", las de las tomas en "Tomas de la cocina", las de la L en "Cocina en L" y las de la isla en "Isla".
+### Mesón y calados (`world_kitchen` con `countertop` y `cutouts`)
+
+El mesón lleva siempre dibujados sus calados: el del lavaplatos sobre su módulo y el de la estufa de empotrar sobre el suyo, o sobre el mueble del horno cuando es la zona de cocción. Con estufa de piso no hay. La isla no lleva.
+
+| Campo | Valores | Para qué |
+| --- | --- | --- |
+| `countertop.material` | `"melamine"`, `"postformado"`, `"granito"`, `"cuarzo"` | De qué es el mesón, también el de la L y el de la isla. Por defecto, del mismo tablero |
+| `cutouts.sink` | `{ width, depth }`, mm: ancho de 300 a 1000, fondo de 300 a 550 | Calado del lavaplatos. Por defecto 760 x 440 |
+| `cutouts.cooktop` | `{ width, depth }`, mm: ancho de 400 a 900, fondo de 400 a 550 | Calado de la estufa de empotrar. Por defecto 560 x 490 |
+
+Ejemplo: `{ "roomId": "cocina", "wall": "north", "countertop": { "material": "granito" }, "cutouts": { "sink": { "width": 700, "depth": 450 } } }`.
+
+- Cada calado va centrado en su módulo, a 50 mm del frente del mesón, a 50 o más del fondo, de las puntas y de una unión, y entre los costados del módulo. Queda en `countertop.cutouts` del que lleva el mesón: `{ kind, x, y, width, depth }`, con `x` desde su costado izquierdo e `y` desde el frente. En las piezas (`Panel.cutouts`), `x` se mide desde la punta izquierda de cada pieza y llevan `radius: 10`.
+- Junto a una punta, el de costumbre se angosta y una nota lo dice. El pedido no se angosta: si no cabe, es un error con sus números y no se coloca nada. Un tamaño fuera de rango también.
+- Con otro material, `countertop.material` va en el que lleva el mesón y `underCountertop: { material }` en los que van debajo. El cuerpo de los bajos baja lo que mide (20 en piedra, 28 en postformado) y el alto sigue en 900. Ningún mueble ni aparato cambia de sitio.
+- Si un tramo pasa de la pieza más larga (3050 en postformado, 3000 en piedra), `countertop.joints` dice dónde van las uniones, desde el costado izquierdo del que lo lleva: sobre un costado y lejos de los calados.
+- La propuesta lo dice en una frase ("Mesón de granito 20 mm: 4000 mm en total, en 2 piezas…") y una nota por calado, con su medida y su sitio.
+- `world_quote` trae la línea por metro ("Mesón de granito 20 mm: 4 m x 120 = 480") y la silicona de cada calado de lavaplatos. `world_cutplan` dice los metros y las piezas del mesón por metro, aparte de los tableros, y cada calado con su pieza ("Calados: Bajo 1 · Mesón corrido: Calado del lavaplatos 760 x 440, a 50 del frente y a 820 de la izquierda"); su resultado trae `countertops` y `cutouts`.
+- Con el material escrito ("mesón de granito") sobre un mueble que ya tiene cubierta, `world_command` lo cambia en todos los muebles que comparten ese mesón.
+
+Las reglas de dónde va cada aparato están en [muebles.md](muebles.md), "Cocina con electrodomésticos", las del puente en "Mueble puente sobre la nevera", las de las tomas en "Tomas de la cocina", las de la L en "Cocina en L", las de la isla en "Isla" y las del mesón en "Calados del mesón" y "Mesón por metro".
 
 ## Previsto
 

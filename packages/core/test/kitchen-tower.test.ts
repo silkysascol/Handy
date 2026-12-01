@@ -56,7 +56,7 @@ describe("horno de torre: tres cajas apiladas junto a la nevera, con el horno a 
     expect(uppers(w)).toEqual([["Puente nevera", 0, 750], ["Torre · alto", 750, 600], ["Alto 1", 1350, 600], ["Alto 2", 1950, 475], ["Alto 3", 2425, 475], ["Alto 4", 3500, 500]]);
     expect(named(w, "Alto 1").params).toMatchObject({ doors: 1, hingeSide: "right" });
     // El mesón arranca después de la torre.
-    expect(sink.params.countertop).toEqual({ span: 2650 });
+    expect(sink.params.countertop).toEqual({ span: 2650, cutouts: [{ kind: "sink", x: 50, y: 50, width: 730, depth: 440 }, { kind: "cooktop", x: 1570, y: 50, width: 560, depth: 490 }] });
     expect(r.message.startsWith("Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 4 bajo(s) con mesón corrido, 2 electrodoméstico(s), 1 torre y 5 alto(s). De izquierda a derecha: Nevera 700 · Torre de horno 600 (con Horno) · Bajo lavaplatos 800 · Cajonera de cocina 750 · Bajo estufa 600 · Bajo 1 500. Altos: Puente nevera 750 · Alto 1 600 · Alto 2 475 · Alto 3 475 · Alto 4 500.")).toBe(true);
     expect(r.message).toContain(CUT);
     expect(r.message).toContain("Junto a un aparato que sobresale o a la torre, el mueble lleva una sola puerta que abre hacia el otro lado.");

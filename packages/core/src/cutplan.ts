@@ -1,4 +1,6 @@
-import type { FurnitureModel, Material, Millimeters, Panel } from "./model/index.js";
+import type { Cutout, FurnitureModel, Material, Millimeters, Panel } from "./model/index.js";
+import { cutoutText } from "./generators/cabinet.js";
+import { countertopRuns, isLinearPiece } from "./cutlist.js";
 import { roundingSection } from "./rounding.js";
 import { planBars } from "./barcut.js";
 
@@ -27,6 +29,8 @@ export interface PlacedPiece {
   w: Millimeters;
   h: Millimeters;
   rotated: boolean;
+  /** Huecos de la pieza (calados), ya en coordenadas del tablero: para dibujar su contorno. */
+  holes?: { x: Millimeters; y: Millimeters; w: Millimeters; h: Millimeters; r: Millimeters }[];
 }
 
 export interface SheetPlan {
@@ -109,6 +113,18 @@ function bestPack(pieces: Piece[], W: number, H: number, kerf: number): Packed &
   return { ...best!, tried };
 }
 
+/**
+ * Los calados de la pieza dentro de ella, ya puesta: sin girar, su largo va en vertical (abajo su punta izquierda) y su canto del frente a la derecha;
+ * girada, el largo va en horizontal y el frente arriba.
+ */
+function withHoles(cutouts: Cutout[] | undefined, placed: PlacedPiece): PlacedPiece {
+  if (!cutouts?.length) return placed;
+  const holes = cutouts.map((c) => (placed.rotated
+    ? { x: placed.x + c.x, y: placed.y + placed.h - c.y - c.depth, w: c.width, h: c.depth, r: c.radius ?? 0 }
+    : { x: placed.x + placed.w - c.y - c.depth, y: placed.y + c.x, w: c.depth, h: c.width, r: c.radius ?? 0 }));
+  return { ...placed, holes };
+}
+
 function packMaterial(pieces: Piece[], W: number, H: number, kerf: number, order: (a: Piece, b: Piece) => number = ORDERS[0]): Packed {
   const oversize: Piece[] = [];
   const todo: Piece[] = [];
@@ -173,6 +189,8 @@ export function buildCutPlan(model: FurnitureModel, options: CutPlanOptions = {}
   const fallback = options.defaultSheet ?? { width: 1830, height: 2440 };
   const groups = new Map<string, { material?: Material; thickness: number; pieces: Piece[] }>();
   for (const panel of model.panels) {
+    // El mesón por metro lo corta la tienda de piedra o de postformado: no va en el plano de los tableros.
+    if (isLinearPiece(panel, model.materials)) continue;
     const material = model.materials.find((m) => m.id === panel.materialId);
     const g = groups.get(panel.materialId) ?? { material, thickness: panel.thickness, pieces: [] };
     for (let i = 0; i < panel.qty; i++) {
@@ -194,7 +212,7 @@ export function buildCutPlan(model: FurnitureModel, options: CutPlanOptions = {}
       const used = pieces.reduce((a, p) => a + p.w * p.h, 0);
       usedTotal += used;
       const off = largestOffcut(pieces, W, H, kerf);
-      plan.sheets.push({ materialId, materialName: name, thickness: g.thickness, width: sheet.width, height: sheet.height, pieces: pieces.map((p) => ({ ...p, x: p.x + trim, y: p.y + trim })), usedPct: Math.round((used / (sheet.width * sheet.height)) * 100), ...(off ? { offcut: { x: off.x + trim, y: off.y + trim, w: off.w, h: off.h } } : {}) });
+      plan.sheets.push({ materialId, materialName: name, thickness: g.thickness, width: sheet.width, height: sheet.height, pieces: pieces.map((p) => withHoles(model.panels.find((x) => x.id === p.panelId)?.cutouts, { ...p, x: p.x + trim, y: p.y + trim })), usedPct: Math.round((used / (sheet.width * sheet.height)) * 100), ...(off ? { offcut: { x: off.x + trim, y: off.y + trim, w: off.w, h: off.h } } : {}) });
     }
     plan.totals.push({ materialId, materialName: name, thickness: g.thickness, sheets: sheets.length, usedPct: sheets.length ? Math.round((usedTotal / (sheets.length * sheet.width * sheet.height)) * 100) : 0 });
     plan.oversize.push(...oversize.map((p) => ({ panelId: p.panelId, name: p.name, width: p.w, height: p.h })));
@@ -230,6 +248,8 @@ export function cutPlanSvg(plan: CutPlan): string {
       // El SVG crece hacia abajo; el tablero se dibuja con el origen abajo a la izquierda.
       const px = pad + p.x * S, py = top + (s.height - p.y - p.h) * S, pw = p.w * S, ph = p.h * S;
       body.push(`<rect x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${pw.toFixed(1)}" height="${ph.toFixed(1)}" fill="#ffffff" stroke="#1b1f23" stroke-width="1"/>`);
+      // El contorno de cada calado, a trazos, dentro de su pieza.
+      for (const h of p.holes ?? []) body.push(`<rect class="hole" x="${(pad + h.x * S).toFixed(1)}" y="${(top + (s.height - h.y - h.h) * S).toFixed(1)}" width="${(h.w * S).toFixed(1)}" height="${(h.h * S).toFixed(1)}" rx="${(h.r * S).toFixed(1)}" fill="#efece4" stroke="#8c1d18" stroke-width="1" stroke-dasharray="4 2"/>`);
       const big = pw >= 44 && ph >= 30;
       body.push(`<text x="${(px + pw / 2).toFixed(1)}" y="${(py + ph / 2 + (big ? -1 : 4)).toFixed(1)}" font-size="${big ? 13 : 10}" font-weight="700" text-anchor="middle">${i + 1}</text>`);
       // Siempre largo x ancho de la pieza, aunque en el tablero vaya girada.
@@ -248,9 +268,12 @@ export function cutPlanSvg(plan: CutPlan): string {
 export function cutlistCsv(model: FurnitureModel): string {
   const rows = [["Pieza", "Cantidad", "Largo (mm)", "Ancho (mm)", "Espesor (mm)", "Material", "Veta", "Canto largo 1", "Canto largo 2", "Canto corto 1", "Canto corto 2", "Notas"]];
   for (const p of model.panels) {
+    // El mesón por metro no se pide en la tienda de tableros: va en su propia sección.
+    if (isLinearPiece(p, model.materials)) continue;
     const mat = model.materials.find((m) => m.id === p.materialId);
     const yes = (b: boolean) => (b ? "X" : "");
-    rows.push([p.name, String(p.qty), String(p.height), String(p.width), String(p.thickness), mat?.name ?? p.materialId, p.grain === "none" ? "libre" : "a lo largo", yes(p.edgeBanding.left), yes(p.edgeBanding.right), yes(p.edgeBanding.top), yes(p.edgeBanding.bottom), p.notes ?? ""]);
+    const notes = [p.notes ?? "", ...(p.cutouts ?? []).map((c) => `${cutoutText(c)}.`)].filter(Boolean).join(" ");
+    rows.push([p.name, String(p.qty), String(p.height), String(p.width), String(p.thickness), mat?.name ?? p.materialId, p.grain === "none" ? "libre" : "a lo largo", yes(p.edgeBanding.left), yes(p.edgeBanding.right), yes(p.edgeBanding.top), yes(p.edgeBanding.bottom), notes]);
   }
   return rows.map((r) => r.map((c) => (/[",;\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(";")).join("\n") + "\n";
 }
@@ -265,6 +288,15 @@ function barsSection(model: FurnitureModel): string {
 <table><thead><tr><th>Barra</th><th>Perfil</th><th>Cortes en orden (mm)</th><th>Sobrante (mm)</th></tr></thead><tbody>${rows}</tbody></table>
 <p class="muted">Cortes rectos, disco de ${plan.kerf} mm. Peso total de acero: ${String(plan.totalKg).replace(".", ",")} kg.</p>
 ${plan.oversize.length ? `<p style="color:#8c1d18">Más largas que la barra comercial: ${escXml(plan.oversize.map((o) => o.name).join(", "))}.</p>` : ""}`;
+}
+
+const meters = (n: number) => `${String(n).replace(".", ",")} m`;
+/** Sección del mesón por metro: lo que se pide en la tienda de piedra o de postformado, pieza por pieza con sus calados. */
+function countertopSection(model: FurnitureModel): string {
+  const runs = countertopRuns(model);
+  if (!runs.length) return "";
+  return `<h2>Mesón por metro</h2>${runs.map((r) => `<p><strong>${escXml(r.name)}</strong> · se piden ${meters(r.meters)} (cada tramo redondeado a 10 cm). Lo corta la tienda: lleva estas medidas${r.pieces.some((x) => x.cutouts.length) ? " y la plantilla de cada calado" : ""}.</p>
+<ul>${r.pieces.map((x) => `<li>${escXml(x.name)}: ${x.length} x ${x.depth} mm${x.cutouts.length ? `. ${x.cutouts.map((c) => escXml(cutoutText(c))).join(". ")}` : ""}.</li>`).join("")}</ul>`).join("\n")}`;
 }
 
 /** Documento imprimible para llevar a la tienda: resumen de tableros, lista de piezas con cantos y plano de corte. */
@@ -282,11 +314,12 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #c9ced3;padding
 </style></head><body>
 <h1>Despiece · ${escXml(title)}</h1>
 <p class="muted">Medidas en milímetros, largo x ancho. El largo sigue la veta. Cantos marcados con X llevan tapacanto.</p>
-<h2>Para comprar</h2><ul>${totals}${edgeMeters > 0 ? `<li><strong>${Math.ceil(edgeMeters * 1.1)}</strong> m de tapacanto (incluye 10 % de reserva)</li>` : ""}</ul>
+<h2>Para comprar</h2><ul>${totals}${countertopRuns(model).map((r) => `<li><strong>${meters(r.meters)}</strong> de ${escXml(r.name)}, en ${r.pieces.length} pieza(s)</li>`).join("")}${edgeMeters > 0 ? `<li><strong>${Math.ceil(edgeMeters * 1.1)}</strong> m de tapacanto (incluye 10 % de reserva)</li>` : ""}</ul>
 ${plan.oversize.length ? `<p style="color:#8c1d18">Piezas que no caben en un tablero: ${escXml(plan.oversize.map((o) => o.name).join(", "))}.</p>` : ""}
 ${barsSection(model)}<h2>Lista de piezas de tablero</h2>${table}
 <p><a class="csv" download="despiece.csv" href="data:text/csv;charset=utf-8,${encodeURIComponent(csv)}">Descargar la lista como CSV</a></p>
 <h2>Plano de corte</h2>${cutPlanSvg(plan)}
+${countertopSection(model)}
 ${roundingSection(model)}
 </body></html>
 `;

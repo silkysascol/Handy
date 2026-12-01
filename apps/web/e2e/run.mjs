@@ -1187,7 +1187,7 @@ test("costado de remate: el lavavajillas en la punta lleva un tablero que cierra
   await hush();
   const items = await mine();
   const panel = items.find((i) => i.name === "Costado de remate");
-  assert.deepEqual([panel.kind, panel.wall, panel.offset, panel.elevation, panel.params], ["cabinet", "north", 82, 0, { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418 } }]);
+  assert.deepEqual([panel.kind, panel.wall, panel.offset, panel.elevation, panel.params], ["cabinet", "north", 82, 0, { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418, cutouts: [{ kind: "sink", x: 638, y: 50, width: 730, depth: 440 }] } }]);
   assert.deepEqual(items.filter((i) => i.elevation === 0).sort((a, b) => a.offset - b.offset).map((i) => [i.name, i.offset, i.params.width]), [["Costado de remate", 82, 18], ["Lavavajillas", 100, 600], ["Bajo lavaplatos", 700, 800]]);
   assert.ok(app.readWorld().items.some((i) => i.id === panel.id), "el costado debía guardarse en el archivo");
   // Nada se solapa ni tapa un punto.
@@ -1236,6 +1236,110 @@ test("costado de remate: el lavavajillas en la punta lleva un tablero que cierra
   assert.equal(app.readWorld().items.filter((i) => i.roomId === room.id).length, 0);
   assert.equal(await h.page.locator(".node", { hasText: "Costado de remate" }).count(), 0);
   assert.deepEqual(((await h.world()).rooms.find((r) => r.id === room.id).points ?? []).map((p) => p.kind), ["water", "drain"]);
+});
+
+test("calados: la cocina con lavaplatos y gas deja el mesón con sus calados en el modelo y la escena dibuja los huecos", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  await sel(north); await h.say("punto de lavaplatos a 1,2 m de la izquierda");
+  await h.say("punto de gas a 2,9 m de la izquierda");
+  await sel(north);
+  const said = await h.say("cocina");
+  assert.match(said, /Calado del lavaplatos: 760 x 440 mm, a 50 del frente y a 820 de la punta izquierda del mesón\. Antes de cortar, confírmalo con la plantilla del lavaplatos\./);
+  assert.match(said, /Calado de la estufa: 560 x 490 mm, a 50 del frente y a 2620 de la punta izquierda del mesón\./);
+  // En el modelo de la pieza: el mesón de "Bajo 1" lleva los dos huecos, medidos en ella.
+  const carrier = (await h.world()).items.find((i) => i.roomId === room.id && i.name === "Bajo 1");
+  assert.deepEqual(carrier.params.countertop, { span: 4000, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }, { kind: "cooktop", x: 2620, y: 50, width: 560, depth: 490 }] });
+  assert.ok(app.readWorld().items.some((i) => i.id === carrier.id && i.params.countertop.cutouts.length === 2), "los calados debían guardarse en el archivo");
+  // En la escena: el mesón es una forma con dos agujeros, con muchos más vértices que una caja (24), del largo y el fondo del mesón.
+  const tops = (await h.page.evaluate(() => window.__handy.counters())).filter((c) => c.itemId === carrier.id);
+  assert.equal(tops.length, 1);
+  assert.equal(tops[0].holes, 2);
+  assert.ok(tops[0].vertices > 100, `el mesón debía llevar los huecos y tiene ${tops[0].vertices} vértices`);
+  const holes = (await h.page.evaluate(() => window.__handy.holes())).find((x) => x.itemId === carrier.id);
+  assert.deepEqual(holes.size, [4000, 18, 638]);
+  // Visto desde arriba, el hueco deja ver lo que hay debajo: un rayo vertical por el calado no choca con el mesón.
+  // El hueco va de 148 a 588 desde el muro (a 50 del frente, que está a 638): a 560 cae dentro; a 100, junto al muro, el mesón está entero.
+  const ray = (x, z) => h.page.evaluate(([id, x, z]) => window.__handy.rayDown(id, x, z), [carrier.id, x, z]);
+  assert.deepEqual([await ray(1200, 368), await ray(1200, 560), await ray(1200, 100), await ray(400, 368)], [false, false, true, true]);
+  // El despiece dice el calado en la pieza y el plano de corte no se rompe.
+  const [download] = await Promise.all([h.page.waitForEvent("download"), h.page.click("#export-cut")]);
+  const html = readFileSync(await download.path(), "utf8");
+  assert.match(html, /Calado del lavaplatos 760 x 440, a 50 del frente y a 820 de la izquierda\. Calado de la estufa 560 x 490, a 50 del frente y a 2620 de la izquierda\./);
+  // Deshacer se lleva la cocina y sus mesones.
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  assert.equal((await h.page.evaluate(() => window.__handy.counters())).filter((c) => c.itemId === carrier.id).length, 0);
+});
+
+test("mesón de granito: cambia el precio, sale del despiece de melamina con su línea por metro, se pinta de piedra y Deshacer lo deja todo como estaba", async ({ h, app }) => {
+  await h.page.evaluate(() => window.__handy.select({ kind: "world" }));
+  assert.match(await h.say("cocineta de 4 x 3 m al oeste del dormitorio"), /Cocineta: 4000 x 3000 x 2400 mm, al oeste de Dormitorio/);
+  const room = (await h.world()).rooms.find((r) => r.name === "Cocineta");
+  const sel = (s) => h.page.evaluate((x) => window.__handy.select(x), s);
+  const north = { kind: "wall", roomId: room.id, wall: "north" };
+  const mine = async () => (await h.world()).items.filter((i) => i.roomId === room.id);
+  const hush = () => h.page.evaluate(() => document.getElementById("toast").click());
+  const priced = async () => {
+    const n = (await h.world()).items.length;
+    await h.page.waitForFunction((items) => new RegExp(`(^|\\D)${items} mueble\\(s\\)`).test(document.getElementById("price-sub").textContent), n);
+    return h.page.evaluate(() => window.__handy.getQuote());
+  };
+  await sel(north); await h.say("punto de lavaplatos a 1,2 m de la izquierda");
+  await h.say("punto de gas a 2,9 m de la izquierda");
+  // La cocina de melamina, para comparar, y deshecha.
+  await sel(north);
+  await h.say("cocina");
+  const melamine = await priced();
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  const before = await priced(), snapshot = JSON.stringify(app.readWorld().rooms);
+
+  // La orden está entre los ejemplos del muro.
+  await sel(north); await hush();
+  assert.equal(await h.page.locator(".ex", { hasText: /^cocina con mesón de granito$/ }).count(), 1);
+  const said = await h.say("cocina con mesón de granito");
+  assert.match(said, /Mesón de granito 20 mm: 4000 mm en total, en 2 piezas\. Se compra por metro y lo corta la tienda\./);
+  assert.match(said, /En granito, los calados los corta la tienda: lleva la plantilla del lavaplatos y la de la estufa\./);
+  await hush();
+  const items = await mine();
+  const carrier = items.find((i) => i.name === "Bajo 1");
+  assert.deepEqual(carrier.params.countertop, { span: 4000, material: "granito", cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }, { kind: "cooktop", x: 2620, y: 50, width: 560, depth: 490 }], joints: [2100] });
+  // Los bajos quedan de 880 de cuerpo; con el mesón, 900.
+  assert.ok(items.filter((i) => i.elevation === 0 && i !== carrier).every((i) => i.params.underCountertop?.material === "granito"));
+  // Se pinta de piedra: dos piezas grises, cada una con su hueco.
+  const tops = (await h.page.evaluate(() => window.__handy.counters())).filter((c) => c.itemId === carrier.id);
+  assert.deepEqual(tops.map((c) => [c.material, c.color, c.holes]), [["countertop-granito", 0x55575c, 1], ["countertop-granito", 0x55575c, 1]]);
+
+  // El precio cambia (con los precios de ejemplo, sube): la línea por metro entra, y el mesón sale de la melamina y del tapacanto.
+  const granite = await priced();
+  assert.notEqual(granite.subtotal, melamine.subtotal);
+  assert.ok(granite.subtotal > melamine.subtotal, `${melamine.subtotal} → ${granite.subtotal}`);
+  assert.deepEqual(granite.lines.filter((l) => l.category === "countertop").map((l) => [l.description, l.qty, l.unit, l.total]), [["Mesón de granito 20 mm", 4, "meter", 480]]);
+  const edge = (q) => q.lines.filter((l) => l.category === "edgeband").reduce((a, l) => a + l.total, 0);
+  assert.ok(edge(granite) < edge(melamine));
+  await h.page.hover("#price-total");
+  assert.match(await h.page.textContent("#price-pop"), /Mesón de granito 20 mm × 4 m/);
+  // El despiece: el mesón no está en la lista de tableros, sí en su sección por metro.
+  const [download] = await Promise.all([h.page.waitForEvent("download"), h.page.click("#export-cut")]);
+  const html = readFileSync(await download.path(), "utf8");
+  const boards = html.slice(html.indexOf("<h2>Lista de piezas de tablero</h2>"), html.indexOf("<h2>Plano de corte</h2>"));
+  assert.doesNotMatch(boards, /Mesón/);
+  assert.match(html, /<li><strong>4 m<\/strong> de Mesón de granito 20 mm, en 2 pieza\(s\)<\/li>/);
+  assert.match(html, /<h2>Mesón por metro<\/h2>/);
+  assert.match(html, /Bajo 1 · Mesón corrido · pieza 1 de 2: 2100 x 638 mm\. Calado del lavaplatos 760 x 440, a 50 del frente y a 820 de la izquierda\./);
+
+  // Deshacer lo deja todo como estaba: sin muebles, el mismo precio, los mismos puntos.
+  await sel({ kind: "item", itemId: carrier.id });
+  await h.page.click("#undo");
+  await h.page.waitForFunction((id) => window.__handy.getWorld().items.filter((i) => i.roomId === id).length === 0, room.id);
+  assert.equal(app.readWorld().items.filter((i) => i.roomId === room.id).length, 0);
+  assert.equal(JSON.stringify(app.readWorld().rooms), snapshot);
+  assert.deepEqual(await h.selection(), north);
+  assert.equal((await priced()).subtotal, before.subtotal);
 });
 
 test("electrodomésticos: se colocan por nombre, avisan de conexiones y espacio, y reemplazan un mueble", async ({ h }) => {

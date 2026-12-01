@@ -179,6 +179,7 @@ const CATEGORY_WORDS: Record<string, string> = {
   "cam-lock": "minifix excentrica perno", dowel: "tarugo", confirmat: "confirmat tornillo", screw: "tornillo", "shelf-pin": "soporte repisa", foot: "pata niveladora",
   "water-stop": "llave agua acople", "drain-trap": "sifon desague", "gas-valve": "valvula gas manguera",
   outlet: "toma tomacorriente enchufe", switch: "interruptor suiche", "data-outlet": "toma datos red tv", "lamp-holder": "roseta plafon luz", "electrical-box": "caja", conduit: "tuberia tubo conduit", wire: "cable alambre",
+  countertop: "meson encimera cubierta piedra metro", sealant: "silicona sellador",
   "closet-rod": "tubo colgar barra", "rod-support": "soporte tubo", "welding-rod": "soldadura electrodo", "paint-m2": "pintura anticorrosivo", "tube-cap": "regaton tapa",
 };
 const STOP = new Set(["precio", "precios", "vale", "valen", "cuesta", "cuestan", "de", "del", "la", "el", "los", "las", "a", "por", "un", "una", "cada", "unidad", "es", "en", "y", "para", "con", "quita", "borra", "elimina", "mm", "cm"]);

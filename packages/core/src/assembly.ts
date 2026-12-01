@@ -2,6 +2,7 @@ import type { FurnitureModel, HardwareItem, Joinery } from "./model/index.js";
 import { panelBox, panelInstances, type AABB } from "./collision.js";
 import { computeJoints, drillSheets, drillSheetSvg, type Fastening, type JointSet } from "./joints.js";
 import { roundedPieces } from "./rounding.js";
+import { COUNTERTOPS, countertopMaterial, countertopWords, CUTOUT_NAME, type CabinetParams } from "./generators/cabinet.js";
 
 /**
  * Instrucciones de armado generadas desde el modelo: en qué orden entran las piezas, con qué herrajes
@@ -103,7 +104,7 @@ const GROUP_TITLE: Record<string, string> = {
   caja: "Une el piso y el techo al costado izquierdo", fijos: "Coloca las divisiones y los entrepaños fijos", fondo: "Desliza el fondo en la ranura",
   cierre: "Cierra la caja con el costado derecho", repisas: "Pon las repisas", barra: "Monta la barra de colgar", cajones: "Arma y monta los cajones",
   puertas: "Cuelga las puertas", final: "Nivela y fija al muro",
-  redondear: "Redondea las esquinas", cubierta_mueble: "Fija la cubierta",
+  redondear: "Redondea las esquinas", cubierta_mueble: "Fija la cubierta", calados: "Corta los calados",
   marcos: "Arma los dos marcos laterales", largos: "Une los marcos con los travesaños largos", pintura: "Limpia y pinta", cubierta: "Fija la cubierta",
 };
 const PHASE_TITLE: Record<Op["phase"], string> = { caja: "Arma la caja", interior: "Monta el interior", frentes: "Pon los frentes", final: "Nivela y fija" };
@@ -143,6 +144,35 @@ function buildOps(model: FurnitureModel, parts: AssemblyPart[], joints: JointSet
       checks: ["Pasando el dedo por la esquina no se siente escalón entre la curva y el canto recto.", "Las esquinas quedaron iguales entre sí: compáralas con la plantilla."], tip: "Practica primero en un retal del mismo tablero." });
   };
 
+  // El mesón: sus piezas, de qué es y sus calados. La piedra la pone el instalador de la tienda; el postformado y la melamina, quien arma.
+  const tops = model.panels.filter((p) => /^countertop(-\d+)?$/.test(p.id)), topIds = tops.map((p) => p.id);
+  const counter = model.meta?.generator === "cabinet" ? countertopMaterial((model.meta.params ?? {}) as CabinetParams) : "melamine";
+  const stone = counter !== "melamine" && COUNTERTOPS[counter].stone;
+  const holes = tops.flatMap((p) => (p.cutouts ?? []).map((c) => ({ c, p: p.id })));
+  /** Los calados se cortan con la pieza suelta, antes de fijarla. En piedra los corta la tienda: se dice en una línea. */
+  const cutting = (phase: Op["phase"]) => {
+    if (!holes.length) return;
+    const kinds = [...new Set(holes.map((h) => h.c.kind))].sort((a, b) => (a === b ? 0 : a === "sink" ? -1 : 1));
+    const of = kinds.map((k) => (k === "sink" ? "del lavaplatos" : "de la estufa"));
+    if (stone) {
+      op({ group: "calados", phase, title: "Los calados los corta la tienda", partIds: [], minutes: 1, brief: `En ${counter}, ${kinds.length > 1 ? `los calados ${list(of)} los corta` : `el calado ${of[0]} lo corta`} la tienda con la plantilla: este paso no aplica en casa.`, short: "calados: los corta la tienda",
+        detail: [`El mesón ${countertopWords(counter)} llega con ${kinds.length > 1 ? "los calados hechos" : "el calado hecho"}. Lleva a la tienda la plantilla ${list(kinds.map((k) => (k === "sink" ? "del lavaplatos" : "de la estufa")))}.`] });
+      return;
+    }
+    const sink = kinds.includes("sink");
+    op({ group: "calados", phase, title: kinds.length > 1 ? `Corta los calados ${list(of)}` : `Corta el calado ${of[0]}`, partIds: [...new Set(holes.map((h) => h.p))], hardware: takeId("sink-silicone"), tools: ["lápiz", "escuadra", "cinta de enmascarar", "taladro con broca de 10 mm", "caladora con hoja para melamina"], minutes: 25 * holes.length,
+      brief: `Antes de fijar el mesón, marca y corta ${kinds.length > 1 ? `los calados ${list(of)}` : `el calado ${of[0]}`} con la caladora.${sink ? " Sella el canto del corte con silicona." : ""}`, short: kinds.length > 1 ? "calados cortados" : `calado ${of[0]} cortado`,
+      detail: [
+        ...holes.map((h) => `${CUTOUT_NAME[h.c.kind]} en ${L(h.p)}: ${h.c.width} x ${h.c.depth} mm, a ${h.c.y} del frente y a ${h.c.x} de la punta izquierda.`),
+        "Si el lavaplatos o la estufa trae plantilla, márcalo con ella. Si no, marca con estas medidas, con lápiz y escuadra, por la cara de arriba.",
+        "Pega cinta de enmascarar sobre la línea: así la melamina no se astilla.",
+        "Con la broca de 10, abre un agujero en cada esquina, por dentro de la línea.",
+        "Mete la hoja de la caladora en un agujero y corta por la línea hasta el siguiente. Sostén el recorte por debajo para que no se parta al final.",
+        ...(sink ? ["Sella con silicona todo el canto del corte del lavaplatos: si le entra agua, el tablero se hincha."] : []),
+      ],
+      checks: [`${kinds.length > 1 ? "El lavaplatos y la estufa entran" : sink ? "El lavaplatos entra" : "La estufa entra"} en su hueco sin forzarlos.`, "El canto del corte no quedó astillado."], tip: "Corta con la cara buena hacia arriba y la hoja de diente fino: astilla menos." });
+  };
+
   if (model.bars?.length) {
     const meta = (model.meta ?? {}) as { joint?: string };
     const welded = meta.joint !== "bolt";
@@ -180,7 +210,10 @@ function buildOps(model: FurnitureModel, parts: AssemblyPart[], joints: JointSet
       detail: [`Acuesta ${L("end-panel")} con la cara que va hacia el lavavajillas hacia arriba y el canto enchapado hacia ti.`, "Atornilla las dos escuadras al borde de abajo, una a 50 mm del frente y otra a 50 mm del fondo, con dos tornillos de 16 mm cada una.", "Párala en su sitio: de pie, con el canto de atrás contra el muro y el del frente a ras de los frentes de los bajos.", "Pon el nivel en el canto del frente y comprueba que quede a plomo. Si el piso no está parejo, calza con cuñas plásticas.", "Marca los agujeros de las escuadras en el piso, perfora, mete los chazos y atornilla."],
       checks: ["El canto del frente queda a ras de los frentes de los bajos.", "Al empujarlo de lado, no se mueve.", "Queda a plomo: el nivel lo confirma en el canto del frente."], tip: "Pon las escuadras antes de que llegue el lavavajillas: después no hay por dónde meter el taladro." });
     rounding("final");
-    op({ group: "mesón", phase: "final", title: has("countertop") ? "Pon el mesón y atorníllalo al costado" : "Atornilla el mesón al costado", partIds: has("countertop") ? ["countertop"] : [], hardware: takeId("countertop-screw"), tools: ["taladro atornillador", "broca de 3 mm"], minutes: 10,
+    cutting("final");
+    if (stone) op({ group: "mesón", phase: "final", title: "El mesón lo pone la tienda", partIds: topIds, minutes: 1, brief: `El mesón ${countertopWords(counter)} lo pone el instalador de la tienda, sobre silicona: no se atornilla al costado.`, short: "mesón: lo pone la tienda",
+      detail: ["Deja el costado fijo y a plomo antes de que llegue el instalador.", "El mesón apoya sobre el costado y los módulos vecinos, pegado con silicona."], checks: ["El costado queda a la misma altura que los módulos vecinos."] });
+    else op({ group: "mesón", phase: "final", title: has("countertop") ? "Pon el mesón y atorníllalo al costado" : "Atornilla el mesón al costado", partIds: has("countertop") ? topIds : [], hardware: takeId("countertop-screw"), tools: ["taladro atornillador", "broca de 3 mm"], minutes: 10,
       brief: "Con el mesón puesto, atorníllalo al costado desde abajo con dos tornillos en diagonal, por la cara que da al aparato.", short: "mesón atornillado al costado",
       detail: [...(has("countertop") ? [`Apoya ${L("countertop")} sobre el costado y los módulos vecinos: a ras por detrás y volando al frente.`] : ["El mesón llega con el módulo que lo lleva. Este paso se hace cuando ya está apoyado encima del costado."]), "Por la cara que da al aparato, a 20 mm del borde de arriba, perfora con broca de 3 mm en diagonal hacia arriba, una cerca del frente y otra cerca del fondo.", "Atornilla los dos tornillos de 30 mm: atraviesan el costado y entran en el mesón sin salir por arriba."],
       checks: ["El mesón apoya en todo el canto de arriba del costado.", "Ningún tornillo asoma por arriba."] });
@@ -260,7 +293,11 @@ function buildOps(model: FurnitureModel, parts: AssemblyPart[], joints: JointSet
 
     if (has("countertop")) {
       rounding("caja");
-      op({ group: "cubierta_mueble", phase: "caja", title: "Fija la cubierta", partIds: ["countertop"], hardware: takeId("countertop-screw"), tools: ["taladro atornillador", "broca de 4 mm", "prensas"], minutes: 15,
+      cutting("caja");
+      if (stone) op({ group: "cubierta_mueble", phase: "caja", title: "El mesón lo pone la tienda", partIds: topIds, minutes: 1, brief: `El mesón ${countertopWords(counter)} lo pone el instalador de la tienda, sobre silicona y sin tornillos.`, short: "mesón: lo pone la tienda",
+        detail: ["Antes de que llegue el instalador, deja los muebles en su sitio, a nivel y a la misma altura.", `Él apoya ${tops.length > 1 ? "las piezas" : "el mesón"} sobre los muebles con cordones de silicona${tops.length > 1 ? " y sella la unión" : ""}. No lleva tornillos.`],
+        checks: ["Los muebles quedan a nivel y a la misma altura antes de que llegue el mesón."] });
+      else op({ group: "cubierta_mueble", phase: "caja", title: "Fija la cubierta", partIds: topIds, hardware: takeId("countertop-screw"), tools: ["taladro atornillador", "broca de 4 mm", "prensas"], minutes: 15,
         brief: "Apoya la cubierta sobre el mueble, a ras por detrás y volando al frente, y atorníllala desde adentro por el techo.", short: "cubierta atornillada desde adentro",
         detail: [`Apoya ${L("countertop")} sobre el mueble: a ras por detrás y por los lados, y volando al frente.`, "Sujétala con dos prensas, con un cartón entre la prensa y la cubierta para no marcarla.", "Desde adentro del mueble, perfora el techo con broca de 4 mm cada 30 cm, a 5 cm del frente y del fondo. Pon un tope de cinta en la broca para no pasar a la cubierta.", "Atornilla desde adentro con tornillos de 30 mm: atraviesan el techo y entran 12 mm en la cubierta, sin salir por arriba."],
         checks: ["La cubierta vuela lo mismo en todo el frente.", "Ningún tornillo asoma por arriba."], tip: "Si la cubierta es de otro material más grueso, usa tornillos que entren como mucho dos tercios de su espesor." });
@@ -374,7 +411,7 @@ export function buildAssemblyPlan(model: FurnitureModel, level: AssemblyLevel = 
 const ARRIVES_FROM: Record<string, Vec3> = {
   bottom: [260, 0, 0], top: [260, 0, 0], plinth: [260, 0, 0], divider: [0, 0, 420], "shelf-fixed": [0, 0, 420], "shelf-top": [0, 0, 420],
   back: [420, 0, 0], "side-right": [320, 0, 0], shelf: [0, 0, 420], "shelf-rail": [0, 0, 420], rod: [0, 0, 420],
-  "drawer-side": [0, 0, 480], "drawer-end": [0, 0, 480], "drawer-bottom": [0, 0, 480], "drawer-front": [0, 0, 480], door: [0, 0, 320], deck: [0, 280, 0], countertop: [0, 280, 0],
+  "drawer-side": [0, 0, 480], "drawer-end": [0, 0, 480], "drawer-bottom": [0, 0, 480], "drawer-front": [0, 0, 480], door: [0, 0, 320], deck: [0, 280, 0], countertop: [0, 280, 0], "countertop-2": [0, 280, 0], "countertop-3": [0, 280, 0], "countertop-4": [0, 280, 0],
 };
 
 const C = Math.cos(Math.PI / 6), S = 0.5;

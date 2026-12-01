@@ -180,6 +180,14 @@ function box(b: AABB, color: number, data: Record<string, unknown>, opts: { opac
 
 /** Tablero horizontal con esquinas redondeadas: las dos del frente (z mayor) o las cuatro. */
 function roundedSlab(b: AABB, radius: number, all: boolean, color: number, data: Record<string, unknown>): Pick {
+  return slab(b, radius, all, [], color, { ...data, rounded: radius });
+}
+
+/**
+ * Tablero horizontal dibujado como una forma acostada: con esquinas redondeadas (`radius`, las del frente o todas) y con huecos (los calados).
+ * Cada hueco es `[x0, x1, z0, z1]` en mm, en las mismas coordenadas de la caja, con sus esquinas de radio `r`.
+ */
+function slab(b: AABB, radius: number, all: boolean, holes: { x0: number; x1: number; z0: number; z1: number; r: number }[], color: number, data: Record<string, unknown>): Pick {
   const x0 = b.min[0] * M, x1 = b.max[0] * M, z0 = b.min[2] * M, z1 = b.max[2] * M, r = radius * M, rb = all ? r : 0;
   // El contorno se dibuja visto desde arriba (x, z) y luego se acuesta: girar un cuarto de vuelta lleva la z del dibujo al fondo del mueble.
   const s = new THREE.Shape();
@@ -187,19 +195,32 @@ function roundedSlab(b: AABB, radius: number, all: boolean, color: number, data:
   s.lineTo(x1 - rb, z0);
   if (rb) s.absarc(x1 - rb, z0 + rb, rb, -Math.PI / 2, 0, false);
   s.lineTo(x1, z1 - r);
-  s.absarc(x1 - r, z1 - r, r, 0, Math.PI / 2, false);
+  if (r) s.absarc(x1 - r, z1 - r, r, 0, Math.PI / 2, false);
   s.lineTo(x0 + r, z1);
-  s.absarc(x0 + r, z1 - r, r, Math.PI / 2, Math.PI, false);
+  if (r) s.absarc(x0 + r, z1 - r, r, Math.PI / 2, Math.PI, false);
   s.lineTo(x0, z0 + rb);
   if (rb) s.absarc(x0 + rb, z0 + rb, rb, Math.PI, 1.5 * Math.PI, false);
+  for (const h of holes) {
+    const a = h.x0 * M, c = h.x1 * M, d = h.z0 * M, e = h.z1 * M, q = Math.min(h.r * M, (c - a) / 2, (e - d) / 2);
+    const path = new THREE.Path();
+    path.moveTo(a + q, d);
+    path.lineTo(c - q, d); path.absarc(c - q, d + q, q, -Math.PI / 2, 0, false);
+    path.lineTo(c, e - q); path.absarc(c - q, e - q, q, 0, Math.PI / 2, false);
+    path.lineTo(a + q, e); path.absarc(a + q, e - q, q, Math.PI / 2, Math.PI, false);
+    path.lineTo(a, d + q); path.absarc(a + q, d + q, q, Math.PI, 1.5 * Math.PI, false);
+    s.holes.push(path);
+  }
   const geo = new THREE.ExtrudeGeometry(s, { depth: (b.max[1] - b.min[1]) * M, bevelEnabled: false, curveSegments: 12 });
   geo.rotateX(Math.PI / 2);
   geo.translate(0, b.max[1] * M, 0);
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.85 })) as unknown as Pick;
-  mesh.userData = { ...data, baseColor: color, baseOpacity: 1, rounded: radius };
+  mesh.userData = { ...data, baseColor: color, baseOpacity: 1, ...(holes.length ? { holes: holes.length } : {}) };
   mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: 0x1b1f23, transparent: true, opacity: 0.55 })));
   return mesh;
 }
+
+/** Color del mesón según su material: el de siempre en melamina, beige el postformado, gris oscuro el granito y blanco grisáceo el cuarzo. */
+const COUNTER_COLOR: Record<string, number> = { "countertop-postformado": 0xd8c9a8, "countertop-granito": 0x55575c, "countertop-cuarzo": 0xe6e5e0 };
 
 function buildScene() {
   for (const child of [...content.children]) content.remove(child);
@@ -288,8 +309,12 @@ function buildScene() {
         for (const u of panelInstances(p)) {
           const b = panelBox(p, u.placement);
           if (!b) continue;
-          const color = p.id === "door" || p.id === "drawer-front" || p.id === "countertop" ? COLORS.door : p.id === "back" || p.id === "drawer-bottom" ? COLORS.back : COLORS.board;
-          const m = p.cornerRadius ? roundedSlab(b, p.cornerRadius, p.roundedCorners === "all", color, { sel: { kind: "item", itemId: item.id } }) : box(b, color, { sel: { kind: "item", itemId: item.id } });
+          const top = /^countertop(-\d+)?$/.test(p.id);
+          const color = top ? COUNTER_COLOR[p.materialId] ?? COLORS.door : p.id === "door" || p.id === "drawer-front" ? COLORS.door : p.id === "back" || p.id === "drawer-bottom" ? COLORS.back : COLORS.board;
+          // El mesón con calados lleva sus huecos: a lo largo desde su punta izquierda y hacia atrás desde su canto del frente.
+          const holes = (p.cutouts ?? []).map((c) => ({ x0: b.min[0] + c.x, x1: b.min[0] + c.x + c.width, z0: b.max[2] - c.y - c.depth, z1: b.max[2] - c.y, r: c.radius ?? 0 }));
+          const sel = { sel: { kind: "item", itemId: item.id }, ...(top ? { counter: p.materialId } : {}) };
+          const m = holes.length ? slab(b, p.cornerRadius ?? 0, p.roundedCorners === "all", holes, color, { ...sel, ...(p.cornerRadius ? { rounded: p.cornerRadius } : {}) }) : p.cornerRadius ? roundedSlab(b, p.cornerRadius, p.roundedCorners === "all", color, sel) : box(b, color, sel);
           group.add(m); pickables.push(m);
         }
       }
@@ -734,7 +759,7 @@ const EXAMPLES: Record<Selection["kind"], string[]> = {
   point: ["muévela 20 cm a la derecha", "a 1 m de la izquierda", "a 1,1 m del piso", "súbela 10 cm", "con protección", "quítala"],
   block: ["muévela 20 cm al este", "muévela 50 cm al sur", "a 1 m del muro norte", "céntrala", "40 x 60", "alto 1 m", "hasta el techo", "quítala"],
   room: ["mesa de tubo de 120 x 75 x 60", "isla de 180 x 90 x 60 con 4 cajones", "columna de 30 x 30 a 2 m del muro oeste y 1 m del muro norte", "recorta la esquina noreste 2 x 1,5 m", "buitrón de 60 x 40 en la esquina suroeste", "2 luces", "reparte las tomas", "piso de porcelanato 60 x 60", "piso de cerámica 45 x 45 trabado", "junta 3", "quita el piso", "alto 2,6 m", "ancho 4 m"],
-  wall: ["cocina", "cocina en L", "cocina con isla", "cocina de 2,4 m sin altos", "cocina con nevera y lavavajillas", "cocina con nevera y horno", "cocina con nevera y horno de torre", "cocina con lavavajillas", "cocina con nevera, lavavajillas y tomas", "nevera a 10 cm de la derecha", "lavadora", "estufa de 76 x 90 x 60", "toma a 1 m de la izquierda", "interruptor", "toma de mesón a 60 cm de la derecha", "punto de lavaplatos a 1 m de la izquierda", "punto de lavadora", "punto de gas a 50 cm de la derecha", "pon una puerta de 80 x 205 a 2 m de la izquierda", "ventana de 120 x 100 centrada, antepecho 110", "armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas", "closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones", "cajonera de 80 x 90 x 50", "mesa de tubo de 120 x 75 x 60", "estantería metálica de 100 x 200 x 40 con 5 niveles", "alacena de 900 x 700 x 350 a 1,5 m del piso con 2 puertas", "grosor 20 cm"],
+  wall: ["cocina", "cocina en L", "cocina con isla", "cocina con mesón de granito", "cocina de 2,4 m sin altos", "cocina con nevera y lavavajillas", "cocina con nevera y horno", "cocina con nevera y horno de torre", "cocina con lavavajillas", "cocina con nevera, lavavajillas y tomas", "nevera a 10 cm de la derecha", "lavadora", "estufa de 76 x 90 x 60", "toma a 1 m de la izquierda", "interruptor", "toma de mesón a 60 cm de la derecha", "punto de lavaplatos a 1 m de la izquierda", "punto de lavadora", "punto de gas a 50 cm de la derecha", "pon una puerta de 80 x 205 a 2 m de la izquierda", "ventana de 120 x 100 centrada, antepecho 110", "armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas", "closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones", "cajonera de 80 x 90 x 50", "mesa de tubo de 120 x 75 x 60", "estantería metálica de 100 x 200 x 40 con 5 niveles", "alacena de 900 x 700 x 350 a 1,5 m del piso con 2 puertas", "grosor 20 cm"],
   opening: ["muévela 20 cm a la derecha", "a 1 m de la izquierda", "90 x 210", "céntrala", "quítala"],
   item: ["cámbialo por un lavavajillas", "ponle cubierta", "esquinas redondeadas", "radio 8 cm", "ensancha 10 cm", "alto 1800", "muévelo 30 cm a la derecha", "sepáralo 60 cm", "en el centro del cuarto", "gíralo", "pásalo al muro sur", "agrega una repisa", "2 divisiones", "3 cajones", "con barra de colgar", "2 puertas", "sin tornillos a la vista", "quítalo"],
 };
@@ -907,7 +932,7 @@ async function renderPrice() {
   const groupRows = ([["Muebles", q.groups.furniture], ["Pisos", q.groups.floors], ["Eléctrico", q.groups.electrical], ["Agua y gas", q.groups.services]] as [string, number][]).filter(([, v]) => v > 0);
   $("price-pop").innerHTML =
     (groupRows.length > 1 ? groupRows.map(([label, value]) => `<span class="pl"><strong>${label}</strong><span class="num">${money(value, cur)}</span></span>`).join("") : "") +
-    q.lines.map((l) => `<span class="pl${l.missing ? " missing" : ""}"><span>${esc(l.description)} × ${l.qty}${where(l)}</span><span class="num">${l.missing ? "sin precio" : money(l.total, cur)}</span></span>`).join("") +
+    q.lines.map((l) => `<span class="pl${l.missing ? " missing" : ""}"><span>${esc(l.description)} × ${l.category === "countertop" ? `${String(l.qty).replace(".", ",")} m` : l.qty}${where(l)}</span><span class="num">${l.missing ? "sin precio" : money(l.total, cur)}</span></span>`).join("") +
     (own && q.byStore.length > 1 ? `<span class="pl stores"><strong>Por tienda</strong><span></span></span>` + q.byStore.map((s) => `<span class="pl"><span>${esc(s.store)} · ${s.lines} renglón(es)</span><span class="num">${money(s.total, cur)}</span></span>`).join("") : "") +
     (own
       ? `<span class="muted">Tus precios${q.oldestPrice ? `, el más viejo del ${esc(q.oldestPrice)}` : ""}.${q.staleCount ? ` ${q.staleCount} con más de 30 días: conviene revisarlos.` : ""}${q.missingCount ? ` Faltan ${q.missingCount}: el total aún no está completo.` : ""}</span>`
@@ -1143,7 +1168,7 @@ const toScreen = (v: THREE.Vector3) => {
   return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height };
 };
 (window as unknown as Record<string, unknown>).__handy = {
-  ready: true, getWorld: () => world, select, getSelection: () => selection, getPrices: () => book, bands: () => bands.length, rounded: () => pickables.filter((m) => m.userData.rounded).map((m) => ({ radius: m.userData.rounded, vertices: (m.geometry as unknown as THREE.BufferGeometry).getAttribute("position").count })), sun: () => ({ view: sunView, patches: sunMeshes.length, note: $("sun-note").textContent }), pointScreen: (roomId: string, pointId: string) => { const r = world.rooms.find((x) => x.id === roomId), p = r?.points?.find((x) => x.id === pointId); if (!r || !p) return null; const [x, y, z] = pointPosition(r, p); return toScreen(new THREE.Vector3(x * M, (p.kind === "light" ? y - 20 : y) * M, z * M)); }, getQuote: () => lastQuote, assembly: () => assembly,
+  ready: true, getWorld: () => world, select, getSelection: () => selection, getPrices: () => book, bands: () => bands.length, rounded: () => pickables.filter((m) => m.userData.rounded).map((m) => ({ radius: m.userData.rounded, vertices: (m.geometry as unknown as THREE.BufferGeometry).getAttribute("position").count })), holes: () => pickables.filter((m) => m.userData.holes).map((m) => { const g = m.geometry as unknown as THREE.BufferGeometry; g.computeBoundingBox(); const bb = g.boundingBox!; return { itemId: (m.userData.sel as { itemId: string }).itemId, holes: m.userData.holes as number, vertices: g.getAttribute("position").count, color: (m.material as THREE.MeshStandardMaterial).color.getHex(), size: [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z].map((v) => Math.round(v * 1000)) }; }), rayDown: (itemId: string, x: number, z: number) => { const tops = pickables.filter((m) => m.userData.counter && (m.userData.sel as { itemId: string }).itemId === itemId); if (!tops.length) return null; tops[0].parent!.updateMatrixWorld(true); const from = tops[0].parent!.localToWorld(new THREE.Vector3(x * M, 3, z * M)), to = tops[0].parent!.localToWorld(new THREE.Vector3(x * M, 0, z * M)); return new THREE.Raycaster(from, to.sub(from).normalize()).intersectObjects(tops, false).length > 0; }, counters: () => pickables.filter((m) => m.userData.counter).map((m) => ({ itemId: (m.userData.sel as { itemId: string }).itemId, material: m.userData.counter as string, color: m.userData.baseColor as number, holes: (m.userData.holes as number | undefined) ?? 0, vertices: (m.geometry as unknown as THREE.BufferGeometry).getAttribute("position").count })), sun: () => ({ view: sunView, patches: sunMeshes.length, note: $("sun-note").textContent }), pointScreen: (roomId: string, pointId: string) => { const r = world.rooms.find((x) => x.id === roomId), p = r?.points?.find((x) => x.id === pointId); if (!r || !p) return null; const [x, y, z] = pointPosition(r, p); return toScreen(new THREE.Vector3(x * M, (p.kind === "light" ? y - 20 : y) * M, z * M)); }, getQuote: () => lastQuote, assembly: () => assembly,
   /** Punto en pantalla del centro del frente de lo seleccionado, y de sus manijas. */
   selectionScreen: () => { const t = dragTarget(selection); if (!t) return null; const [x, y, z] = wallPoint(t.room, t.wall, t.offset + t.width / 2, t.base + t.height / 2, t.front); return toScreen(new THREE.Vector3(x * M, y * M, z * M)); },
   handleScreen: (kind: string) => { const h = handles.find((m) => m.userData.handle === kind); return h ? toScreen(h.getWorldPosition(new THREE.Vector3())) : null; },

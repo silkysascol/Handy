@@ -158,7 +158,7 @@ Qué cambia en el resto de Handy:
 - **Visor:** la cubierta se dibuja curva. Para solapes y choques cuenta el cuerpo del mueble, sin el vuelo.
 - **Blender:** la pieza sale como caja con el radio anotado en sus datos (`cornerRadiusMm`), para biselarla allá.
 
-Límites: el radio va de 10 mm a la mitad del lado corto. Solo se redondean cubiertas horizontales, y las cuatro esquinas llevan el mismo radio. La cubierta es del mismo tablero del mueble; un mesón de otro material se cotiza aparte. No hay frentes ni costados curvos, ni formas libres: eso pide tablero flexible y molde, que es trabajo de taller.
+Límites: el radio va de 10 mm a la mitad del lado corto. Solo se redondean cubiertas horizontales, y las cuatro esquinas llevan el mismo radio. La cubierta es del mismo tablero del mueble, o de un mesón por metro: "cubierta de granito" (ver "Mesón por metro"). No hay frentes ni costados curvos, ni formas libres: eso pide tablero flexible y molde, que es trabajo de taller.
 
 ## Cocina por módulos
 
@@ -537,7 +537,7 @@ Qué lado es cuál. Parado dentro del cuarto, mirando el muro seleccionado: la e
 - El brazo de giro arranca sus bajos a 650 de la esquina: los 600 de fondo de los bajos y 50 de holgura. Arranca sus altos a 400: los 350 de fondo y 50 de holgura; pero si en esos 250 de más hay un punto del muro a la altura de los altos (una toma, un interruptor), los altos arrancan a 650, como los bajos, para no taparlo. Esos 50 se tapan con una regleta del mismo tablero, y una nota lo dice.
 - El primer mueble del brazo de giro, junto al esquinero, lleva una sola puerta que abre hacia el otro lado. Así ninguna de las dos puertas choca con la otra.
 - Si entre la esquina y el primer módulo del brazo de giro no cabe un mueble, el de la estufa llega hasta los 650 con su gas dentro; el del lavaplatos, que tiene puertas, se corre para dejar un mueble de 300 junto al esquinero, si su desagüe sigue a 150 mm o más de cada costado y ese mueble no tapa ningún punto del muro (agua, gas, una toma o un interruptor). Si nada de eso se puede, el hueco es más ancho que 50 y la nota de la regleta dice cuánto.
-- **Mesón en dos piezas.** El del muro principal llega hasta la esquina. El del brazo de giro arranca en el canto del primero, a 638 de la esquina (600 de fondo, 18 de puerta y 20 de vuelo), y se une a tope con él. Una nota dice cómo: con herraje de unión de mesón por debajo. El corte a 45° queda para quien lo haga en piedra.
+- **Mesón en dos piezas.** El del muro principal llega hasta la esquina. El del brazo de giro arranca en el canto del primero, a 638 de la esquina (600 de fondo, 18 de puerta y 20 de vuelo), y se une a tope con él. Una nota dice cómo: con herraje de unión de mesón por debajo. El corte a 45° queda para quien lo haga en piedra. Con un mesón por metro, la nota solo dice la unión de la esquina, porque cada muro ya dice sus piezas: en postformado lleva el herraje; en piedra la hace el instalador de la tienda.
 
 En el escenario de referencia, un cuarto de 3000 x 2600 con el desagüe a 1,2 m de la izquierda del muro norte y el gas a 1,2 m de la izquierda del muro este, "cocina en L hacia la derecha" da:
 
@@ -590,7 +590,7 @@ El ancho de la isla no es el largo de la cocina, y el pasillo no es ni el largo 
 
 - Bajos de cocina, de 900 de alto con el mesón y 600 de fondo, con zócalo, en módulos de 300 a 800 repartidos como los de la fila. Se llaman "Isla 1", "Isla 2"…, de izquierda a derecha mirando el muro de la cocina.
 - Uno es cajonera, "Isla · cajonera", con tres cajones: el que queda frente a la estufa, para las ollas; sin estufa, el de en medio.
-- Un mesón propio de punta a punta que vuela 20 mm por el frente, como el de la fila. Si pasa de 2,44 m, una nota dice que no sale de un tablero.
+- Un mesón propio de punta a punta que vuela 20 mm por el frente, como el de la fila y del mismo material. Si es de tablero y pasa de 2,44 m, una nota dice que no sale de un tablero. No lleva calados.
 - Su espalda queda vista hacia el cuarto y la cierra el fondo de cada mueble, como en cualquier bajo. Una nota sugiere enchaparla o pintarla.
 - Cada mueble de la isla se apoya, de espaldas, en el muro de enfrente, separado de él. Por eso mira hacia la fila.
 
@@ -627,6 +627,82 @@ Antes de ponerla, Handy la ensaya en una copia del mundo con la cocina puesta: s
 
 **Es un mueble como los demás.** Entra al despiece, al precio, al manual de armado y al 3D. Un "deshacer" se lleva la cocina y la isla de un golpe.
 
+### Calados del mesón
+
+El mesón lleva dibujados sus calados: el hueco del lavaplatos y el de la estufa de empotrar. Se ven en el 3D, en el despiece, en el plano de corte, en el manual y en Blender, con sus medidas, para marcarlos y cortarlos sin equivocarse.
+
+**Dónde van.**
+
+| Calado | Sobre | Medida de costumbre | Se puede pedir |
+| --- | --- | --- | --- |
+| Lavaplatos | El módulo del lavaplatos | 760 x 440, para un lavaplatos de sobreponer de 80 x 50. En un módulo más angosto, el ancho del módulo menos 20 a cada lado, nunca menos de 360 | Ancho de 300 a 1000 y fondo de 300 a 550 |
+| Estufa de empotrar | El módulo de la estufa, o el mueble del horno cuando es la zona de cocción (sin gas) | 560 x 490, para una cubierta de 60. En un módulo más angosto, la misma regla, nunca menos de 400 | Ancho de 400 a 900 y fondo de 400 a 550 |
+
+- Centrado en su módulo a lo largo, a 50 mm del canto del frente del mesón. Esquinas de radio 10, para que gire la caladora.
+- Entre los costados de su módulo, a 50 o más del canto de atrás, de las puntas del mesón y de una unión, y sin montarse con otro calado.
+- Junto a una punta del mesón no cabe entero: el de costumbre se angosta para quedar a 50 de ella y la nota lo dice ("Es más angosto que los 760 de costumbre…"). Si así queda por debajo del mínimo, no se dibuja y la nota dice por qué. El pedido no se angosta: si no cabe, es un error.
+- Con estufa de piso no hay calado: ahí no hay mesón. La isla no lleva calados.
+- Las medidas se cuentan en la pieza: `x` a lo largo desde su punta izquierda (mirándola desde el frente), `y` hacia atrás desde su canto del frente. Así quedan en `Panel.cutouts` y en `CountertopOptions.cutouts` del mueble que lleva el mesón, este con `x` desde su costado izquierdo.
+
+| Escribes | Sale |
+| --- | --- |
+| "cocina con calado del lavaplatos de 76 x 44", "cocina con lavaplatos de 70 x 45" | El calado del lavaplatos de esas medidas |
+| "cocina con calado de la estufa de 56 x 49", "cocina con estufa de empotrar de 52 x 48" | El calado de la estufa de esas medidas |
+
+Sin unidad, las medidas van en centímetros: "76 x 44" son 760 x 440. No se leen como el largo de la cocina ni como el ancho de un aparato. Si no caben, la cocina no se arma y la respuesta lo dice con sus números: "Calado del lavaplatos de 780 x 480: no cabe entre los costados de su mueble. Bajo lavaplatos mide 800 y entre sus costados quedan 764 mm: el calado puede medir hasta 764 de ancho." Fuera de rango: "Calado del lavaplatos: el ancho va de 300 a 1000 mm; pediste 1200."
+
+**Qué dice.** Las dos notas de antes se cambian por una por calado, con su tamaño y su sitio: "Calado del lavaplatos: 760 x 440 mm, a 50 del frente y a 820 de la punta izquierda del mesón. Antes de cortar, confírmalo con la plantilla del lavaplatos." La de la estufa dice que es para una de empotrar y que se confirme con su plantilla.
+
+**Dónde se ve.**
+
+- **Visor:** el mesón se dibuja con los huecos; desde arriba se ve lo que hay debajo.
+- **Despiece y plano de corte:** la pieza dice "Calado del lavaplatos 760 x 440, a 50 del frente y a 820 de la izquierda", y el plano dibuja el contorno del hueco a trazos dentro de la pieza.
+- **Manual de armado:** antes de fijar el mesón, un paso "Corta el calado del lavaplatos" (o de la estufa, o los dos) con lápiz, escuadra, cinta de enmascarar, taladro con broca de 10 para abrir cada esquina y caladora con hoja para melamina. Se marca con la plantilla del fabricante si la trae, y el canto del corte del lavaplatos se sella con silicona.
+- **Blender:** el mesón con calados lleva su propia malla con los huecos (rectos, sin el radio de 10), y las medidas de cada calado en `extras.handy.cutouts`.
+- **Precio:** sin mano de obra. Entra un tubo de silicona sanitaria por cada calado de lavaplatos.
+
+### Mesón por metro
+
+El mesón puede ser de un material que se compra por metro lineal y lo corta la tienda.
+
+| Material | Espesor | Fondo máximo | Pieza más larga | Precio de ejemplo |
+| --- | --- | --- | --- | --- |
+| Postformado | 28 | 650 | 3050 | 38 el metro |
+| Granito | 20 | 650 | 3000 | 120 el metro |
+| Cuarzo | 20 | 650 | 3000 | 185 el metro |
+
+| Escribes | Sale |
+| --- | --- |
+| "cocina con mesón de granito", "cocina con meson en granito", "cocina con encimera de cuarzo", "cocina con mesón postformado", "cocina en L con isla y mesón de cuarzo" | La cocina de siempre con ese mesón, también en la L y en la isla |
+| "cocina con mesón de melamina", "cocina" | El mesón del mismo tablero, como siempre |
+| "cocina con mesones de granito", "cocina con encimeras de cuarzo" | Lo mismo: en plural también se entiende |
+| Con un mueble que tiene cubierta seleccionado: "mesón de granito", "cubierta de cuarzo", "mesón de melamina", "cambia el mesón a cuarzo", "pásalo a granito", "vuelve a melamina" | Cambia el material de esa cubierta. En una cocina, el de todos los muebles que comparten ese mesón corrido, y la respuesta lo dice. "vuelo 3 cm", "esquinas redondeadas" y "ponle cubierta" no cambian el material: la cubierta de granito sigue de granito |
+
+**Qué cambia.**
+
+- **No sale del tablero.** No entra al plano de corte ni a la cuenta de tableros, ni lleva tapacanto. En la cotización va su línea por metro: el largo de cada tramo redondeado hacia arriba a 10 cm, sumado por material ("Mesón de granito 20 mm × 4 m"). El despiece trae una sección "Mesón por metro" con cada pieza y sus calados.
+- **El alto sigue en 900.** El cuerpo de los bajos baja lo que mide el mesón: 880 con piedra, 872 con postformado. El lavavajillas cabe debajo si mide hasta eso. Al armar la cocina, el mesón no pasa sobre uno más alto: se corta en dos tramos. Al cambiar el material de una cocina ya armada, si el mesón nuevo no cabe sobre lo que va debajo, la orden falla con sus números y nada cambia: "Lavavajillas mide 875 mm de alto y bajo un mesón postformado caben 872 mm. El mesón sigue de melamina." Los altos, el puente y la torre no cambian, ni el sitio de ningún mueble o aparato.
+- **Piezas.** Si un tramo pasa de la pieza más larga del material, va en piezas iguales en lo posible, unidas sobre el costado de un mueble y nunca a menos de 50 de un calado. Si ningún costado sirve, la unión se corre; si ni así, el calado que estorba no se dibuja y la nota lo dice. La nota dice las piezas: "El mesón de granito va en 2 piezas, de 2100 y 1900 mm…".
+- **Calados.** Se dibujan igual. En piedra los corta la tienda: hay que llevarle la plantilla del lavaplatos y la de la estufa. En postformado se cortan en casa, como en melamina.
+- **Armado.** Postformado: tornillos desde abajo, como siempre. Piedra: la pone el instalador de la tienda, sobre silicona y sin tornillos; el paso del calado lo dice en una línea.
+- **Lo que dice.** Una frase del mesón: "Mesón de granito 20 mm: 4000 mm en total, en 2 piezas. Se compra por metro y lo corta la tienda."
+- **Visor y Blender.** Se pinta gris oscuro el granito, blanco grisáceo el cuarzo y beige el postformado. En Blender lleva su material con su nombre.
+- **Precio.** "precio meson de granito 450.000 el metro" lo anota, como cualquier precio.
+
+En el escenario de referencia, el cuarto de 4000 x 3000 con el desagüe a 1,2 m y el gas a 2,9 m del muro norte, "cocina con mesón de granito" da la fila de siempre y:
+
+| | Cuánto | Por qué |
+| --- | --- | --- |
+| Calado del lavaplatos | 760 x 440, de 820 a 1580 a lo largo del muro y de 148 a 588 desde él | Centrado en su módulo (800 a 1600), a 50 del frente del mesón, que está a 638 del muro |
+| Calado de la estufa | 560 x 490, de 2620 a 3180 y de 98 a 588 | Centrado en su módulo (2600 a 3200) |
+| Piezas | 2100 y 1900, unidas a 2100 | El mesón mide 4000 y la pieza de granito llega a 3000: la unión cabe de 1000 a 3000. Sobre un costado: 1600, 2100 o 2600. En 1600 y 2600 quedaría a 20 de un calado |
+| En cada pieza | El lavaplatos a 820 de la punta de la pieza 1; la estufa a 520 de la de la pieza 2 | |
+| Cuerpo de los bajos | 880 | 900 - 20 |
+| Cotización | Mesón de granito 20 mm × 4 m = 480 | Un tramo de 4000, a 120 el metro |
+| Cambio de precio | De 558,95 a 1031,40: sube 472,45 | Entran 480 del mesón. Salen 1,25 de tapacanto (de 99 a 94 m), 4,50 de la silicona (en piedra la pone el instalador) y 1,80 de los tornillos de la cubierta. La melamina sigue en 7 tableros |
+
+**Límites.** Solo hay estos tres materiales, con su espesor fijo. No hay mesón con canto especial, ni unido a 45°, ni salpicadero de piedra, ni despiece de piedra con plantillas a escala. Calados solo para el lavaplatos de sobreponer y la estufa de empotrar: no para grifería aparte, tomas en el mesón ni lavaplatos bajo cubierta. Una cubierta redondeada va en una sola pieza.
+
 ### Límites de la cocina
 
 Es un punto de partida, no un diseño cerrado.
@@ -645,7 +721,7 @@ Es un punto de partida, no un diseño cerrado.
 - El puente de una nevera de más de 55 cm mide más de 60 cm y lleva dos puertas: la del lado de la torre no abre del todo, porque la caja de arriba sale más que él. El aviso lo dice.
 - La torre de otra cosa se reconoce por lo que guarda: lavadora, secadora, lavado, microondas, despensa, despensera, alacena, escobero, nevera, congelador, vinoteca, cafetera o lavavajillas. Una "torre" de otro nombre se lee como la del horno.
 - Sin punto de gas, la zona de cocción solo sale pidiendo el horno. "cocina con estufa de inducción" a secas no la marca: la respuesta dice cómo pedirla.
-- La estufa eléctrica no se dibuja ni se cotiza. La cocina deja su mueble, el hueco de la campana y la nota del calado; no pone su toma ni su circuito, y la campana tampoco.
+- La estufa eléctrica no se dibuja ni se cotiza. La cocina deja su mueble, el hueco de la campana y su calado; no pone su toma ni su circuito, y la campana tampoco.
 - El horno sin punto de gas pide 30 cm hasta el lavaplatos y hasta la nevera. En un muro corto puede quedar sin colocar, y la nevera no cambia de punta para hacerle sitio.
 - Solo cuenta el punto de gas que queda dentro de la fila. Si tu estufa es de gas, pon primero el punto: "punto de gas a 1 m de la derecha".
 - El horno se aleja 300 mm del módulo del lavaplatos, no de un punto de agua suelto. Si hay otro sitio no queda delante de un punto de agua o de desagüe; si no lo hay, queda delante y la nota lo dice.
@@ -667,7 +743,8 @@ Es un punto de partida, no un diseño cerrado.
 - Las tomas son alturas y distancias de práctica común, no una revisión de norma. La instalación la define y la valida un electricista.
 - La cocina no queda como un objeto: si después mueves o cambias un aparato, la fila no se reacomoda. Para agregarle un aparato a una cocina ya armada, deshaz y pídela otra vez, o cambia un módulo con "cámbialo por un lavavajillas".
 - Solo se ancla desde la izquierda: "cocina a 20 cm de la derecha" no la mueve.
-- Los calados del mesón para lavaplatos y estufa se anotan pero no se dibujan, y el mesón se cotiza como tablero.
+- Los calados salen solo al armar la cocina, sobre los módulos del lavaplatos y de la estufa. Si después cambias un módulo, el calado no se reacomoda; si cambias las medidas del que lleva el mesón y un calado ya no cabe en él, se quita, y la respuesta lo dice: "Bajo 1: ancho 900 mm (antes 800). Quité el calado del lavaplatos: ya no cabe en el mesón."
+- En melamina, el mesón de más de 2,44 m sigue en una sola pieza con su nota: la unión no se dibuja. En los mesones por metro sí.
 
 ## Electrodomésticos
 

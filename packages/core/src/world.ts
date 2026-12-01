@@ -1,5 +1,5 @@
 import type { FurnitureModel, HardwareItem, Millimeters } from "./model/index.js";
-import { generateCabinet, type CabinetParams } from "./generators/cabinet.js";
+import { counterThickness, generateCabinet, type CabinetParams, type CountertopOptions } from "./generators/cabinet.js";
 import { generateFrame, type FrameOptions } from "./generators/frame.js";
 import { checkMotionCollisions, overlaps, type AABB, type Collision, type Obstacle } from "./collision.js";
 import { validateFurniture, type Issue } from "./validate.js";
@@ -487,12 +487,32 @@ export function updateItem(world: World, itemId: string, patch: ItemPatch): Plac
   const room = getRoom(world, item.roomId);
   const { frame: framePatch, params: paramsPatch, ...rest } = patch;
   const frame: FrameOptions | undefined = item.frame || framePatch ? { type: "table", ...item.frame, ...framePatch } : undefined;
-  const next: PlacedItem = { ...item, ...rest, params: { ...item.params, ...paramsPatch }, ...(frame ? { frame } : {}) };
+  let next: PlacedItem = { ...item, ...rest, params: { ...item.params, ...paramsPatch }, ...(frame ? { frame } : {}) };
   assertFits(room, next);
-  itemModel(next); // valida que el resultado se pueda construir
+  try {
+    itemModel(next); // valida que el resultado se pueda construir
+  } catch (e) {
+    // Con las medidas nuevas, un calado o una unión del mesón pueden quedar fuera de sitio: se quitan los que ya no caben, y el resto queda.
+    const fitted = refitCountertop(next);
+    if (!fitted) throw e;
+    next = fitted;
+  }
   Object.assign(item, next);
   if (!item.gap) delete item.gap;
   return item;
+}
+
+/** El mueble con los calados y las uniones de su mesón que todavía caben; undefined si lo que no se puede construir es otra cosa. */
+function refitCountertop(next: PlacedItem): PlacedItem | undefined {
+  const c = next.params.countertop;
+  if (!c?.cutouts?.length && !c?.joints?.length) return undefined;
+  const { cutouts, joints, ...bare } = c;
+  const withTop = (top: CountertopOptions): PlacedItem => ({ ...next, params: { ...next.params, countertop: top } });
+  const ok = (top: CountertopOptions) => { try { itemModel(withTop(top)); return true; } catch { return false; } };
+  if (!ok(bare)) return undefined;
+  const keep = (cutouts ?? []).filter((k) => ok({ ...bare, cutouts: [k] }));
+  const tries: CountertopOptions[] = [{ ...bare, ...(keep.length ? { cutouts: keep } : {}), ...(joints ? { joints } : {}) }, { ...bare, ...(keep.length ? { cutouts: keep } : {}) }];
+  return withTop(tries.find(ok) ?? bare);
 }
 
 /** Sentido de giro a la derecha visto desde arriba: el frente pasa de mirar al sur a mirar al oeste, y así. */
@@ -665,7 +685,7 @@ export function housed(a: PlacedItem, c: PlacedItem): boolean {
   if (a.kind !== "appliance" || c.kind !== "cabinet" || a.wall !== c.wall || (a.gap ?? 0) !== (c.gap ?? 0)) return false;
   const p = c.params;
   if ((p.doors ?? 0) || (p.drawers ?? 0) || (p.shelves ?? 0) || (p.dividers ?? 0) || p.hangingBar) return false;
-  const t = p.boardThickness ?? 18, top = p.countertop || p.underCountertop ? t : 0;
+  const t = p.boardThickness ?? 18, top = counterThickness(p);
   return a.offset >= c.offset + t && a.offset + a.params.width <= c.offset + p.width - t
     && a.elevation >= c.elevation + (p.plinthHeight ?? 0) + t && a.elevation + a.params.height <= c.elevation + p.height - top - t
     && a.params.depth <= p.depth;

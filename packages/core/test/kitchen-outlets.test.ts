@@ -37,7 +37,7 @@ describe("la cocina pone sus tomas", () => {
     // La misma fila que sin tomas.
     expect(at(w, (e) => e < 1500)).toEqual([["Nevera", 25, 700], ["Bajo lavaplatos", 875, 800], ["Lavavajillas", 1675, 600], ["Bajo 1", 2275, 325], ["Bajo estufa", 2600, 600], ["Bajo horno", 3200, 600], ["Horno", 3218, 564]]);
     expect(w.items.find((i) => i.name === "Horno")!.elevation).toBe(118);
-    expect(w.items.find((i) => i.name === "Bajo lavaplatos")!.params.countertop).toEqual({ span: 2925 });
+    expect(w.items.find((i) => i.name === "Bajo lavaplatos")!.params.countertop).toEqual({ span: 2925, cutouts: [{ kind: "sink", x: 50, y: 50, width: 730, depth: 440 }, { kind: "cooktop", x: 1745, y: 50, width: 560, depth: 490 }] });
     expect(at(w, (e) => e === 1500)).toEqual([["Alto 1", 750, 600], ["Alto 2", 1350, 625], ["Alto 3", 1975, 625], ["Alto 4", 3200, 800]]);
     const twin = kitchen();
     twin.say("punto de lavaplatos a 1,2 m de la izquierda");

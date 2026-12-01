@@ -89,7 +89,7 @@ describe("horno sin punto de gas: su mueble es la zona de cocción", () => {
     const { plan } = buildKitchen(gas.w, { ...gas.o, appliances: T("oven"), outlets: true });
     expect(row(gas.w)).toEqual([["Bajo 1", 0, 800], ["Bajo lavaplatos", 800, 800], ["Bajo 2", 1600, 500], ["Cajonera de cocina", 2100, 500], ["Bajo estufa", 2600, 600], ["Bajo horno", 3200, 600]]);
     expect(uppers(gas.w)).toEqual([["Alto 1", 0, 650], ["Alto 2", 650, 650], ["Alto 3", 1300, 650], ["Alto 4", 1950, 650], ["Alto 5", 3200, 800]]);
-    expect(plan.notes).toEqual(expect.arrayContaining([HOOD, CUTOUT, "El mesón lleva el calado de la estufa si es de empotrar; si es de piso, quita ese módulo y deja el espacio."]));
+    expect(plan.notes).toEqual(expect.arrayContaining([HOOD, CUTOUT, "Calado de la estufa: 560 x 490 mm, a 50 del frente y a 2620 de la punta izquierda del mesón. Es para una estufa de empotrar: antes de cortar, confírmalo con su plantilla. Si es de piso, quita ese módulo y deja el espacio."]));
     expect(plan.notes).not.toContain(COOK);
     // Y sobre ese "Bajo horno" sí va una toma de mesón, en la vertical de la del horno.
     expect(plan.points.filter((p) => p.offset === 3500).map((p) => [p.name, p.height])).toEqual([["Toma · horno", 300], ["Toma · mesón", 1100]]);

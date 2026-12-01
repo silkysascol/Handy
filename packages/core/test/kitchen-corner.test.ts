@@ -54,8 +54,8 @@ describe("cocina en L: el esquinero y el brazo de giro", () => {
     expect(distanceToWall(room, "north", itemBox(room, named(w, "Alto 4")))).toBe(1250);
     // El mesón: el del norte, corrido de 0 a 3000 y de 638 de fondo (600 del mueble, 18 de puerta y 20 de vuelo); el del este arranca en ese canto, a 638, y llega a 2600.
     // Su fondo lo da el módulo que lo lleva, el de la estufa, que no tiene puertas: 620, como en la cocina en línea. Se tocan sin cruzarse.
-    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 3000 });
-    expect(named(w, "Bajo estufa").params.countertop).toEqual({ span: 1950, lead: 12 });
+    expect(named(w, "Bajo 1").params.countertop).toEqual({ span: 3000, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }] });
+    expect(named(w, "Bajo estufa").params.countertop).toEqual({ span: 1950, lead: 12, cutouts: [{ kind: "cooktop", x: 38, y: 50, width: 542, depth: 490 }] });
     const a = counterBox(w, named(w, "Bajo 1"))!, b = counterBox(w, named(w, "Bajo estufa"))!;
     expect([a.min[0], a.max[0], a.min[2], a.max[2]]).toEqual([0, 3000, 0, 638]);
     expect([b.min[0], b.max[0], b.min[2], b.max[2]]).toEqual([2380, 3000, 638, 2600]);
@@ -73,8 +73,9 @@ describe("cocina en L: el esquinero y el brazo de giro", () => {
       "Entre el esquinero y el primer mueble del muro este quedan 50 mm: se tapan con una regleta del mismo tablero.",
       "Mesón: va en dos piezas, una por muro, unidas a tope en la esquina con herraje de unión de mesón por debajo. Si lo haces en piedra, el corte a 45° lo hace quien lo corte.",
       "Muro norte: El mesón mide 3000 mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro.",
-      "Muro norte: El mesón lleva el calado del lavaplatos: se marca con la plantilla del fabricante y se corta con caladora.",
-      "Muro este: El mesón lleva el calado de la estufa si es de empotrar; si es de piso, quita ese módulo y deja el espacio.",
+      // Los calados, cada uno en su brazo. El de la estufa queda a 50 de la unión de la esquina: más angosto, y lo dice.
+      "Muro norte: Calado del lavaplatos: 760 x 440 mm, a 50 del frente y a 820 de la punta izquierda del mesón. Antes de cortar, confírmalo con la plantilla del lavaplatos.",
+      "Muro este: Calado de la estufa: 542 x 490 mm, a 50 del frente y a 50 de la punta izquierda del mesón. Es más angosto que los 560 de costumbre, porque Bajo estufa queda junto a la punta del mesón: revisa que tu estufa quepa. Es para una estufa de empotrar: antes de cortar, confírmalo con su plantilla. Si es de piso, quita ese módulo y deja el espacio.",
       "Muro este: Sobre la estufa dejé libre para la campana.",
     ].join(" "));
   });

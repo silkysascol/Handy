@@ -47,7 +47,7 @@ describe("costado de remate: el lavavajillas en la punta, con un tablero que cie
     runCommand(w, north, "punto de lavaplatos a 3,5 m de la izquierda");
     const r = runCommand(w, north, "cocina con lavavajillas");
     expect(r.ok, r.message).toBe(true);
-    expect(r.message).toBe('Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 5 bajo(s) con mesón corrido, 1 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Bajo 1 625 · Bajo 2 625 · Bajo 3 625 · Bajo 4 625 · Lavavajillas 600 · Bajo lavaplatos 800. Altos: Alto 1 800 · Alto 2 800 · Alto 3 800 · Alto 4 800 · Alto 5 800. Queda un remate de 100 mm a 3900 mm de la izquierda: se tapa con una regleta del mismo tablero. El mesón mide 3900 mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro. El mesón lleva el calado del lavaplatos: se marca con la plantilla del fabricante y se corta con caladora. Falta por conectar: Lavavajillas (una toma eléctrica). Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final.');
+    expect(r.message).toBe('Cocina de 4000 mm en el muro norte, desde 0 mm de la izquierda: 5 bajo(s) con mesón corrido, 1 electrodoméstico(s) y 5 alto(s). De izquierda a derecha: Bajo 1 625 · Bajo 2 625 · Bajo 3 625 · Bajo 4 625 · Lavavajillas 600 · Bajo lavaplatos 800. Altos: Alto 1 800 · Alto 2 800 · Alto 3 800 · Alto 4 800 · Alto 5 800. Queda un remate de 100 mm a 3900 mm de la izquierda: se tapa con una regleta del mismo tablero. El mesón mide 3900 mm y no sale de un tablero de 2,44 m: se hace en dos tramos con unión, o se compra postformado o en piedra por metro. Calado del lavaplatos: 730 x 440 mm, a 50 del frente y a 3120 de la punta izquierda del mesón. Es más angosto que los 760 de costumbre, porque Bajo lavaplatos queda junto a la punta del mesón: revisa que tu lavaplatos quepa. Antes de cortar, confírmalo con la plantilla del lavaplatos. Falta por conectar: Lavavajillas (una toma eléctrica). Para que la cocina ponga las tomas, deshaz y pídela otra vez con "y tomas" al final.');
     expect(row(w)).toEqual([["Bajo 1", 0, 625], ["Bajo 2", 625, 625], ["Bajo 3", 1250, 625], ["Bajo 4", 1875, 625], ["Lavavajillas", 2500, 600], ["Bajo lavaplatos", 3100, 800]]);
     expect(w.items.some((i) => i.params.panelOnly)).toBe(false);
     expect(r.message).not.toContain("Costado");
@@ -60,7 +60,7 @@ describe("costado de remate: el lavavajillas en la punta, con un tablero que cie
     const { plan } = buildKitchen(w, opts);
     // Con costado: la punta, un remate de 82, el costado de 82 a 100 y el lavavajillas de 100 a 700, pegado al lavaplatos.
     expect(row(w)).toEqual([["Costado de remate", 82, 18], ["Lavavajillas", 100, 600], ["Bajo lavaplatos", 700, 800]]);
-    expect(panelOf(plan)).toEqual({ name: "Costado de remate", role: "panel", offset: 82, elevation: 0, params: { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418 } } });
+    expect(panelOf(plan)).toEqual({ name: "Costado de remate", role: "panel", offset: 82, elevation: 0, params: { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418, cutouts: [{ kind: "sink", x: 638, y: 50, width: 730, depth: 440 }] } } });
     // El mesón arranca sobre el costado y cubre el lavavajillas y el lavaplatos.
     expect(counters(plan)).toEqual([["Costado de remate", 82, 1418]]);
     expect(plan.skipped).toEqual([]);
@@ -296,7 +296,7 @@ describe("costado de remate: el lavavajillas en la punta, con un tablero que cie
     const panel = named(w, "Costado de remate"), model = itemModel(panel);
     // El tablero de 882 x 618, con el canto del frente enchapado, y el mesón corrido encima porque es el primero del tramo.
     expect(model.panels.map((p) => [p.id, p.name, p.height, p.width, p.thickness])).toEqual([["end-panel", "Costado de remate", 882, 618, 18], ["countertop", "Mesón corrido", 3918, 638, 18]]);
-    expect(model.hardware.map((h) => [h.name, h.qty])).toEqual([["Escuadra metálica de 40 mm", 2], ["Tornillo 3,5 x 16 mm para las escuadras", 4], ["Tornillo 4 x 30 mm para fijar el mesón al costado", 2]]);
+    expect(model.hardware.map((h) => [h.name, h.qty])).toEqual([["Escuadra metálica de 40 mm", 2], ["Tornillo 3,5 x 16 mm para las escuadras", 4], ["Tornillo 4 x 30 mm para fijar el mesón al costado", 2], ["Silicona sanitaria para el calado del lavaplatos (tubo)", 1]]);
     const rows = buildCutlist(model).rows;
     expect(rows[0]).toMatchObject({ name: "Costado de remate", qty: 1, height: 882, width: 618, thickness: 18, edges: "1L", edgeBandMeters: 0.88 });
     expect(validateFurniture(model)).toEqual([]);
@@ -317,7 +317,8 @@ describe("costado de remate: el lavavajillas en la punta, con un tablero que cie
       const plan = buildAssemblyPlan(model, level);
       const step = plan.steps.find((s) => s.partIds.includes("end-panel"))!;
       expect(step.hardware).toEqual(expect.arrayContaining([{ name: "Escuadra metálica de 40 mm", qty: 2 }]));
-      expect(plan.steps.flatMap((s) => s.hardware).reduce((n, h) => n + h.qty, 0)).toBe(8);
+      // Las escuadras, sus tornillos, los del mesón y la silicona del calado del lavaplatos.
+      expect(plan.steps.flatMap((s) => s.hardware).reduce((n, h) => n + h.qty, 0)).toBe(9);
     }
     const normal = buildAssemblyPlan(model, "normal");
     expect(normal.steps[0]).toMatchObject({ title: "Fija el costado de remate", text: "Atornilla dos escuadras abajo, por la cara que da al aparato. Pon el costado de pie contra el muro, a ras de los frentes de los bajos, y fija las escuadras al piso." });

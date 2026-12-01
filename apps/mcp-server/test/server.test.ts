@@ -421,7 +421,7 @@ describe("Handy MCP server", () => {
     const plan = await call("world_kitchen", { roomId: "cocina", wall: "north", appliances: [{ type: "dishwasher" }] });
     expect(plan.isError, plan.text).toBeFalsy();
     const panel = plan.data.plan.modules.find((m: Module) => m.role === "panel");
-    expect(panel).toEqual({ name: "Costado de remate", role: "panel", offset: 82, elevation: 0, params: { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418 } } });
+    expect(panel).toEqual({ name: "Costado de remate", role: "panel", offset: 82, elevation: 0, params: { width: 18, height: 900, depth: 618, panelOnly: true, countertop: { span: 1418, cutouts: [{ kind: "sink", x: 638, y: 50, width: 730, depth: 440 }] } } });
     expect(plan.data.plan.skipped).toEqual([]);
     expect(plan.text).toContain("De izquierda a derecha: Costado 18 · Lavavajillas 600 · Bajo lavaplatos 800.");
     expect(plan.text).toContain("Costado de remate: cierra la punta junto al lavavajillas y sostiene el mesón.");
@@ -540,6 +540,62 @@ describe("Handy MCP server", () => {
     expect(small.data.islandIds).toBeUndefined();
     expect(small.data.plan.skipped).toEqual([{ type: "island", reason: "Isla: sin colocar. Desde el muro norte, la cocina, un pasillo de 900, la isla y un paso de 900 detrás piden 3076 mm. El cuarto mide 3000." }]);
     expect(small.text).toContain("\nIsla: sin colocar. Desde el muro norte,");
+    await client.close();
+  });
+  it("cocina con mesón de granito y calados: world_kitchen los acepta, los dice, y la cotización y el despiece traen la línea por metro y los calados", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "handy-"));
+    const store = new WorldStore(join(dir, "casa.world.json"));
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = createHandyServer(undefined, store);
+    await server.connect(serverT);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientT);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { text: (r.content as Array<{ text: string }>)[0].text, isError: r.isError, data: r.structuredContent as Record<string, any> };
+    };
+    const tool = (await client.listTools()).tools.find((t) => t.name === "world_kitchen")!;
+    expect(tool.inputSchema.properties).toHaveProperty("countertop");
+    expect(tool.inputSchema.properties).toHaveProperty("cutouts");
+    expect(tool.description).toContain("El mesón lleva dibujados sus calados");
+    await call("world_create", { name: "Casa" });
+    await call("world_add_room", { name: "Cocina", width: 4000, depth: 3000 });
+    await call("world_add_fixture", { roomId: "cocina", fixture: "lavaplatos", wall: "north", offset: 1200 });
+    await call("world_add_fixture", { roomId: "cocina", fixture: "estufa", wall: "north", offset: 2900 });
+    // La propuesta lo dice en una frase, y los calados en sus notas.
+    const proposal = await call("world_kitchen", { roomId: "cocina", wall: "north", countertop: { material: "granito" } });
+    expect(proposal.isError, proposal.text).toBeFalsy();
+    expect(proposal.text).toContain("\nMesón de granito 20 mm: 4000 mm en total, en 2 piezas. Se compra por metro y lo corta la tienda.\n");
+    expect(proposal.text).toContain("\nCalado del lavaplatos: 760 x 440 mm, a 50 del frente y a 820 de la punta izquierda de la pieza 1 del mesón.");
+    expect(proposal.data.plan.modules[0].params.countertop).toEqual({ span: 4000, material: "granito", cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }, { kind: "cooktop", x: 2620, y: 50, width: 560, depth: 490 }], joints: [2100] });
+    // Un calado pedido que no cabe: error con sus números, y nada colocado.
+    const bad = await call("world_kitchen", { roomId: "cocina", wall: "north", cutouts: { sink: { width: 780, depth: 480 } }, apply: true });
+    expect([bad.isError, bad.text]).toEqual([true, "Calado del lavaplatos de 780 x 480: no cabe entre los costados de su mueble. Bajo lavaplatos mide 800 y entre sus costados quedan 764 mm: el calado puede medir hasta 764 de ancho."]);
+    expect((await call("world_describe")).data.world.items).toEqual([]);
+    const placed = await call("world_kitchen", { roomId: "cocina", wall: "north", countertop: { material: "granito" }, cutouts: { sink: { width: 700, depth: 450 } }, apply: true });
+    expect(placed.isError, placed.text).toBeFalsy();
+    // Cotización: la línea por metro, y nada de mesón en la melamina.
+    const quote = await call("world_quote");
+    expect(quote.text).toContain("\nMesón de granito 20 mm: 4 m x 120 = 480 · Catálogo de ejemplo (precios ficticios)");
+    expect(quote.data.lines.find((l: { category: string }) => l.category === "countertop")).toMatchObject({ description: "Mesón de granito 20 mm", qty: 4, unit: "meter", total: 480 });
+    // Despiece: el mesón aparte, por metros, y los calados con su medida y su sitio en cada pieza.
+    const cut = await call("world_cutplan");
+    expect(cut.text).toContain("\nMesón de granito 20 mm: 4 m, en 2 pieza(s) que corta la tienda: Bajo 1 · Mesón corrido · pieza 1 de 2 2100 x 638; Bajo 1 · Mesón corrido · pieza 2 de 2 1900 x 638\n");
+    expect(cut.text).toContain("\nCalados: Bajo 1 · Mesón corrido · pieza 1 de 2: Calado del lavaplatos 700 x 450, a 50 del frente y a 850 de la izquierda; Bajo 1 · Mesón corrido · pieza 2 de 2: Calado de la estufa 560 x 490, a 50 del frente y a 520 de la izquierda\n");
+    expect(cut.text).not.toMatch(/NO CABEN/);
+    expect(cut.data.countertops[0]).toMatchObject({ name: "Mesón de granito 20 mm", meters: 4 });
+    expect(readFileSync(cut.data.html, "utf8")).toContain("<h2>Mesón por metro</h2>");
+    // El mesón de melamina de siempre: sin línea por metro, con sus calados en el despiece.
+    await call("world_add_room", { name: "Otra", width: 4000, depth: 3000 });
+    await call("world_add_fixture", { roomId: "otra", fixture: "lavaplatos", wall: "north", offset: 1200 });
+    const mel = await call("world_kitchen", { roomId: "otra", wall: "north", countertop: { material: "melamine" }, apply: true });
+    expect(mel.data.plan.modules[0].params.countertop).toEqual({ span: 4000, cutouts: [{ kind: "sink", x: 820, y: 50, width: 760, depth: 440 }] });
+    expect((await call("world_cutplan", { itemIds: [mel.data.itemIds[0]] })).text).toContain("Calados: Bajo 1 · Mesón corrido: Calado del lavaplatos 760 x 440, a 50 del frente y a 820 de la izquierda");
+    // Más ancho, el calado del lavaplatos quedaría sobre su costado: se quita, y la respuesta lo dice.
+    const wider = await call("world_update_item", { itemId: mel.data.itemIds[0], width: 900 });
+    expect(wider.isError, wider.text).toBeFalsy();
+    expect(wider.text.split("\n")[0]).toBe("Bajo 1: 900 x 900 x 600 mm, en el muro norte, de 0 a 900. Quité el calado del lavaplatos: ya no cabe en el mesón.");
+    expect(wider.data.item.params.countertop).toEqual({ span: 4000 });
     await client.close();
   });
 });

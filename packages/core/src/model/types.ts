@@ -1,7 +1,8 @@
 import type { Millimeters } from "./units.js";
 
 /** Tipos de material que Handy conoce. */
-export type MaterialKind = "board" | "edgeband" | "hardware" | "other";
+/** `countertop`: mesón que se compra por metro lineal y lo corta la tienda (postformado, granito, cuarzo). No sale de un tablero. */
+export type MaterialKind = "board" | "edgeband" | "hardware" | "countertop" | "other";
 
 export interface Material {
   id: string;
@@ -15,6 +16,22 @@ export interface Material {
   finish?: string;
   /** Referencia a textura (ruta o URL) para el visor 3D. */
   texture?: string;
+  /** Solo mesones por metro: el largo más grande de una pieza y el fondo más grande que vende la tienda. */
+  linear?: { maxLength: Millimeters; maxDepth: Millimeters };
+}
+
+/**
+ * Calado de un mesón o de una cubierta: el hueco del lavaplatos o de la estufa de empotrar.
+ * Se mide en la pieza: `x` a lo largo, desde su punta izquierda (mirándola desde el frente), e `y` hacia atrás, desde su canto del frente.
+ * `width` va a lo largo de la pieza y `depth` hacia atrás. Las esquinas llevan radio `radius`, para que la caladora gire.
+ */
+export interface Cutout {
+  kind: "sink" | "cooktop";
+  x: Millimeters;
+  y: Millimeters;
+  width: Millimeters;
+  depth: Millimeters;
+  radius?: Millimeters;
 }
 
 /** Qué cantos llevan tapacanto. Se nombran mirando la cara de la pieza. */
@@ -66,6 +83,8 @@ export interface Panel {
   cornerRadius?: Millimeters;
   /** Cuáles se redondean: las dos del frente (mueble contra un muro) o las cuatro (mueble suelto). */
   roundedCorners?: "front" | "all";
+  /** Huecos de la pieza: el del lavaplatos y el de la estufa de empotrar. Solo en mesones y cubiertas. */
+  cutouts?: Cutout[];
 }
 
 export interface HardwareItem {
