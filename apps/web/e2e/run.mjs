@@ -2033,6 +2033,206 @@ test("herramientas Ventana y Paso con el teclado; Esc vuelve a Seleccionar; en 3
   assert.equal(await tool(h), "select");
 });
 
+// ---------- Recintos: recortes, muros interiores y trasladar habitaciones ----------
+
+const WALLS150 = { north: 150, east: 150, south: 150, west: 150 };
+/** Deja en el mundo solo estas habitaciones (y estos muebles) y espera a que el visor las cargue. */
+async function onlyRooms(h, app, rooms, items = []) {
+  const w = app.readWorld();
+  w.rooms = rooms; w.items = items;
+  app.writeWorld(w);
+  await h.page.waitForFunction((n) => { const w = window.__handy.getWorld(); return w.rooms.length === n.length && w.rooms.every((r, i) => r.id === n[i]); }, rooms.map((r) => r.id), { timeout: 8000 });
+  await h.page.click("#tab-espacios");
+  await h.page.click("#frame");
+  await h.page.waitForTimeout(200);
+}
+const sala5x4 = (extra = {}) => ({ id: "sala", name: "Sala", origin: [0, 0], width: 5000, depth: 4000, height: 2400, wallThickness: { ...WALLS150 }, openings: [], ...extra });
+
+test("herramienta Recorte: en la esquina noreste de una habitación de 5 x 4 hace una L; lejos de los muros se ve rojo y no crea nada; Deshacer lo quita", async ({ h, app }) => {
+  await onlyRooms(h, app, [sala5x4()]);
+  await h.page.click('#plan-draw [data-tool="cutout"]');
+  assert.equal(await tool(h), "cutout");
+  assert.match(await h.page.getAttribute("#plan", "class"), /tool-cutout/);
+  // Lejos de los muros: rojo con el motivo, y al soltar no se crea nada.
+  await dragPlan(h, [1500, 1500], [2500, 2500], async () => {
+    assert.equal((await ghost(h)).problem, "Un recorte va pegado a un muro. Para una columna suelta, dilo con palabras.");
+    assert.equal(await h.page.locator("#plan #plan-ghost.plan-bad").count(), 1);
+    assert.match(await h.page.textContent("#plan-live"), /^Un recorte va pegado a un muro/);
+  });
+  assert.equal(app.readWorld().rooms[0].blocks, undefined);
+  // De (3000, 1500) a la esquina noreste (el imán la toma a 15 mm de los muros): 2000 x 1500, y dice que queda en L.
+  await dragPlan(h, [3000, 1500], [4985, 15], async () => {
+    const g = await ghost(h);
+    assert.deepEqual([g.rect, g.problem, g.shape], [{ x: 3000, z: 0, width: 2000, depth: 1500 }, undefined, "L"]);
+    assert.equal(await h.page.textContent("#plan-live"), "Recorte 2.000 x 1.500 · queda en L");
+  });
+  assert.deepEqual(app.readWorld().rooms[0].blocks, [{ id: "recorte", name: "Recorte", x: 3000, z: 0, width: 2000, depth: 1500 }]);
+  assert.deepEqual(await h.selection(), { kind: "block", roomId: "sala", blockId: "recorte" });
+  assert.match(await h.page.textContent("#toast"), /Recorte de 2\.000 x 1\.500 mm en Sala, a 3\.000 del muro oeste y 0 del muro norte\. Sala queda en L\./);
+  // El plano dibuja el piso con el contorno en L, y las cotas de las dos caras del recorte.
+  const svg = await planText(h);
+  assert.match(svg, /data-shape="L"/);
+  assert.match(svg, /<path d="M0 0L3000 0L3000 1500L5000 1500L5000 4000L0 4000Z">/);
+  assert.equal((svg.match(/data-block="recorte"/g) ?? []).length, 2);
+  assert.equal(await tool(h), "cutout");
+  // Deshacer lo quita: una sola entrada.
+  await h.page.click("#undo");
+  await h.page.waitForTimeout(300);
+  assert.equal(app.readWorld().rooms[0].blocks, undefined);
+  assert.doesNotMatch(await planText(h), /data-shape=/);
+});
+
+test("editar recortes en el plano: se arrastra a lo largo de su muro, un tirador lo estira, contra una puerta se queda en lo último que cabe y Esc cancela", async ({ h, app }) => {
+  // Puerta en el muro norte de x 3500 a 4300; recorte pegado al muro norte de x 1000 a 2500, 1000 de fondo.
+  await onlyRooms(h, app, [sala5x4({ openings: [{ id: "door-north", wall: "north", type: "door", offset: 3500, width: 800, height: 2050, sill: 0 }], blocks: [{ id: "recorte", name: "Recorte", x: 1000, z: 0, width: 1500, depth: 1000 }] })]);
+  await h.page.evaluate("window.__handy.select({ kind: 'block', roomId: 'sala', blockId: 'recorte' })");
+  await h.page.waitForTimeout(150);
+  // Tiene tiradores en los lados que no tocan un muro: oeste, este y sur.
+  assert.equal(await h.page.locator("#plan-handles [data-handle]").count(), 3);
+  // Arrastrarlo 500 al este y 400 al sur: no se despega del muro norte, solo corre a lo largo.
+  await dragPlan(h, [1750, 500], [2250, 900]);
+  let b = app.readWorld().rooms[0].blocks[0];
+  assert.deepEqual([b.x, b.z, b.width, b.depth], [1500, 0, 1500, 1000]);
+  assert.match(await h.page.textContent("#toast"), /^Recorte: 1\.500 x 1\.000 mm, a 1\.500 del muro oeste y 0 del muro norte\. Sala queda en U\./);
+  // El tirador sur lo estira hasta z 1500.
+  const s = await h.page.evaluate("window.__handy.handlePoint('south')");
+  const to = await h.page.evaluate("window.__handy.planPoint(2250, 1500)");
+  await h.page.mouse.move(s.x, s.y); await h.page.mouse.down();
+  for (let i = 1; i <= 8; i++) await h.page.mouse.move(s.x, s.y + ((to.y - s.y) * i) / 8);
+  await h.page.waitForTimeout(150);
+  assert.match(await h.page.textContent("#plan-live"), /^Recorte 1\.500 x 1\.500/);
+  await h.page.mouse.up(); await h.page.waitForTimeout(400);
+  b = app.readWorld().rooms[0].blocks[0];
+  assert.deepEqual([b.x, b.z, b.width, b.depth], [1500, 0, 1500, 1500]);
+  // Hacia la puerta: se queda en lo último que cabe, pegado a ella (x 2000: su lado este en 3500), y dice por qué.
+  await dragPlan(h, [2250, 700], [4250, 700], async () => {
+    assert.match(await h.page.textContent("#plan-live"), /taparía la puerta del muro norte/);
+    assert.equal(await h.page.locator("#plan #plan-ghost.plan-bad").count(), 1);
+  });
+  b = app.readWorld().rooms[0].blocks[0];
+  assert.deepEqual([b.x, b.z], [2000, 0]);
+  assert.match(await h.page.textContent("#toast"), /Recorte taparía la puerta del muro norte\./);
+  // Esc durante un arrastre: queda como estaba.
+  const before = JSON.stringify(app.readWorld().rooms);
+  const a = await h.page.evaluate("window.__handy.planPoint(2750, 700)"), c = await h.page.evaluate("window.__handy.planPoint(2000, 700)");
+  await h.page.mouse.move(a.x, a.y); await h.page.mouse.down();
+  for (let i = 1; i <= 6; i++) await h.page.mouse.move(a.x + ((c.x - a.x) * i) / 6, a.y);
+  await h.page.waitForTimeout(150);
+  assert.equal((await h.world()).rooms[0].blocks[0].x, 1250);
+  await h.page.keyboard.press("Escape");
+  await h.page.mouse.up(); await h.page.waitForTimeout(300);
+  assert.equal((await h.world()).rooms[0].blocks[0].x, 2000);
+  assert.equal(JSON.stringify(app.readWorld().rooms), before);
+  // Cada arrastre es una entrada de Deshacer: tres veces y vuelve al principio.
+  for (let i = 0; i < 3; i++) { await h.page.click("#undo"); await h.page.waitForTimeout(250); }
+  b = app.readWorld().rooms[0].blocks[0];
+  assert.deepEqual([b.x, b.z, b.width, b.depth], [1000, 0, 1500, 1000]);
+});
+
+test("herramienta Muro: un tabique vertical de 2 m desde el muro norte crea un macizo de 100 de grosor, el piso libre baja y Deshacer lo quita", async ({ h, app }) => {
+  await onlyRooms(h, app, [sala5x4()]);
+  assert.match(await planText(h), /Sala · 20,00 m²/);
+  await h.page.keyboard.press("m");
+  assert.equal(await tool(h), "wall");
+  // Desde 20 mm del muro norte (el imán lo pega a él) hasta z 2000, en x 1550: de x 1500 a 1600.
+  await dragPlan(h, [1550, 20], [1552, 2000], async () => {
+    const g = await ghost(h);
+    assert.deepEqual([g.rect, g.problem, g.splits], [{ x: 1500, z: 0, width: 100, depth: 2000 }, undefined, false]);
+    assert.equal(await h.page.textContent("#plan-live"), "Muro 2.000 · 1.500 del muro oeste · 3.400 del muro este");
+  });
+  assert.deepEqual(app.readWorld().rooms[0].blocks, [{ id: "muro-interior", name: "Muro interior", x: 1500, z: 0, width: 100, depth: 2000, kind: "wall" }]);
+  assert.deepEqual(await h.selection(), { kind: "block", roomId: "sala", blockId: "muro-interior" });
+  const svg = await planText(h);
+  assert.match(svg, /Sala · 19,80 m²/);
+  assert.match(svg, /class="plan-block plan-partition plan-selected"/);
+  // Más corto que 300: rojo.
+  await dragPlan(h, [3000, 2000], [3200, 2010], async () => { assert.match((await ghost(h)).problem, /al menos 300 mm de largo/); });
+  assert.equal(app.readWorld().rooms[0].blocks.length, 1);
+  await h.page.click("#undo");
+  await h.page.waitForTimeout(300);
+  assert.equal(app.readWorld().rooms[0].blocks, undefined);
+  assert.match(await planText(h), /Sala · 20,00 m²/);
+});
+
+test("trasladar una habitación: arrastrar la suelta la mueve con sus muebles, las flechas 10 mm, la pegada se queda a lo largo y lo dice, y Deshacer la devuelve", async ({ h, app }) => {
+  const bano = { id: "bano", name: "Baño", origin: [5150, 0], width: 1500, depth: 2200, height: 2400, wallThickness: { ...WALLS150, west: 0 }, openings: [] };
+  const estudio = { id: "estudio", name: "Estudio", origin: [8000, 0], width: 3000, depth: 3000, height: 2400, wallThickness: { ...WALLS150 }, openings: [] };
+  const mesa = { id: "mesa", name: "Mesa", roomId: "estudio", kind: "cabinet", params: { width: 800, height: 750, depth: 500 }, wall: "north", offset: 200, elevation: 0 };
+  await onlyRooms(h, app, [sala5x4(), bano, estudio], [mesa]);
+  await h.page.evaluate("window.__handy.select({ kind: 'room', roomId: 'estudio' })");
+  await h.page.waitForTimeout(150);
+  await dragPlan(h, [9500, 2000], [10500, 2003], async () => {
+    assert.equal(await h.page.textContent("#plan-live"), "Estudio · 1.000 al este");
+    assert.equal(await h.page.locator("#plan #plan-ghost .plan-was").count(), 1);
+  });
+  let w = app.readWorld();
+  assert.deepEqual(w.rooms[2].origin, [9000, 0]);
+  // El mueble se mide desde su habitación: va con ella sin cambiar.
+  assert.deepEqual([w.items[0].wall, w.items[0].offset], ["north", 200]);
+  assert.deepEqual((await h.page.evaluate("window.__handy.itemBoxes()")).mesa, [9200, 0, 10000, 500]);
+  assert.equal(await h.page.textContent("#toast"), "Estudio se movió 1000 mm al este.");
+  // Flechas: 10 mm.
+  await h.page.keyboard.press("ArrowRight");
+  await h.page.waitForTimeout(300);
+  assert.deepEqual(app.readWorld().rooms[2].origin, [9010, 0]);
+  // El Baño se apoya en el muro este de la Sala: arrastrado en diagonal, no se despega; se queda a lo largo del muro y lo dice.
+  await h.page.evaluate("window.__handy.select({ kind: 'room', roomId: 'bano' })");
+  await h.page.waitForTimeout(150);
+  await dragPlan(h, [5900, 1000], [6400, 1300], async () => {
+    assert.match(await h.page.textContent("#plan-live"), /^Baño · 300 al sur · Baño comparte su muro oeste con Sala/);
+  });
+  assert.deepEqual(app.readWorld().rooms[1].origin, [5150, 300]);
+  assert.match(await h.page.textContent("#toast"), /^Baño se movió 300 mm al sur\. Baño comparte su muro oeste con Sala\. Para moverla sola, tiene que seguir pegada/);
+  // Deshacer tres veces: todo donde estaba.
+  for (let i = 0; i < 3; i++) { await h.page.click("#undo"); await h.page.waitForTimeout(250); }
+  w = app.readWorld();
+  assert.deepEqual(w.rooms.map((r) => r.origin), [[0, 0], [5150, 0], [8000, 0]]);
+});
+
+test("tiradores y reglas al editar: miden lo mismo con la rueda, un muro interior estirado de muro a muro avisa que parte la habitación y un recorte del Baño no tapa la puerta de la Sala", async ({ h, app }) => {
+  const muro = { id: "muro-interior", name: "Muro interior", x: 3500, z: 0, width: 100, depth: 2000, kind: "wall" };
+  await onlyRooms(h, app, [sala5x4({ blocks: [{ id: "columna", name: "Columna", x: 2000, z: 2000, width: 300, depth: 300 }, muro] })]);
+  await h.page.evaluate("window.__handy.select({ kind: 'block', roomId: 'sala', blockId: 'columna' })");
+  await h.page.waitForTimeout(150);
+  const handlePx = () => h.page.evaluate(() => document.querySelector('#plan-handles [data-handle="east"]').getBoundingClientRect().width);
+  const first = await handlePx();
+  assert.ok(first > 7 && first < 11, `tirador de ${first} px`);
+  // Con la rueda, hacia adentro y hacia afuera: el tirador sigue de unos 9 px.
+  const c = await h.page.evaluate("window.__handy.planPoint(2150, 2150)");
+  await h.page.mouse.move(c.x, c.y);
+  for (let i = 0; i < 12; i++) { await h.page.mouse.wheel(0, -100); await h.page.waitForTimeout(20); }
+  await h.page.waitForTimeout(150);
+  assert.ok(Math.abs((await handlePx()) - first) < 1, `al acercar, ${await handlePx()} px`);
+  for (let i = 0; i < 30; i++) { await h.page.mouse.wheel(0, 100); await h.page.waitForTimeout(20); }
+  await h.page.waitForTimeout(150);
+  assert.ok(Math.abs((await handlePx()) - first) < 1, `al alejar, ${await handlePx()} px`);
+  await h.page.click("#frame");
+  await h.page.waitForTimeout(200);
+  // El muro interior, estirado con su tirador sur hasta el muro sur: llega de muro a muro y el aviso lo dice.
+  await h.page.evaluate("window.__handy.select({ kind: 'block', roomId: 'sala', blockId: 'muro-interior' })");
+  await h.page.waitForTimeout(150);
+  const s = await h.page.evaluate("window.__handy.handlePoint('south')"), to = await h.page.evaluate("window.__handy.planPoint(3550, 3990)");
+  await h.page.mouse.move(s.x, s.y); await h.page.mouse.down();
+  for (let i = 1; i <= 10; i++) await h.page.mouse.move(s.x, s.y + ((to.y - s.y) * i) / 10);
+  await h.page.waitForTimeout(150);
+  await h.page.mouse.up(); await h.page.waitForTimeout(400);
+  assert.deepEqual(app.readWorld().rooms[0].blocks[1], { ...muro, depth: 4000 });
+  assert.match(await h.page.textContent("#toast"), /^Muro interior: 100 x 4\.000 mm, a 3\.500 del muro oeste y 0 del muro norte\. Este muro parte Sala en dos\./);
+  // El Baño se apoya en el muro este de la Sala; la puerta de la Sala le da en z 500…1300 de su muro oeste. Su recorte, arrastrado al
+  // norte por ese muro, se queda en lo último que cabe (z 1300), en rojo y con el motivo.
+  const bano = { id: "bano", name: "Baño", origin: [5150, 0], width: 1500, depth: 2200, height: 2400, wallThickness: { ...WALLS150, west: 0 }, openings: [], blocks: [{ id: "recorte", name: "Recorte", x: 0, z: 1500, width: 600, depth: 500 }] };
+  await onlyRooms(h, app, [sala5x4({ openings: [{ id: "door-east", wall: "east", type: "door", offset: 500, width: 800, height: 2050, sill: 0 }] }), bano]);
+  await h.page.evaluate("window.__handy.select({ kind: 'block', roomId: 'bano', blockId: 'recorte' })");
+  await h.page.waitForTimeout(150);
+  await dragPlan(h, [5450, 1750], [5450, 650], async () => {
+    assert.match(await h.page.textContent("#plan-live"), /taparía la puerta del muro oeste \(es de Sala\)/);
+    assert.equal(await h.page.locator("#plan #plan-ghost.plan-bad").count(), 1);
+  });
+  const r = app.readWorld().rooms[1].blocks[0];
+  assert.deepEqual([r.x, r.z, r.width, r.depth], [0, 1300, 600, 500]);
+  assert.match(await h.page.textContent("#toast"), /Recorte taparía la puerta del muro oeste \(es de Sala\)\./);
+});
+
 // ---------------------------------------------------------------------------
 
 let failed = 0;

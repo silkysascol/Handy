@@ -704,4 +704,51 @@ describe("Handy MCP server", () => {
     expect((await call("world_plan")).text).toContain("Estudio: 1,85 x 1,65 m por dentro, 3,05 m² libres, perímetro 7,00 m; sin puertas, ventanas ni pasos; da al norte con Baño por el muro norte y al oeste con Cocina por el muro oeste.");
     await client.close();
   });
+  it("recintos: la IA recorta una L, pone un muro interior y traslada habitaciones, sola o con sus vecinas", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "handy-"));
+    const store = new WorldStore(join(dir, "casa.world.json"));
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = createHandyServer(undefined, store);
+    await server.connect(serverT);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientT);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { text: (r.content as Array<{ text: string }>)[0].text, isError: r.isError, data: r.structuredContent as Record<string, any> };
+    };
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(expect.arrayContaining(["world_add_cutout", "world_add_inner_wall", "world_move_room"]));
+    await call("world_create", { name: "Casa" });
+    await call("world_add_room", { name: "Sala", width: 5000, depth: 4000 });
+    await call("world_add_room", { name: "Baño", width: 1500, depth: 2200, attachTo: "sala", side: "east" });
+    await call("world_add_opening", { roomId: "sala", wall: "east", type: "door", offset: 500, width: 800, height: 2050 });
+
+    // La esquina noreste tapa la puerta: se pregunta primero y no se crea.
+    expect((await call("world_add_cutout", { roomId: "sala", x: 3000, z: 0, width: 2000, depth: 1500, check: true })).text).toBe("No se puede: El recorte taparía la puerta del muro este. Muévela o quítala primero.");
+    const bad = await call("world_add_cutout", { roomId: "sala", x: 3000, z: 0, width: 2000, depth: 1500 });
+    expect([bad.isError, bad.text]).toEqual([true, "El recorte taparía la puerta del muro este. Muévela o quítala primero."]);
+    // A la IA se le dice qué herramienta o qué parámetro usar, no "dilo con palabras".
+    expect((await call("world_add_cutout", { roomId: "sala", x: 1000, z: 1000, width: 500, depth: 500 })).text).toBe("Un recorte va pegado a un muro. Para una columna suelta usa world_add_block.");
+    expect((await call("world_add_cutout", { roomId: "sala", x: 1000, z: 1000, width: 500, depth: 500, check: true })).text).toBe("No se puede: Un recorte va pegado a un muro. Para una columna suelta usa world_add_block.");
+    const l = await call("world_add_cutout", { roomId: "sala", x: 0, z: 0, width: 2000, depth: 1500 });
+    expect(l.text).toBe("Recorte (id: recorte) de 2000 x 1500 mm en Sala, a 0 mm del muro oeste y 0 mm del muro norte. Sala queda en L, con 17.00 m² libres y un contorno de 6 vértices.");
+    expect(l.data.outline).toMatchObject({ area: 17_000_000, perimeter: 18000, pieces: 1 });
+    expect((await call("world_plan")).text).toContain("Sala: en L, 5,00 x 4,00 m por fuera del recorte, 17,00 m² libres, perímetro 18,00 m");
+
+    // Muro interior de muro a muro: se crea y avisa que parte la habitación.
+    const wall = await call("world_add_inner_wall", { roomId: "sala", x: 3000, z: 1500, length: 2500, along: "z" });
+    expect(wall.text).toBe("Muro interior (id: muro-interior) de 2500 mm de largo y 100 de grosor en Sala, x 3000–3100, z 1500–4000. Piso libre: 16.75 m².");
+    expect((await call("world_add_inner_wall", { roomId: "sala", x: 3000, z: 1000, length: 200, along: "x", check: true })).text).toBe("No se puede: Un muro interior mide al menos 300 mm de largo; este mediría 200.");
+    expect((await call("world_command", { roomId: "sala", blockId: "muro-interior", text: "grosor 15 cm" })).text).toContain("2500 mm de largo y 150 de grosor");
+
+    // Trasladar: el Baño solo a lo largo de su muro compartido; con sus vecinas, las dos juntas.
+    const off = await call("world_move_room", { roomId: "bano", dx: 500 });
+    expect([off.isError, off.text]).toEqual([true, 'Baño comparte su muro oeste con Sala. Para moverla sola, tiene que seguir pegada: puedes correrla a lo largo de ese muro hasta 500 mm al sur o 150 mm al norte, o usa withNeighbors: true.']);
+    const still = await call("world_move_room", { roomId: "sala", dx: 0, dz: 0 });
+    expect([still.isError, still.text]).toEqual([undefined, "Sala no se movió: dx y dz son 0."]);
+    expect((await call("world_move_room", { roomId: "bano", dz: 300 })).text).toBe("Baño se movió 300 mm al sur.");
+    const both = await call("world_move_room", { roomId: "bano", dx: 1000, withNeighbors: true });
+    expect(both.text).toBe("Toda la casa se movió 1000 mm al este.");
+    expect(both.data.rooms).toEqual([{ id: "sala", origin: [1000, 0] }, { id: "bano", origin: [6150, 300] }]);
+    await client.close();
+  });
 });

@@ -69,6 +69,11 @@ export interface Block {
   depth: Millimeters;
   /** Alto. Si falta, llega hasta el techo. */
   height?: Millimeters;
+  /**
+   * "wall": un muro interior suelto (un tabique) dentro de la habitación. Se dibuja y estorba igual que un macizo, pero no
+   * cambia la forma del recinto y se describe como muro. Sin valor, el macizo de siempre.
+   */
+  kind?: "wall";
 }
 
 export type PointKind = "outlet" | "switch" | "data" | "light" | "water" | "drain" | "gas";
@@ -749,14 +754,14 @@ function assertBlock(room: Room, b: Block, others: Block[]): void {
   if (problem) throw new Error(problem);
 }
 
-export interface BlockInput { name?: string; x: Millimeters; z: Millimeters; width: Millimeters; depth: Millimeters; height?: Millimeters }
+export interface BlockInput { name?: string; x: Millimeters; z: Millimeters; width: Millimeters; depth: Millimeters; height?: Millimeters; /** "wall": muro interior suelto. */ kind?: "wall" }
 
 /** Agrega una columna, un buitrón o una esquina cerrada a una habitación. */
 export function addBlock(world: World, roomId: string, input: BlockInput): Block {
   const room = getRoom(world, roomId);
   const name = input.name ?? "Columna";
   const blocks = room.blocks ?? [];
-  const block: Block = { id: uniqueId(slug(name), blocks.map((b) => b.id)), name, x: Math.round(input.x), z: Math.round(input.z), width: Math.round(input.width), depth: Math.round(input.depth), ...(input.height && input.height < room.height ? { height: Math.round(input.height) } : {}) };
+  const block: Block = { id: uniqueId(slug(name), blocks.map((b) => b.id)), name, x: Math.round(input.x), z: Math.round(input.z), width: Math.round(input.width), depth: Math.round(input.depth), ...(input.height && input.height < room.height ? { height: Math.round(input.height) } : {}), ...(input.kind === "wall" ? { kind: "wall" as const } : {}) };
   assertBlock(room, block, blocks);
   room.blocks = [...blocks, block];
   return block;
@@ -772,6 +777,12 @@ export function updateBlock(world: World, roomId: string, blockId: string, patch
   if (height === null || (height !== undefined && height >= room.height)) delete next.height;
   else if (height !== undefined) next.height = Math.round(height);
   assertBlock(room, next, room.blocks!.filter((b) => b.id !== blockId));
+  // Un muro interior sigue sus reglas: al menos 300 de largo y sin tapar la puerta de la vecina.
+  if (next.kind === "wall") {
+    if (innerWallLength(next) < 300) throw new Error(`Un muro interior mide al menos 300 mm de largo; este mediría ${innerWallLength(next)}.`);
+    const covered = coveredNeighborOpening(world, room, next);
+    if (covered) throw new Error(`${next.name} taparía ${OPENING_WORD(covered.o)} del ${WALL_NAMES[covered.wall]} (es de ${getRoom(world, covered.o.ownerRoomId).name}). Muévela o quítala primero.`);
+  }
   Object.assign(block, next);
   if (next.height === undefined) delete block.height;
   return block;
@@ -787,6 +798,247 @@ export function removeBlock(world: World, roomId: string, blockId: string): bool
 
 /** Área de piso libre: el rectángulo menos lo que ocupan los macizos. */
 export const roomArea = (room: Pick<Room, "width" | "depth" | "blocks">): number => room.width * room.depth - (room.blocks ?? []).reduce((a, b) => a + b.width * b.depth, 0);
+
+// ---------- Forma del recinto: recortes y contorno ----------
+
+export type RoomShape = "rectangular" | "L" | "T" | "U" | "otra";
+
+const SIDES4: WallSide[] = ["north", "east", "south", "west"];
+
+/** Los muros de la habitación que toca un macizo (su cara pegada a la cara interior del muro). */
+export function blockWalls(room: Pick<Room, "width" | "depth">, b: Pick<Block, "x" | "z" | "width" | "depth">): WallSide[] {
+  return SIDES4.filter((w) => (w === "north" ? b.z <= 0 : w === "south" ? b.z + b.depth >= room.depth : w === "west" ? b.x <= 0 : b.x + b.width >= room.width));
+}
+
+/** Un recorte: un macizo a toda altura pegado al menos a un muro, que no es un muro interior. Es lo que cambia la forma del recinto. */
+export function isCutout(room: Pick<Room, "width" | "depth" | "height">, b: Block): boolean {
+  return b.kind !== "wall" && (b.height === undefined || b.height >= room.height) && blockWalls(room, b).length > 0;
+}
+
+const NEXT_SIDE: Record<WallSide, WallSide> = { north: "east", east: "south", south: "west", west: "north" };
+/** Dos muros que forman una esquina. */
+const isCorner = (ws: WallSide[]) => ws.length === 2 && (NEXT_SIDE[ws[0]] === ws[1] || NEXT_SIDE[ws[1]] === ws[0]);
+
+/**
+ * La forma del recinto según sus recortes (las columnas sueltas, los muros bajos y los muros interiores no cuentan):
+ * sin recortes, rectangular; uno en una esquina, L; uno en un solo muro sin tocar las esquinas, U; dos en las dos esquinas de un
+ * mismo muro, T. Cualquier otra combinación con recortes: "otra".
+ */
+export function roomShape(room: Pick<Room, "width" | "depth" | "height" | "blocks">): RoomShape {
+  const cuts = (room.blocks ?? []).filter((b) => isCutout(room, b)).map((b) => blockWalls(room, b));
+  if (!cuts.length) return "rectangular";
+  if (cuts.length === 1) return isCorner(cuts[0]) ? "L" : cuts[0].length === 1 ? "U" : "otra";
+  if (cuts.length === 2 && isCorner(cuts[0]) && isCorner(cuts[1])) {
+    const shared = cuts[0].filter((w) => cuts[1].includes(w));
+    // Las dos esquinas de un mismo muro: comparten ese muro y los otros dos son opuestos. Entre los dos queda piso pegado a ese muro
+    // (si se tocan, el recinto no es una T: es un rectángulo más chico o una L escalonada).
+    const [a, c] = (room.blocks ?? []).filter((b) => isCutout(room, b));
+    const alongX = shared[0] === "north" || shared[0] === "south";
+    const [p, q] = alongX ? (a.x < c.x ? [a, c] : [c, a]) : a.z < c.z ? [a, c] : [c, a];
+    if (shared.length === 1 && (alongX ? p.x + p.width < q.x : p.z + p.depth < q.z)) return "T";
+  }
+  return "otra";
+}
+
+/** Contorno libre de un recinto: polígono ortogonal en coordenadas de la casa, en sentido horario visto con el norte arriba. */
+export interface RoomOutline {
+  points: [Millimeters, Millimeters][];
+  /** Área encerrada por el contorno, en mm² (las columnas sueltas no se descuentan: son huecos dentro). */
+  area: number;
+  perimeter: Millimeters;
+  /** Pedazos en que los macizos pegados a los muros parten la habitación: 1 si no la parten. */
+  pieces: number;
+  /** Si la parten, lo dice: el contorno es el del pedazo mayor. */
+  note?: string;
+}
+
+/**
+ * Los pedazos del piso que dejan los macizos pegados al borde (directamente o por otro macizo), del mayor al menor. Cada uno es un
+ * polígono ortogonal en coordenadas de la habitación. Los macizos sueltos son huecos dentro de un pedazo y no cuentan.
+ */
+export function outlinePieces(room: Pick<Room, "width" | "depth" | "blocks">): { points: [number, number][]; area: number; perimeter: number; cells: { x0: number; z0: number; x1: number; z1: number }[] }[] {
+  const W = room.width, D = room.depth, blocks = room.blocks ?? [];
+  const cut = (vals: number[], max: number) => [...new Set([0, max, ...vals.map((v) => Math.min(max, Math.max(0, v)))])].sort((a, b) => a - b);
+  const xs = cut(blocks.flatMap((b) => [b.x, b.x + b.width]), W), zs = cut(blocks.flatMap((b) => [b.z, b.z + b.depth]), D);
+  const nx = xs.length - 1, nz = zs.length - 1;
+  const solid = (i: number, j: number) => { const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2; return blocks.some((b) => cx > b.x && cx < b.x + b.width && cz > b.z && cz < b.z + b.depth); };
+  // Los macizos unidos al borde, como en freePerimeter.
+  const outer: boolean[][] = [], queue: [number, number][] = [];
+  for (let i = 0; i < nx; i++) { outer.push([]); for (let j = 0; j < nz; j++) outer[i].push(false); }
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) if ((i === 0 || j === 0 || i === nx - 1 || j === nz - 1) && solid(i, j)) { outer[i][j] = true; queue.push([i, j]); }
+  while (queue.length) {
+    const [i, j] = queue.pop()!;
+    for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a >= 0 && b >= 0 && a < nx && b < nz && !outer[a][b] && solid(a, b)) { outer[a][b] = true; queue.push([a, b]); }
+  }
+  // Pedazos: lo que no es macizo del borde, unido por sus lados.
+  const comp: number[][] = outer.map((col) => col.map(() => -1));
+  const pieces: { points: [number, number][]; area: number; perimeter: number; cells: { x0: number; z0: number; x1: number; z1: number }[] }[] = [];
+  for (let i0 = 0; i0 < nx; i0++) for (let j0 = 0; j0 < nz; j0++) {
+    if (outer[i0][j0] || comp[i0][j0] >= 0) continue;
+    const id = pieces.length, cells: [number, number][] = [[i0, j0]];
+    comp[i0][j0] = id;
+    for (let k = 0; k < cells.length; k++) {
+      const [i, j] = cells[k];
+      for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) if (a >= 0 && b >= 0 && a < nx && b < nz && !outer[a][b] && comp[a][b] < 0) { comp[a][b] = id; cells.push([a, b]); }
+    }
+    // El borde: lados de celda que dan a un macizo del borde o afuera, con el piso a la derecha al recorrerlos (horario con el norte arriba).
+    const next = new Map<string, [number, number]>(), key = (x: number, z: number) => `${x},${z}`;
+    let area = 0, perimeter = 0;
+    const inside = (a: number, b: number) => a >= 0 && b >= 0 && a < nx && b < nz && comp[a][b] === id;
+    for (const [i, j] of cells) {
+      const x0 = xs[i], x1 = xs[i + 1], z0 = zs[j], z1 = zs[j + 1];
+      area += (x1 - x0) * (z1 - z0);
+      if (!inside(i, j - 1)) { next.set(key(x0, z0), [x1, z0]); perimeter += x1 - x0; }
+      if (!inside(i + 1, j)) { next.set(key(x1, z0), [x1, z1]); perimeter += z1 - z0; }
+      if (!inside(i, j + 1)) { next.set(key(x1, z1), [x0, z1]); perimeter += x1 - x0; }
+      if (!inside(i - 1, j)) { next.set(key(x0, z1), [x0, z0]); perimeter += z1 - z0; }
+    }
+    // Arranca en el vértice de más al norte y, entre esos, el de más al oeste: de ahí el borde sale hacia el este.
+    const start = [...next.keys()].map((k) => k.split(",").map(Number) as [number, number]).sort((a, b) => a[1] - b[1] || a[0] - b[0])[0];
+    const loop: [number, number][] = [start];
+    for (let p = next.get(key(...start)); p && !(p[0] === start[0] && p[1] === start[1]) && loop.length <= next.size; p = next.get(key(...p))) loop.push(p);
+    // Sin vértices en medio de un lado recto.
+    const points = loop.filter((p, k) => { const a = loop[(k + loop.length - 1) % loop.length], b = loop[(k + 1) % loop.length]; return !((a[0] === p[0] && p[0] === b[0]) || (a[1] === p[1] && p[1] === b[1])); });
+    pieces.push({ points, area, perimeter, cells: cells.map(([i, j]) => ({ x0: xs[i], z0: zs[j], x1: xs[i + 1], z1: zs[j + 1] })) });
+  }
+  return pieces.sort((a, b) => b.area - a.area);
+}
+
+/**
+ * El contorno libre del recinto: el rectángulo menos los macizos pegados a los muros (o a otro macizo que lo está), como polígono
+ * ortogonal en coordenadas de la casa, en sentido horario y sin vértices repetidos ni en medio de un lado. Si los macizos parten la
+ * habitación en pedazos, es el del pedazo mayor y `note` lo dice. Su perímetro es el de `freePerimeter` cuando no la parten.
+ */
+export function roomOutline(room: Pick<Room, "name" | "origin" | "width" | "depth" | "blocks">): RoomOutline {
+  const pieces = outlinePieces(room), [ox, oz] = room.origin, p = pieces[0];
+  const out: RoomOutline = { points: p.points.map(([x, z]) => [x + ox, z + oz]), area: p.area, perimeter: p.perimeter, pieces: pieces.length };
+  if (pieces.length > 1) out.note = `${room.name} queda partida en ${pieces.length} pedazos; el contorno es el del más grande.`;
+  return out;
+}
+
+/** "en L", "en U", "en T", "con recortes". */
+export const SHAPE_WORDS: Record<Exclude<RoomShape, "rectangular">, string> = { L: "en L", U: "en U", T: "en T", otra: "con recortes" };
+
+/** Rectángulo de un macizo, en mm desde la esquina interior noroeste de su habitación. */
+export interface BlockRect { x: Millimeters; z: Millimeters; width: Millimeters; depth: Millimeters }
+
+const roundRect = (r: BlockRect): BlockRect => ({ x: Math.round(r.x), z: Math.round(r.z), width: Math.round(r.width), depth: Math.round(r.depth) });
+
+/** La abertura de la vecina, del otro lado de un muro compartido, que un macizo pegado a ese muro taparía. */
+function coveredNeighborOpening(world: World, room: Room, b: Block): { o: EffectiveOpening; wall: WallSide } | undefined {
+  const top = b.height ?? room.height;
+  for (const wall of SIDES4) {
+    const span = blockOnWall(room, b, wall);
+    if (!span) continue;
+    const o = openingsThrough(world, room, wall).find((x) => x.ownerRoomId !== room.id && span[0] < x.offset + x.width && x.offset < span[1] && top > x.sill);
+    if (o) return { o, wall };
+  }
+  return undefined;
+}
+
+/** Un macizo que llega al techo: los muros bajos y los poyos se ven por encima y no parten el piso. */
+const reachesCeiling = (room: Pick<Room, "height">, b: Pick<Block, "height">) => b.height === undefined || b.height >= room.height;
+
+/**
+ * Los pedazos del piso como se dibujan en el plano: solo cuentan los macizos que llegan al techo (recortes, muros interiores, columnas).
+ * Un muro bajo o un poyo no parte el piso. `blocks` reemplaza a los de la habitación.
+ */
+export function floorPieces(room: Pick<Room, "width" | "depth" | "height" | "blocks">, blocks: Block[] = room.blocks ?? []): ReturnType<typeof outlinePieces> {
+  return outlinePieces({ width: room.width, depth: room.depth, blocks: blocks.filter((b) => reachesCeiling(room, b)) });
+}
+
+/** Si poner el macizo `b` parte la habitación en más pedazos de los que tenía con `was` (o sin él). */
+function splitsRoom(room: Room, b: Block, others: Block[], was?: Block): boolean {
+  return floorPieces(room, [...others, b]).length > floorPieces(room, was ? [...others, was] : others).length;
+}
+
+/**
+ * Por qué no se puede poner un recorte (un macizo a toda altura pegado a un muro, que cambia la forma del recinto) en ese rectángulo,
+ * o `undefined` si se puede: las reglas de `blockProblem` (medida, se sale, más del 60 %, encima de otro macizo, tapa una abertura, también
+ * la de la vecina del otro lado), que no toque ningún muro, o que deje la habitación en dos pedazos.
+ */
+export function cutoutProblem(world: World, roomId: string, rect: BlockRect): string | undefined {
+  const room = world.rooms.find((r) => r.id === roomId);
+  if (!room) return `No existe la habitación "${roomId}".`;
+  const b: Block = { id: "recorte-nuevo", name: "El recorte", ...roundRect(rect) };
+  const others = room.blocks ?? [];
+  const inside = b.x >= 0 && b.z >= 0 && b.x + b.width <= room.width && b.z + b.depth <= room.depth;
+  if (b.width >= 50 && b.depth >= 50 && inside && !blockWalls(room, b).length) return "Un recorte va pegado a un muro. Para una columna suelta, dilo con palabras.";
+  const problem = blockProblem(room, b, others);
+  if (problem) return problem.replace(/^No cabe: El recorte/, "No cabe: el recorte");
+  const covered = coveredNeighborOpening(world, room, b);
+  if (covered) return `El recorte taparía ${OPENING_WORD(covered.o)} del ${WALL_NAMES[covered.wall]} (es de ${getRoom(world, covered.o.ownerRoomId).name}). Muévela o quítala primero.`;
+  if (splitsRoom(room, b, others)) return "Ese recorte dejaría la habitación en dos pedazos: dibuja dos habitaciones.";
+  return undefined;
+}
+
+/** Pone un recorte (macizo a toda altura llamado "Recorte") si `cutoutProblem` no dice nada; si no, lanza el motivo y no cambia nada. */
+export function addCutout(world: World, roomId: string, rect: BlockRect, name = "Recorte"): Block {
+  const problem = cutoutProblem(world, roomId, rect);
+  if (problem) throw new Error(problem);
+  return addBlock(world, roomId, { name, ...roundRect(rect) });
+}
+
+/** Un muro interior suelto: su esquina noroeste, su largo, hacia dónde va (x: de oeste a este; z: de norte a sur) y su grosor (100 por defecto). */
+export interface InnerWallInput { x: Millimeters; z: Millimeters; length: Millimeters; along: "x" | "z"; thickness?: Millimeters }
+
+/** El rectángulo que ocupa un muro interior. */
+export function innerWallRect(w: InnerWallInput): BlockRect {
+  const t = Math.round(w.thickness ?? 100), l = Math.round(w.length);
+  return { x: Math.round(w.x), z: Math.round(w.z), width: w.along === "x" ? l : t, depth: w.along === "x" ? t : l };
+}
+
+/**
+ * Por qué no se puede poner un muro interior así, o `undefined` si se puede: más corto que 300 o más delgado que 50, se sale de la
+ * habitación, se monta sobre otro macizo o tapa una puerta o una ventana (de esta habitación o de la vecina, del otro lado del muro).
+ * Partir la habitación en dos sí se puede: `addInnerWall` lo avisa.
+ */
+export function innerWallProblem(world: World, roomId: string, w: InnerWallInput): string | undefined {
+  const room = world.rooms.find((r) => r.id === roomId);
+  if (!room) return `No existe la habitación "${roomId}".`;
+  if (!(w.length >= 300)) return `Un muro interior mide al menos 300 mm de largo; este mediría ${Math.max(0, Math.round(w.length || 0))}.`;
+  if (!((w.thickness ?? 100) >= 50)) return "Un muro interior tiene al menos 50 mm de grosor.";
+  const b: Block = { id: "muro-nuevo", name: "El muro interior", kind: "wall", ...innerWallRect(w) };
+  const problem = blockProblem(room, b, room.blocks ?? []);
+  if (problem) return problem.replace(/^No cabe: El muro interior/, "No cabe: el muro interior");
+  const covered = coveredNeighborOpening(world, room, b);
+  if (covered) return `El muro interior taparía ${OPENING_WORD(covered.o)} del ${WALL_NAMES[covered.wall]} (es de ${getRoom(world, covered.o.ownerRoomId).name}). Muévela o quítala primero.`;
+  return undefined;
+}
+
+/** Pone un muro interior suelto (un macizo delgado a toda altura). `splits` dice si deja la habitación partida en dos. */
+export function addInnerWall(world: World, roomId: string, w: InnerWallInput, name = "Muro interior"): { block: Block; splits: boolean } {
+  const problem = innerWallProblem(world, roomId, w);
+  if (problem) throw new Error(problem);
+  const room = getRoom(world, roomId);
+  const before = floorPieces(room).length;
+  const block = addBlock(world, roomId, { name, kind: "wall", ...innerWallRect(w) });
+  return { block, splits: floorPieces(room).length > before };
+}
+
+/** "Este muro parte Sala en dos. …" */
+export const splitWallNote = (room: Pick<Room, "name">) => `Este muro parte ${room.name} en dos. Si son dos cuartos, conviene dibujarlos como dos habitaciones para que cada uno tenga sus puertas y su piso.`;
+
+/** Largo de un muro interior: su lado mayor. */
+export const innerWallLength = (b: Pick<Block, "width" | "depth">) => Math.max(b.width, b.depth);
+
+/**
+ * Por qué no se puede llevar el macizo `blockId` al rectángulo `rect` (arrastrándolo o estirándolo en el plano), o `undefined` si se puede.
+ * Son las mismas reglas que al crearlo: las de `blockProblem`; que no tape una abertura de la vecina por el muro compartido; un muro
+ * interior, que mida al menos 300 de largo; y lo demás que llega al techo, que no parta la habitación en más pedazos de los que ya tenía.
+ */
+export function blockEditProblem(world: World, roomId: string, blockId: string, rect: BlockRect): string | undefined {
+  const room = getRoom(world, roomId), was = room.blocks?.find((b) => b.id === blockId);
+  if (!was) return `No existe "${blockId}" en ${room.name}.`;
+  const b: Block = { ...was, ...roundRect(rect) }, others = (room.blocks ?? []).filter((k) => k.id !== blockId);
+  if (b.kind === "wall" && innerWallLength(b) < 300) return `Un muro interior mide al menos 300 mm de largo; este mediría ${innerWallLength(b)}.`;
+  const problem = blockProblem(room, b, others);
+  if (problem) return problem;
+  const covered = coveredNeighborOpening(world, room, b);
+  if (covered) return `${b.name} taparía ${OPENING_WORD(covered.o)} del ${WALL_NAMES[covered.wall]} (es de ${getRoom(world, covered.o.ownerRoomId).name}). Muévela o quítala primero.`;
+  if (b.kind !== "wall" && reachesCeiling(room, b) && splitsRoom(room, b, others, was)) return "Ese recorte dejaría la habitación en dos pedazos: dibuja dos habitaciones.";
+  return undefined;
+}
 
 /** Giro alrededor de Y que lleva el frente del mueble hacia el interior de la habitación. */
 export const WALL_ROTATION: Record<WallSide, 0 | 90 | 180 | 270> = { north: 0, west: 90, south: 180, east: 270 };
@@ -1303,6 +1555,265 @@ export function describeWallMove(m: WallMove): string {
   return `${name} corrido ${Math.abs(m.delta)} mm hacia ${m.delta > 0 ? "afuera" : "adentro"}: ${size(m.room)}${m.neighbor ? `; ${size(m.neighbor.room)}` : ""}.`;
 }
 
+// ---------- Trasladar una habitación entera ----------
+
+export interface RoomMoveOptions {
+  /** Mueve también todas las habitaciones unidas a ella por muros compartidos (y las unidas a esas). */
+  withNeighbors?: boolean;
+  /** Mueve toda la casa. */
+  all?: boolean;
+}
+
+export interface RoomMove {
+  /** Las habitaciones que se movieron, en el orden del mundo. */
+  rooms: Room[];
+  dx: Millimeters;
+  dz: Millimeters;
+  /** Se movió toda la casa. */
+  whole: boolean;
+}
+
+/** Las habitaciones que se mueven: la de `roomId` sola o, con vecinas, todo su grupo unido por muros compartidos. */
+export function roomGroup(world: World, roomId: string, withNeighbors = false, all = false): Room[] {
+  const start = getRoom(world, roomId);
+  if (all) return [...world.rooms];
+  if (!withNeighbors) return [start];
+  const seen = new Set([start.id]), queue = [start];
+  while (queue.length) {
+    const r = queue.pop()!;
+    for (const w of SIDES4) for (const n of wallNeighbors(world, r, w)) if (!seen.has(n.room.id)) { seen.add(n.room.id); queue.push(n.room); }
+  }
+  return world.rooms.filter((r) => seen.has(r.id));
+}
+
+/** Lo que hay que conservar al trasladar habitaciones: cómo se apoyan unas en otras, sus puertas compartidas, y que no se monten. */
+interface RoomFacts {
+  /**
+   * "A:muro:B": A y B se tocan por ese muro y uno de los dos lados mide 0 (uno se apoya en el muro del otro), con lo que sobra o falta
+   * entre sus caras además del grosor del muro (0 si están justas). Para seguir apoyada, eso no puede cambiar.
+   */
+  contacts: Map<string, number>;
+  /** Puertas de una vecina que dan a esta habitación por un muro compartido: "A:muro:B:abertura". */
+  sees: Set<string>;
+  /** Las que quedan a medias: una parte da a la habitación y otra no. */
+  cut: Set<string>;
+  /** Lo que queda sin muro de cada muro de grosor 0. */
+  bare: Map<string, number>;
+  /** Área en que se montan dos huellas con sus muros. */
+  overlap: Map<string, number>;
+}
+
+function roomFacts(world: World): RoomFacts {
+  const f: RoomFacts = { contacts: new Map(), sees: new Set(), cut: new Set(), bare: new Map(), overlap: new Map() };
+  for (const r of world.rooms) for (const w of SIDES4) {
+    const face = wallFace(r, w);
+    for (const n of wallNeighbors(world, r, w)) {
+      // Solo un muro de verdad compartido (uno de los dos lados mide 0) ata a las dos: dos muros propios espalda con espalda se separan.
+      if (r.wallThickness[w] > 0 && n.room.wallThickness[n.wall] > 0) continue;
+      const outward = w === "north" || w === "west" ? -1 : 1;
+      f.contacts.set(`${r.id}:${w}:${n.room.id}`, (wallFace(n.room, n.wall).at - face.at) * outward - r.wallThickness[w] - n.room.wallThickness[n.wall]);
+      const nFace = wallFace(n.room, n.wall), nLen = wallLength(n.room, n.wall), reversed = n.wall === "south" || n.wall === "west";
+      for (const o of n.room.openings) {
+        if (o.wall !== n.wall) continue;
+        const from = reversed ? nFace.from + nLen - o.offset - o.width : nFace.from + o.offset, to = from + o.width;
+        if (Math.min(to, face.to) - Math.max(from, face.from) <= 0) continue;
+        f.sees.add(`${r.id}:${w}:${n.room.id}:${o.id}`);
+        if (from < face.from || to > face.to) f.cut.add(`${r.id}:${w}:${n.room.id}:${o.id}`);
+      }
+    }
+    if (r.wallThickness[w] > 0) continue;
+    const covers: [number, number][] = [];
+    const outward = w === "north" || w === "west" ? -1 : 1;
+    for (const o of world.rooms) {
+      if (o.id === r.id) continue;
+      const t = o.wallThickness[OPPOSITE[w]];
+      if (t <= 0 || Math.abs((wallFace(o, OPPOSITE[w]).at - face.at) * outward - t) > 5) continue;
+      const [x0, z0, x1, z1] = footprint(o);
+      covers.push(w === "north" || w === "south" ? [x0, x1] : [z0, z1]);
+    }
+    covers.sort((a, b) => a[0] - b[0]);
+    let covered = 0, cursor = face.from;
+    for (const [a, b] of covers) { const s = Math.max(a, cursor), e = Math.min(b, face.to); if (e > s) { covered += e - s; cursor = e; } }
+    f.bare.set(`${r.id}:${w}`, face.to - face.from - covered);
+  }
+  for (let a = 0; a < world.rooms.length; a++) for (let c = a + 1; c < world.rooms.length; c++) {
+    const A = footprint(world.rooms[a]), C = footprint(world.rooms[c]);
+    const area = Math.max(0, Math.min(A[2], C[2]) - Math.max(A[0], C[0])) * Math.max(0, Math.min(A[3], C[3]) - Math.max(A[1], C[1]));
+    if (area > 0) f.overlap.set(`${world.rooms[a].id}:${world.rooms[c].id}`, area);
+  }
+  return f;
+}
+
+type RoomMoveIssue =
+  | { kind: "contact"; room: Room; wall: WallSide; other: Room }
+  | { kind: "bare"; room: Room; wall: WallSide }
+  | { kind: "overlap"; room: Room; other: Room; inside: boolean }
+  | { kind: "door"; owner: Room; into: Room; wall: WallSide; cut: boolean; gained?: boolean; opening: Pick<Opening, "type"> };
+
+/** Lo que empeora de `before` a `after` (el mundo ya trasladado), visto desde las habitaciones que se mueven. */
+function roomMoveIssues(before: RoomFacts, after: World, moved: Set<string>): RoomMoveIssue[] {
+  const f = roomFacts(after), out: RoomMoveIssue[] = [];
+  const room = (id: string) => getRoom(after, id);
+  // Cada contacto se cuenta desde la habitación que se mueve: "Baño comparte su muro oeste con Cocina".
+  for (const [k, gap] of before.contacts) {
+    const now = f.contacts.get(k);
+    if (now !== undefined && Math.abs(now - gap) <= 0.5) continue;
+    const [a, w, b] = k.split(":") as [string, WallSide, string];
+    if (moved.has(a) && !moved.has(b)) out.push({ kind: "contact", room: room(a), wall: w, other: room(b) });
+  }
+  // Lo que queda sin muro de un muro de grosor 0 también es despegarse: se cuenta desde la habitación que se mueve y su vecina de antes.
+  for (const [k, v] of f.bare) {
+    if (v <= (before.bare.get(k) ?? 0) + 0.5) continue;
+    const [a, w] = k.split(":") as [string, WallSide];
+    const was = [...before.contacts.keys()].map((c) => c.split(":") as [string, WallSide, string]).find(([x, y, z]) => (moved.has(a) ? x === a && y === w && !moved.has(z) : moved.has(x) && y === OPPOSITE[w] && z === a));
+    out.push(was ? { kind: "contact", room: room(was[0]), wall: was[1], other: room(was[2]) } : { kind: "bare", room: room(a), wall: w });
+  }
+  for (const [k, v] of f.overlap) {
+    if (v <= (before.overlap.get(k) ?? 0) + 0.5) continue;
+    const [a, c] = k.split(":"), [m, o] = moved.has(a) ? [room(a), room(c)] : [room(c), room(a)];
+    const inside = Math.min(m.origin[0] + m.width, o.origin[0] + o.width) - Math.max(m.origin[0], o.origin[0]) > 0 && Math.min(m.origin[1] + m.depth, o.origin[1] + o.depth) - Math.max(m.origin[1], o.origin[1]) > 0;
+    out.push({ kind: "overlap", room: m, other: o, inside });
+  }
+  const door = (k: string, cut: boolean, gained = false): RoomMoveIssue => {
+    const [a, w, b, id] = k.split(":") as [string, WallSide, string, string];
+    return { kind: "door", owner: room(b), into: room(a), wall: OPPOSITE[w], cut, ...(gained ? { gained } : {}), opening: room(b).openings.find((o) => o.id === id) ?? { type: "door" } };
+  };
+  // Lo que da de una a otra por un muro compartido no cambia: ni deja de dar, ni queda a medias, ni pasa a dar (así siempre se puede volver).
+  for (const k of before.sees) if (!f.sees.has(k)) out.push(door(k, false));
+  for (const k of f.cut) if (!before.cut.has(k)) out.push(door(k, true));
+  for (const k of f.sees) if (!before.sees.has(k) && !f.cut.has(k)) out.push(door(k, false, true));
+  // Primero lo que despega, luego lo que se monta, y al final las puertas.
+  const order = { contact: 0, bare: 1, overlap: 2, door: 3 };
+  return out.sort((a, b) => order[a.kind] - order[b.kind]);
+}
+
+function shiftRooms(world: World, ids: Set<string>, dx: number, dz: number): void {
+  for (const r of world.rooms) if (ids.has(r.id)) r.origin = [r.origin[0] + dx, r.origin[1] + dz];
+}
+
+const DIR_WORD = { x: ["oeste", "este"], z: ["norte", "sur"] } as const;
+/** "500 mm al este y 200 mm al sur". */
+export function moveWords(dx: number, dz: number): string {
+  const parts = [dx ? `${Math.abs(dx)} mm al ${DIR_WORD.x[dx > 0 ? 1 : 0]}` : "", dz ? `${Math.abs(dz)} mm al ${DIR_WORD.z[dz > 0 ? 1 : 0]}` : ""].filter(Boolean);
+  return parts.join(" y ") || "0 mm";
+}
+
+/** Prepara un traslado: el grupo que se mueve, lo de antes y cómo probar una medida en una copia. */
+function roomMoveSetup(world: World, roomId: string, opts: RoomMoveOptions) {
+  const group = roomGroup(world, roomId, opts.withNeighbors, opts.all);
+  const ids = new Set(group.map((r) => r.id));
+  const before = roomFacts(world);
+  // Se prueba en el mismo mundo y se devuelve a su sitio: solo cambian los orígenes.
+  const trial = (dx: number, dz: number) => {
+    if (!dx && !dz) return [];
+    shiftRooms(world, ids, dx, dz);
+    try { return roomMoveIssues(before, world, ids); } finally { shiftRooms(world, ids, -dx, -dz); }
+  };
+  // El largo de la casa en cada eje, para no buscar más allá.
+  const fps = world.rooms.map(footprint);
+  const span = Math.max(...fps.map((f) => f[2]), 0) - Math.min(...fps.map((f) => f[0]), 0) + Math.max(...fps.map((f) => f[3]), 0) - Math.min(...fps.map((f) => f[1]), 0);
+  // Las caras de las huellas: un traslado que deja una cara del grupo justo sobre la de otra habitación queda pegado, aunque no caiga en la rejilla.
+  const mine = world.rooms.filter((r) => ids.has(r.id)).map(footprint), theirs = world.rooms.filter((r) => !ids.has(r.id)).map(footprint);
+  const faces = (fs: number[][], axis: "x" | "z") => fs.flatMap((f) => (axis === "x" ? [f[0], f[2]] : [f[1], f[3]]));
+  const flush = (axis: "x" | "z", d: number) => faces(mine, axis).some((e) => faces(theirs, axis).includes(e + d));
+  return { group, ids, trial: Object.assign(trial, { flush }), span };
+}
+
+type Trial = ((dx: number, dz: number) => RoomMoveIssue[]) & { flush?: (axis: "x" | "z", d: number) => boolean };
+
+/** Lo más lejos que se puede ir hacia (dx, dz), en la misma dirección, sin que nada empeore: la fracción en mm del eje mayor. */
+function furthest(trial: Trial, dx: number, dz: number): { dx: number; dz: number; next: RoomMoveIssue[] } {
+  const L = Math.max(Math.abs(dx), Math.abs(dz));
+  const at = (k: number): [number, number] => [Math.round((dx * k) / L), Math.round((dz * k) / L)];
+  const full = trial(dx, dz);
+  if (!full.length) return { dx, dz, next: [] };
+  // Primero a pasos (lo que sigue a un tramo que no cabe puede volver a caber, más allá de otra habitación), luego a 1 mm.
+  const step = Math.max(10, Math.ceil(L / 64));
+  let lo = 0, hi = L, next = full;
+  for (let k = step; k < L; k += step) { const found = trial(...at(k)); if (found.length) { hi = k; next = found; break; } lo = k; }
+  while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2), found = trial(...at(mid)); if (found.length) { hi = mid; next = found; } else lo = mid; }
+  const [rx, rz] = at(lo);
+  // Cada 10 mm, como al arrastrar: lo que no queda pegado a la cara de otra habitación se recoge a la rejilla, si ahí también cabe.
+  const grid = (v: number, axis: "x" | "z") => (v % 10 === 0 || trial.flush?.(axis, v) ? v : Math.trunc(v / 10) * 10);
+  const gx = grid(rx, "x"), gz = grid(rz, "z");
+  if ((gx !== rx || gz !== rz) && !trial(gx, gz).length) return { dx: gx, dz: gz, next };
+  return { dx: rx, dz: rz, next };
+}
+
+/** "puedes correrla a lo largo de ese muro hasta 500 mm al sur o 150 mm al norte" según hacia dónde se pidió. */
+function alongText(trial: Trial, wall: WallSide, dx: number, dz: number, span: number): string {
+  const axis = wall === "east" || wall === "west" ? "z" : "x", asked = axis === "x" ? Math.sign(dx) : Math.sign(dz);
+  // Más allá del largo de la casa no se apoya en nada.
+  const far = span + 1000;
+  const reach = (s: number) => { const r = furthest(trial, axis === "x" ? s * far : 0, axis === "z" ? s * far : 0); return Math.abs(axis === "x" ? r.dx : r.dz); };
+  const parts: string[] = [];
+  for (const s of asked ? [asked] : [1, -1]) { const m = reach(s); if (m > 0) parts.push(`${m} mm al ${DIR_WORD[axis][s > 0 ? 1 : 0]}`); }
+  return parts.join(" o ");
+}
+
+function roomMoveMessage(trial: Trial, issue: RoomMoveIssue, max: { dx: number; dz: number }, dx: number, dz: number, alone: boolean, span: number): string {
+  const upTo = max.dx || max.dz ? `: puedes moverla hasta ${moveWords(max.dx, max.dz)}` : "";
+  switch (issue.kind) {
+    case "contact": case "bare": {
+      const other = issue.kind === "contact" ? issue.other : undefined;
+      const head = other ? `${issue.room.name} comparte su ${WALL_NAMES[issue.wall]} con ${other.name}` : `Así parte del ${WALL_NAMES[issue.wall]} de ${issue.room.name} quedaría sin muro, porque ese muro es de la habitación vecina`;
+      const along = alongText(trial, issue.wall, dx, dz, span);
+      const neighbors = alone ? ', o di "muévela con sus vecinas"' : "";
+      if (!along) return other ? `${head} y no se puede mover${alone ? ' sola sin despegarse: di "muévela con sus vecinas"' : " sin despegarse"}.` : `${head}.`;
+      return `${head}. Para moverla${alone ? " sola" : ""}, tiene que seguir pegada: puedes correrla a lo largo de ese muro hasta ${along}${neighbors}.`;
+    }
+    case "overlap": return `Así ${issue.room.name} se montaría sobre ${issue.inside ? "" : "los muros de "}${issue.other.name}${upTo}.`;
+    case "door": return `Así ${OPENING_WORD(issue.opening)} del ${WALL_NAMES[issue.wall]} de ${issue.owner.name} ${issue.cut ? `daría solo en parte a ${issue.into.name}` : issue.gained ? `pasaría a dar a ${issue.into.name}` : `ya no daría a ${issue.into.name}`}${upTo}.`;
+  }
+}
+
+/**
+ * Traslada una habitación entera `dx` mm al este y `dz` mm al sur (negativos, al oeste y al norte), con todo lo que tiene dentro:
+ * muebles, aberturas, macizos, puntos, luces y piso van con ella porque se miden desde su esquina. Con `withNeighbors` se mueve todo el
+ * grupo unido por muros compartidos. Rechaza, sin cambiar nada y diciendo hasta dónde sí se puede, si la huella con sus muros se monta
+ * sobre la de otra habitación, si deja de apoyarse en la vecina (o la vecina en ella) por un muro de grosor 0 o deja parte de ese muro
+ * sin cubrir, o si una puerta compartida deja de dar entera a la otra habitación. A lo largo del muro compartido sí se corre.
+ */
+export function moveRoom(world: World, roomId: string, dx: Millimeters, dz: Millimeters, opts: RoomMoveOptions = {}): RoomMove {
+  if (!Number.isFinite(dx) || !Number.isFinite(dz)) throw new Error("Dime cuántos milímetros mover la habitación.");
+  const room = getRoom(world, roomId);
+  const ddx = Math.round(dx), ddz = Math.round(dz);
+  const { group, ids, trial, span } = roomMoveSetup(world, room.id, opts);
+  const result = (): RoomMove => ({ rooms: world.rooms.filter((r) => ids.has(r.id)), dx: ddx, dz: ddz, whole: ids.size === world.rooms.length });
+  if (!ddx && !ddz) return result();
+  const found = trial(ddx, ddz);
+  if (found.length) {
+    const max = furthest(trial, ddx, ddz);
+    throw new Error(roomMoveMessage(trial, max.next[0] ?? found[0], max, ddx, ddz, group.length === 1, span));
+  }
+  shiftRooms(world, ids, ddx, ddz);
+  return result();
+}
+
+/**
+ * Para arrastrar: el traslado posible más cercano a (dx, dz), sin cambiar el mundo. Si no cabe entero, prueba lo más que cabe en esa
+ * dirección y a lo largo de cada eje (así una habitación pegada se corre a lo largo de su muro), y `problem` dice por qué no cupo.
+ */
+export function roomMoveLimit(world: World, roomId: string, dx: Millimeters, dz: Millimeters, opts: RoomMoveOptions = {}): { dx: Millimeters; dz: Millimeters; problem?: string } {
+  const ddx = Math.round(dx), ddz = Math.round(dz);
+  const { group, trial, span } = roomMoveSetup(world, getRoom(world, roomId).id, opts);
+  const found = trial(ddx, ddz);
+  if (!found.length) return { dx: ddx, dz: ddz };
+  const full = furthest(trial, ddx, ddz);
+  const options = [full, ...(ddx && ddz ? [furthest(trial, ddx, 0), furthest(trial, 0, ddz)] : [])];
+  const best = options.sort((a, b) => Math.hypot(a.dx - ddx, a.dz - ddz) - Math.hypot(b.dx - ddx, b.dz - ddz))[0];
+  return { dx: best.dx, dz: best.dz, problem: roomMoveMessage(trial, full.next[0] ?? found[0], full, ddx, ddz, group.length === 1, span) };
+}
+
+/** "Baño se movió 500 mm al sur." · "Sala y Baño se movieron 500 mm al este." · "Toda la casa se movió 1000 mm al oeste." */
+export function describeRoomMove(m: RoomMove): string {
+  const words = moveWords(m.dx, m.dz);
+  if (m.whole && m.rooms.length > 1) return `Toda la casa se movió ${words}.`;
+  const names = m.rooms.map((r) => r.name);
+  const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}` : names[0];
+  return `${who} se ${names.length > 1 ? "movieron" : "movió"} ${words}.`;
+}
+
 export function removeItem(world: World, itemId: string): boolean {
   const n = world.items.length;
   world.items = world.items.filter((i) => i.id !== itemId);
@@ -1564,6 +2075,13 @@ export function describeWorld(world: World): string {
   const lines: string[] = [`Mundo "${world.name}": ${world.rooms.length} habitación(es), ${world.items.length} mueble(s). Medidas en mm. Los offsets se miden desde el extremo izquierdo de cada muro mirándolo desde dentro.`];
   for (const room of world.rooms) {
     lines.push(`\n## ${room.name} (id: ${room.id}) · ${room.width} x ${room.depth} x ${room.height} alto · ${m2(room.width, room.depth)} m²`);
+    // La forma, solo si no es rectangular: las medidas de arriba son las del rectángulo, por fuera de los recortes.
+    const shape = roomShape(room);
+    if (shape !== "rectangular") {
+      const cuts = (room.blocks ?? []).filter((b) => isCutout(room, b)).map((b) => `${b.name} (id: ${b.id})`);
+      const note = roomOutline(room).note;
+      lines.push(`Forma: ${SHAPE_WORDS[shape]} por ${cuts.length > 1 ? `${cuts.slice(0, -1).join(", ")} y ${cuts[cuts.length - 1]}` : cuts[0]}; las medidas de arriba son por fuera ${cuts.length > 1 ? "de los recortes" : "del recorte"}.${note ? ` ${note}` : ""}`);
+    }
     for (const wall of ["north", "east", "south", "west"] as WallSide[]) {
       const ops = effectiveOpenings(world, room, wall).map((o) => `${o.type === "door" ? "puerta" : o.type === "window" ? "ventana" : "paso"} ${o.width}x${o.height} en ${o.offset}–${o.offset + o.width}${o.sill ? `, antepecho ${o.sill}` : ""}${o.ownerRoomId !== room.id ? ` (id ${o.id}, guardada en ${o.ownerRoomId})` : ""}${doorSideNote(world, room, o)}`);
       const adj = adjacentWall(world, room, wall);
@@ -1571,7 +2089,10 @@ export function describeWorld(world: World): string {
     }
     if (room.blocks?.length) {
       lines.push(`Macizos (columnas, buitrones, esquinas cerradas; x desde el muro oeste, z desde el muro norte). Piso libre: ${m2(roomArea(room), 1)} m².`);
-      for (const b of room.blocks) lines.push(`- ${b.name} (id: ${b.id}): ${b.width} x ${b.depth}${b.height ? `, alto ${b.height}` : ", hasta el techo"}, x ${b.x}–${b.x + b.width}, z ${b.z}–${b.z + b.depth}`);
+      for (const b of room.blocks) {
+        if (b.kind === "wall") { const ns = b.depth > b.width; lines.push(`- ${b.name} (id: ${b.id}): muro interior de ${ns ? b.depth : b.width} de largo y ${ns ? b.width : b.depth} de grosor, de ${ns ? "norte a sur" : "oeste a este"}${b.height ? `, alto ${b.height}` : ", hasta el techo"}, x ${b.x}–${b.x + b.width}, z ${b.z}–${b.z + b.depth}`); continue; }
+        lines.push(`- ${b.name} (id: ${b.id}): ${b.width} x ${b.depth}${b.height ? `, alto ${b.height}` : ", hasta el techo"}, x ${b.x}–${b.x + b.width}, z ${b.z}–${b.z + b.depth}`);
+      }
     }
     lines.push(...describeElectrical(room));
     const items = world.items.filter((i) => i.roomId === room.id);

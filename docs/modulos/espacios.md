@@ -1,6 +1,6 @@
 # Sección: Espacios
 
-> Hecho hasta ahora: habitaciones rectangulares con grosor por muro, puertas, ventanas y pasos; habitaciones contiguas que comparten muro (`attachRoom`, `adjacentWall`, `effectiveOpenings`); macizos (habitación en L, columnas, buitrones, muros bajos); pisos; electricidad, agua y gas; sol; cotas y arrastre en el visor; **plano 2D** con recintos (área libre y perímetro), descarga en SVG y **mover muros** sin mover lo de la casa (ver abajo). Pendiente: dibujar habitaciones y muros en el plano, puertas y ventanas con clic, lado y sentido de apertura de las puertas, recintos no rectangulares, niveles e importación de escaneos.
+> Hecho hasta ahora: habitaciones rectangulares con grosor por muro, puertas, ventanas y pasos; habitaciones contiguas que comparten muro (`attachRoom`, `adjacentWall`, `effectiveOpenings`); macizos (habitación en L, columnas, buitrones, muros bajos); pisos; electricidad, agua y gas; sol; cotas y arrastre en el visor; **plano 2D** con recintos (área libre y perímetro), descarga en SVG y **mover muros** sin mover lo de la casa; puertas con lado y sentido; herramientas del plano para poner aberturas y dibujar habitaciones; **recintos en L, T y U**, macizos que se editan en el plano, **muros interiores** y **trasladar una habitación** entera (ver abajo). Pendiente: puertas en muros interiores y en las caras de un recorte, despegar una habitación de su vecina, niveles e importación de escaneos.
 
 Primera entrada del menú. Enfocada en **interfaz y medidas** para crear apartamentos, cuartos y casas: dibujar el mapa del lugar, definir grosor de muros, aberturas, puntos eléctricos, y traer habitaciones escaneadas.
 
@@ -123,7 +123,7 @@ Qué cambia con un macizo:
 - **Reglas**: no puede cruzarse con otro macizo, salirse de la habitación, ocupar más del 60 % de ella ni tapar una puerta o una ventana. Un muro bajo sí puede ir bajo el antepecho de una ventana.
 - **Exportación**: sale a Blender como un volumen más del grupo de muros.
 
-Límites: los macizos son rectangulares y alineados con los muros. No hay muros inclinados ni curvos. Las caras de una esquina cerrada no admiten todavía puertas ni ventanas, y un mueble contra una de esas caras se coloca como mueble suelto, con su separación del muro.
+Límites: los macizos son rectangulares y alineados con los muros. No hay muros inclinados ni curvos. Las caras de una esquina cerrada (o de cualquier recorte) no admiten todavía puertas ni ventanas, y un mueble contra una de esas caras se coloca como mueble suelto, con su separación del muro. Ver también "Recintos en L, T y U, muros interiores y trasladar".
 
 ## Electricidad: tomas, interruptores, datos y luces
 
@@ -242,12 +242,14 @@ En el plano:
 | Flechas con un muro seleccionado | Lo corren 10 mm (con Mayús, 100) hacia el lado de la flecha. |
 | Flechas con un mueble, una puerta o un punto de muro | Lo mueven a lo largo de su muro hacia donde apunta la flecha en la pantalla; un mueble suelto se aleja o se acerca a su muro. Lo que el plano no muestra, como subir o bajar, no se toca. Los macizos y las luces van al norte, sur, este u oeste. |
 | Arrastrar una puerta o ventana seleccionada | La mueve por su muro. |
-| Botones **Seleccionar**, **Puerta**, **Ventana**, **Paso**, **Habitación** (teclas V, P, W, A y H) | Escogen la herramienta. La activa se ve marcada y el puntero cambia. Esc vuelve a Seleccionar. Ver "Herramientas del plano". |
+| Botones **Seleccionar**, **Puerta**, **Ventana**, **Paso**, **Habitación** (teclas V, P, W, A y H) y, debajo, **Recorte** y **Muro** (C y M) | Escogen la herramienta. La activa se ve marcada y el puntero cambia. Esc vuelve a Seleccionar. Ver "Herramientas del plano" y "Recintos en L, T y U, muros interiores y trasladar". |
+| Arrastrar un macizo seleccionado (o uno de la habitación seleccionada), o uno de sus tiradores | Lo mueve o lo estira, cada 10 mm, con imán y cotas hasta los cuatro muros. Un recorte no se despega de su muro. |
+| Arrastrar el piso de la habitación seleccionada | La traslada entera, con lo que tiene dentro. Flechas: 10 mm (con Mayús, 100). |
 | F y Mayús+F con una puerta seleccionada | F cambia la bisagra de lado; Mayús+F la abre al otro lado. |
 
 Las teclas de una letra funcionan cuando no estás escribiendo en la barra de órdenes. Un clic que selecciona deja la barra lista para escribir: Esc la suelta (si está vacía) y las teclas vuelven a servir.
 
-Con palabras, con el muro seleccionado: "corre el muro 30 cm hacia afuera", "agranda 30 cm", "empuja el muro 30 cm", "sácalo 30 cm", "corre el muro 20 cm hacia adentro", "achica 20 cm", "mete el muro 20 cm", "corre la pared 30 cm hacia afuera", "corre el muro 10 mm al este" y "que la habitación mida 4 m de ancho" (desde el muro este u oeste; el fondo, desde el norte o el sur). La medida solo cambia cuando la frase habla de la habitación: sin sujeto, con "la habitación", "el cuarto", "la pieza" o su nombre. "Que la puerta mida 90 cm de ancho" o "que el armario tenga 50 cm de fondo" siguen siendo de la puerta o del mueble, y "que la cocina tenga 60 cm de fondo" pide la cocina de muebles aunque la habitación se llame Cocina. "De largo" no corre nada: el largo de un muro cambia corriendo los muros de sus extremos, y la respuesta dice cuáles. "Agranda el cuarto 50 cm" corre el muro seleccionado, pero "mueve el cuarto 1 m al norte" no: trasladar una habitación entera aún no se puede. Con la habitación seleccionada, "llámala Estudio", "nombre Cocina" o "renómbrala Baño social" le cambian el nombre. "plano", "vista de planta" y "vista 2d" llevan al plano; "vista 3d", a la vista 3D.
+Con palabras, con el muro seleccionado: "corre el muro 30 cm hacia afuera", "agranda 30 cm", "empuja el muro 30 cm", "sácalo 30 cm", "corre el muro 20 cm hacia adentro", "achica 20 cm", "mete el muro 20 cm", "corre la pared 30 cm hacia afuera", "corre el muro 10 mm al este" y "que la habitación mida 4 m de ancho" (desde el muro este u oeste; el fondo, desde el norte o el sur). La medida solo cambia cuando la frase habla de la habitación: sin sujeto, con "la habitación", "el cuarto", "la pieza" o su nombre. "Que la puerta mida 90 cm de ancho" o "que el armario tenga 50 cm de fondo" siguen siendo de la puerta o del mueble, y "que la cocina tenga 60 cm de fondo" pide la cocina de muebles aunque la habitación se llame Cocina. "De largo" no corre nada: el largo de un muro cambia corriendo los muros de sus extremos, y la respuesta dice cuáles. "Agranda el cuarto 50 cm" corre el muro seleccionado, pero "mueve el cuarto 1 m al norte" no corre nada: trasladar es con la habitación seleccionada ("muévela 1 m al norte"). Con la habitación seleccionada, "llámala Estudio", "nombre Cocina" o "renómbrala Baño social" le cambian el nombre. "plano", "vista de planta" y "vista 2d" llevan al plano; "vista 3d", a la vista 3D.
 
 ### Qué hace correr un muro (`moveWall`)
 
@@ -259,12 +261,10 @@ Con palabras, con el muro seleccionado: "corre el muro 30 cm hacia afuera", "agr
 
 Límites de esta parte:
 
-- No se traslada una habitación entera: solo se corren sus muros.
 - En la sección Objetos el teclado no cambia la casa (Deshacer sí funciona).
 - Un muro que da a dos habitaciones no se corre todavía ("No se puede correr: el muro este de Cocina da a 2 habitaciones (Baño y Ropas)"), ni desde un lado ni desde el otro. En el plano sí lleva los huecos de las puertas de las dos, y cada una cuenta para la habitación. Fuera del plano, en cambio, ese muro solo ve las puertas guardadas en la primera de las dos: los tramos libres, el aviso de puerta tapada, la cocina automática y el panel del muro ("Compartido con") no cuentan las de la segunda. Pasa igual con una habitación pegada con `attachRoom` o dibujada en el plano bajo dos habitaciones: conviene guardar la puerta en la habitación del lado que solo da a una.
 - Un muro de grosor 0 que la vecina no cubre entero queda abierto en el plano, igual que en 3D.
 - Si dos habitaciones tienen cada una su propio muro en el lado que comparten, cada una dibuja su mitad.
-- En el plano se dibujan habitaciones rectangulares, no recintos en L, T o U, ni muros interiores sueltos; los recortes (macizos) se piden con palabras. Los recintos son los rectángulos de las habitaciones.
 
 ## Puertas con lado y sentido
 
@@ -308,7 +308,7 @@ Al crear, con un muro seleccionado: "puerta de 80 x 205 a 1 m de la izquierda qu
 
 ## Herramientas del plano
 
-En Espacios, con el plano, la barra de herramientas tiene **Seleccionar** (V, la de siempre), **Puerta** (P), **Ventana** (W), **Paso** (A) y **Habitación** (H). Solo existen en el plano: en 3D, en Muebles y en Objetos no hacen nada, y al salir del plano se vuelve a Seleccionar.
+En Espacios, con el plano, la barra de herramientas tiene **Seleccionar** (V, la de siempre), **Puerta** (P), **Ventana** (W), **Paso** (A) y **Habitación** (H), y debajo **Recorte** (C) y **Muro** (M), que se explican en la sección siguiente. En una ventana angosta cada fila se parte en dos. Solo existen en el plano: en 3D, en Muebles y en Objetos no hacen nada, y al salir del plano se vuelve a Seleccionar.
 
 **Puerta, Ventana y Paso.** Al pasar sobre un muro se ve una abertura fantasma de la medida por defecto (puerta 800 x 2050, ventana 1200 x 1000 con antepecho 1000, paso 900 x 2100), centrada en el puntero a lo largo del muro, con imán cada 10 mm y a los extremos del muro y a los bordes de las otras aberturas, y las cotas hasta los dos extremos del muro. Una puerta fantasma muestra su arco: abre hacia la habitación del lado del muro donde está el puntero (la mitad del muro más cercana a ella), con la bisagra en el extremo más cercano a una esquina. Si abre hacia una vecina que solo cubre una punta de la puerta (el muro sigue más allá de ella), la bisagra va en esa punta, para que la hoja abierta quede dentro de la vecina. Un clic la pone en la habitación dueña del muro (la que tiene el grosor; del otro lado abre "hacia afuera"), una sola vez, queda seleccionada y es una sola entrada de Deshacer. La herramienta sigue puesta para poner otra; Esc la suelta. Arrastrar mueve la vista.
 
@@ -330,3 +330,91 @@ Límites de las puertas y las herramientas:
 - Una puerta de un muro compartido puede pasar más allá de la vecina (el muro de la dueña sigue). Ese trozo del vano da al muro de la vecina; no se avisa.
 - Una corrediza no revisa si su hoja pasa sobre otra abertura del mismo muro; solo si tiene muro para correr.
 - Si una habitación dibujada queda bajo dos habitaciones por el mismo lado, comparte muro con las dos, pero fuera del plano ese muro solo ve las puertas de la primera (ver los límites de "Plano 2D y mover muros").
+
+## Recintos en L, T y U, muros interiores y trasladar
+
+La habitación sigue siendo un rectángulo con cuatro muros. Lo que la vuelve una L, una T o una U son sus **recortes**: macizos a toda altura pegados al menos a un muro. Un **muro interior** es un macizo delgado a toda altura, marcado como muro (`kind: "wall"`). Así el piso, la cocina, los avisos, la cotización y Blender siguen igual, y una casa de antes se abre igual.
+
+### Forma del recinto
+
+`roomShape(room)` dice la forma mirando solo los recortes (las columnas sueltas, los muros bajos y los muros interiores no cuentan):
+
+| Forma | Cuándo |
+| --- | --- |
+| rectangular | Sin recortes. |
+| L | Un recorte en una esquina (toca dos muros contiguos). |
+| U | Un recorte en un solo muro, sin tocar las esquinas. Una columna pegada a un muro, a toda altura, también es un recorte: la habitación queda en U. |
+| T | Dos recortes, en las dos esquinas de un mismo muro, con piso entre los dos a lo largo de ese muro. Si se tocan, no es T: es "otra". |
+| otra | Cualquier otra combinación con recortes. |
+
+`roomOutline(room)` da el contorno libre como polígono: los vértices de la cara interior, en mm de la casa, en sentido horario visto con el norte arriba, sin vértices repetidos ni en medio de un lado. Lo cambian los macizos pegados a un muro (o a otro macizo que lo está), como el perímetro; una columna suelta es un hueco dentro. Su perímetro es el de `freePerimeter`. Si un muro interior de muro a muro parte la habitación, el contorno es el del pedazo mayor y `note` lo dice.
+
+En el plano, el piso de una habitación con recortes se dibuja con ese contorno (la L se lee como una L; para el dibujo solo cuentan los macizos que llegan al techo, así que un muro bajo o un poyo pegado al muro no cambian el piso, como antes), los recortes y los muros interiores con el color de muro, y cada cara libre de un recorte lleva su cota por el lado del piso: las dos caras de la L. La etiqueta va en el pedazo más grande. `describePlan` y `world_plan` lo dicen solo si no es rectangular: "Sala: en L, 5,00 x 4,00 m por fuera del recorte, 17,00 m² libres…"; `describeWorld` agrega la línea "Forma: en L por Recorte (id: recorte); las medidas de arriba son por fuera del recorte." Una casa de antes con una "Esquina cerrada" ahora se describe en L.
+
+### Crear recintos en L, T y U
+
+Las medidas de un recorte son siempre ancho (de oeste a este) por fondo (de norte a sur), como las de todo macizo. En un muro este u oeste eso quiere decir: el primer número es lo que el recorte entra en la habitación y el segundo lo que ocupa a lo largo del muro. "recorte de 1 x 2 al centro del muro este" entra 1 m y ocupa 2 m del muro.
+
+Sin nada seleccionado:
+
+| Dices | Sale |
+| --- | --- |
+| "habitación en L de 5 x 4 sin la esquina noreste de 2 x 1,5" | Rectángulo de 5000 x 4000 con un recorte de 2000 x 1500 en la esquina noreste. |
+| "sala en L de 5 x 4, recorte de 2 x 1,5 en la esquina noreste" | Igual, con nombre Sala. |
+| "habitación en U de 5 x 4 con un recorte de 2 x 1 al centro del muro norte" | Recorte de 2000 de ancho por 1000 de fondo, centrado y pegado al muro norte. |
+| "habitación en T de 6 x 4 sin las esquinas suroeste y sureste de 2 x 1,5" | Dos recortes de 2000 x 1500. |
+
+También valen "sin esquina noreste de 2 x 1,5" y "con la esquina noreste recortada 2 x 1,5". Dónde va la habitación puede ir antes o después del recorte: "dormitorio en L de 4 x 4 sin la esquina noroeste de 1,5 x 1,5 al sur de la sala" queda pegado al sur de la Sala. Si falta la esquina, el muro o el tamaño del recorte, pregunta con un ejemplo. Si el recorte no cabe, no crea nada y dice por qué. Si lo pedido queda de otra forma ("en T" con una sola esquina), lo crea y lo dice. Con una orden va un recorte en un solo muro, o recortes de esquina del mismo tamaño; si la frase pide dos muros o dos tamaños, no crea nada y dice cómo hacerlo: crear la habitación con uno y agregar el otro con ella seleccionada.
+
+Con la habitación seleccionada siguen las de siempre ("recorta la esquina noreste 2 x 1,5 m", "recorta 1 x 1 m a 0 del muro norte y 0 del muro oeste": si la frase da la distancia a los muros, va ahí) y además "recorte de 2 x 1 al centro del muro norte" y "recorte de 1,5 x 1 en el muro sur a 1 m de la izquierda" (la izquierda mirando el muro desde dentro). Un recorte a toda altura pegado a un muro, dicho de cualquiera de estas formas, tampoco puede tapar la puerta de la vecina ni partir la habitación.
+
+### Herramienta Recorte (C)
+
+Arrastrar dentro de una habitación dibuja un rectángulo, cada 10 mm, con imán a las caras interiores de los muros de esa habitación y a las caras de sus macizos (a 40 mm u 8 puntos de pantalla, lo que sea más). Se ven su ancho, su fondo, las distancias a los cuatro muros y la forma que queda ("queda en L"). Se ve rojo, con el motivo, si no toca ningún muro ("Un recorte va pegado a un muro. Para una columna suelta, dilo con palabras."), si pasa del 60 % de la habitación, se monta sobre otro macizo, tapa una puerta o ventana (también la de la vecina, del otro lado), se sale, o la parte en dos ("Ese recorte dejaría la habitación en dos pedazos: dibuja dos habitaciones."). Al soltar crea el macizo "Recorte", lo deja seleccionado y es una sola entrada de Deshacer. En el motor: `cutoutProblem` y `addCutout`; `cutoutDraft` calcula el fantasma.
+
+### Editar macizos en el plano
+
+Con Seleccionar y un macizo seleccionado (recorte, columna, muro bajo o muro interior):
+
+- **Arrastrarlo lo mueve** cada 10 mm, con imán a las caras de los muros y de los otros macizos y cotas en vivo hasta los cuatro muros. Un recorte sigue pegado al muro que tocaba: solo corre a lo largo. Si no cabe donde se suelta, se queda en lo último que cupo y dice por qué. También se arrastra un macizo de la habitación seleccionada.
+- **Sus tiradores** (los cuadritos en el medio de cada lado) lo estiran o lo achican, con el mismo imán y las mismas reglas, y al menos 50 mm por lado. Un lado pegado a un muro no tiene tirador. Un muro interior tiene tiradores solo en sus dos extremos y no baja de 300 mm de largo. Los tiradores miden lo mismo en pantalla con cualquier zoom.
+- Las reglas son las de crearlo (`blockEditProblem`): no se sale, no pasa del 60 %, no se monta sobre otro macizo, no tapa una puerta o ventana, tampoco la de la vecina del otro lado del muro, y lo que llega al techo no parte la habitación en dos. Un muro interior estirado de muro a muro sí la parte: se estira igual y el aviso lo dice, como con la herramienta Muro.
+- Lo último que cabe también cae cada 10 mm, salvo que quede justo pegado a una cara: no queda a 1 mm de un muro.
+- Esc cancela; cada arrastre es una sola entrada de Deshacer. Las flechas siguen como antes (10 mm hacia el punto cardinal; con Mayús, 100).
+
+### Muros interiores
+
+**Herramienta Muro (M).** Arrastrar dentro de una habitación dibuja un tabique recto de 100 mm de grosor y a toda altura, horizontal o vertical según hacia dónde se arrastra más. Va centrado en el puntero, cada 10 mm, y cada extremo se pega a un muro o a un macizo si queda a 40 mm u 8 puntos o menos. Se ven su largo y sus distancias a los muros de los lados. Rojo, con el motivo, si mide menos de 300, se monta sobre otro macizo o tapa una puerta o una ventana. Si va de muro a muro y parte la habitación, se crea igual y lo dice: "Este muro parte Sala en dos. Si son dos cuartos, conviene dibujarlos como dos habitaciones para que cada uno tenga sus puertas y su piso."
+
+**Con palabras**, con la habitación seleccionada. Solo "muro interior", "tabique" o "muro suelto" crean uno; "muro" a secas sigue siendo un muro de la habitación ("muro norte", "corre el muro").
+
+| Dices | Sale |
+| --- | --- |
+| "muro interior de 2 m desde el muro norte a 1,5 m del muro oeste" | Vertical, de la cara norte hacia el sur, 2000 de largo, de x 1500 a 1600. |
+| "tabique de 2,4 m a 1 m del muro sur desde el muro este" | Horizontal, de la cara este hacia el oeste, con su cara sur a 1000 del muro sur. |
+| "muro interior de 10 cm de grosor y 2 m de largo desde…", "tabique de 2 m con 20 cm de grosor desde…" | Otro grosor. |
+| "tabique de muro a muro a 2 m del muro oeste" | De la cara norte a la sur. |
+
+La distancia es hasta la cara del muro interior más cercana a ese muro. "Desde la pared norte" vale igual que "desde el muro norte". Un muro interior va siempre hasta el techo: "de 2 m de alto" no es su largo, y si falta el largo lo pregunta. Con él seleccionado: "muévelo 20 cm al este", "largo 2,5 m" (crece desde el extremo que no toca un muro), "grosor 15 cm" (desde su cara oeste o norte), "quítalo". Se dibuja como muro en el plano y en 3D, estorba como cualquier macizo y el piso descuenta su área. En el motor: `innerWallProblem`, `addInnerWall` e `innerWallDraft`.
+
+### Trasladar una habitación
+
+`moveRoom(world, roomId, dx, dz, { withNeighbors })` mueve el origen: muebles, aberturas, macizos, puntos, luces y piso van con ella porque se miden desde su esquina. Es todo o nada. No se puede si:
+
+- su huella con sus muros se monta sobre la de otra habitación (la misma regla de dibujar);
+- **deja de apoyarse en su vecina**: comparte un muro de grosor 0 que se apoya en la vecina, o la vecina se apoya en ella. A lo largo de ese muro sí se corre, mientras el muro de grosor 0 siga cubierto entero (la regla de correr muros) y las puertas compartidas sigan dando enteras a la otra. El mensaje dice hasta dónde: "Baño comparte su muro oeste con Sala. Para moverla sola, tiene que seguir pegada: puedes correrla a lo largo de ese muro hasta 500 mm al sur o 150 mm al norte, o di "muévela con sus vecinas"."
+- una puerta, ventana o paso de un muro compartido deja de dar entera a la otra habitación, o pasa a dar a ella (así siempre se puede volver).
+
+Lo que ya estaba mal antes (dos habitaciones montadas de una casa vieja, un muro de grosor 0 a medio cubrir) no impide moverla mientras no empeore; pero si un traslado lo arregla, volver atrás ya no se puede con otro traslado (sí con Deshacer). Dos habitaciones que quedan muro con muro, cada una con el suyo, se pueden volver a separar: eso no es compartir muro.
+
+Con la habitación seleccionada: "mueve la habitación 1 m al este", "muévela 50 cm al sur", "muévela con sus vecinas 2 m al norte" (todo el grupo unido por muros compartidos) y "mueve toda la casa 1 m al oeste" (también sin nada seleccionado). Sin hacia dónde ("muévela 50 cm"), lo pregunta con un ejemplo. "Mueve la cocina 1 m al norte" sigue pasando a tu IA, aunque la habitación se llame Cocina: puede ser la cocina de muebles. "Muévela" con un mueble, un macizo, una abertura o un punto seleccionado sigue moviendo esa cosa.
+
+En el plano, con Seleccionar y la habitación seleccionada, arrastrar dentro de su piso la mueve cada 10 mm (también lo más que cabe: cada 10 mm, o justo cara con cara con otra habitación), con imán a las caras exteriores de las otras habitaciones; se ve dónde estaba, a trazos, y cuánto se movió. Si no cabe, se queda en lo más que cabe y dice por qué: una habitación pegada, arrastrada en diagonal, se queda corriendo a lo largo de su muro. Arrastrar sobre un macizo mueve el macizo; sobre un mueble o en vacío, la vista. Flechas: 10 mm, con Mayús 100. Un arrastre es una sola entrada de Deshacer. El MCP lo expone como `world_move_room`; `roomMoveLimit` da lo más cercano que cabe y `snapRoomMove` el imán.
+
+Límites de esta parte:
+
+- No hay puertas ni ventanas en muros interiores ni en las caras de un recorte.
+- Una habitación no se despega de su vecina ni se juntan dos habitaciones: para separarlas, muévelas con sus vecinas o redibuja una.
+- Un recorte no revisa los muebles que ya están donde cae, como cualquier macizo: `world_check` avisa (`hits-block`).
+- Arrastrar un mueble en el plano todavía no lo mueve: se mueve en 3D, con flechas o con palabras.
+- Con las flechas o con palabras ("muévelo 50 cm al sur"), un recorte sigue las reglas de siempre de un macizo: todavía no revisa la puerta de la vecina del otro lado del muro. En el plano, arrastrándolo, sí. Un muro interior la revisa siempre.

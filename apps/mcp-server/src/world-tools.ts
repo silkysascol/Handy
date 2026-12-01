@@ -4,6 +4,16 @@ import { dirname, join, resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  addCutout,
+  addInnerWall,
+  cutoutProblem,
+  describeRoomMove,
+  innerWallProblem,
+  moveRoom,
+  roomOutline,
+  roomShape,
+  SHAPE_WORDS,
+  splitWallNote,
   addOpening,
   addRoom,
   describeDoor,
@@ -115,6 +125,14 @@ const UNIT: Record<string, string> = { sheet: "tablero", meter: "metro", unit: "
 
 const wall = z.enum(["north", "east", "south", "west"]).describe("Muro: north, east, south o west");
 const text = (t: string, structuredContent?: Record<string, unknown>) => ({ content: [{ type: "text" as const, text: t }], ...(structuredContent ? { structuredContent } : {}) });
+
+/** Los motivos del motor le hablan a la persona ("dilo con palabras", "di 'muévela con sus vecinas'"); a la IA se le dice qué parámetro usar. */
+function forAi(message: string): string {
+  return message
+    .replace(/, o di "muévela con sus vecinas"/, ", o usa withNeighbors: true")
+    .replace(/: di "muévela con sus vecinas"/, ": usa withNeighbors: true")
+    .replace("Para una columna suelta, dilo con palabras.", "Para una columna suelta usa world_add_block.");
+}
 
 export function registerWorldTools(server: McpServer, providers: PriceProvider[], store: WorldStore = new WorldStore(), prices: PriceStore = PriceStore.beside(store)): void {
   server.registerTool(
@@ -663,6 +681,75 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
       const room = getRoom(world, roomId);
       const issues = checkWorld(world).filter((i) => i.roomId === roomId && i.code === "hits-block");
       return text([`${block.name} (id: ${block.id}) de ${block.width} x ${block.depth} mm en ${room.name}, a ${block.x} mm del muro oeste y ${block.z} mm del muro norte${block.height ? `, alto ${block.height}` : ", hasta el techo"}. Piso libre: ${(roomArea(room) / 1e6).toFixed(2)} m².`, ...issues.map((i) => `[${i.level}] ${i.message}`)].join("\n"), { block, freeAreaM2: roomArea(room) / 1e6, issues });
+    },
+  );
+
+  server.registerTool(
+    "world_add_cutout",
+    {
+      title: "Recortar una habitación (L, T, U)",
+      description: "Agrega un recorte: un macizo a toda altura pegado al menos a un muro, que cambia la forma del recinto. Uno en una esquina la deja en L; uno en un solo muro, sin tocar esquinas, en U; dos en las dos esquinas de un mismo muro, en T. Medidas en mm desde la esquina interior noroeste de la habitación: x desde el muro oeste, z desde el muro norte, width de oeste a este, depth de norte a sur. Rechaza si no toca ningún muro (para una columna suelta usa world_add_block), si se sale, ocupa más del 60 %, se cruza con otro macizo, tapa una puerta o ventana (también la de la vecina) o deja la habitación en dos pedazos. Con check: true solo dice si cabe.",
+      inputSchema: {
+        roomId: z.string(),
+        x: z.number().int().min(0), z: z.number().int().min(0),
+        width: z.number().int().min(50), depth: z.number().int().min(50),
+        check: z.boolean().default(false),
+      },
+    },
+    async ({ roomId, check, ...rect }) => {
+      const world = store.load();
+      if (check) { const found = cutoutProblem(world, roomId, rect), problem = found && forAi(found); return text(problem ? `No se puede: ${problem}` : "Se puede.", { problem: problem ?? null }); }
+      let block;
+      try { block = addCutout(world, roomId, rect); } catch (e) { throw new Error(forAi((e as Error).message)); }
+      store.save(world);
+      const room = getRoom(world, roomId), shape = roomShape(room), outline = roomOutline(room);
+      return text(`${block.name} (id: ${block.id}) de ${block.width} x ${block.depth} mm en ${room.name}, a ${block.x} mm del muro oeste y ${block.z} mm del muro norte. ${room.name} queda ${shape === "rectangular" ? "rectangular" : SHAPE_WORDS[shape]}, con ${(roomArea(room) / 1e6).toFixed(2)} m² libres y un contorno de ${outline.points.length} vértices.`, { block, shape, outline });
+    },
+  );
+
+  server.registerTool(
+    "world_add_inner_wall",
+    {
+      title: "Muro interior suelto",
+      description: "Agrega un muro interior (un tabique) dentro de una habitación: un macizo delgado a toda altura que se dibuja como muro, estorba a los muebles y descuenta piso, sin cambiar la forma del recinto. x y z son su esquina noroeste en mm desde los muros oeste y norte; along dice hacia dónde va: \"z\" de norte a sur, \"x\" de oeste a este. Por ejemplo, uno de 2 m que sale del muro norte a 1,5 m del muro oeste: x 1500, z 0, length 2000, along z. Rechaza si mide menos de 300 de largo, se sale, se monta sobre otro macizo o tapa una puerta o ventana. Si parte la habitación en dos lo crea igual y lo avisa. Para cambiarlo usa world_command con roomId y blockId (\"largo 2,5 m\", \"grosor 15 cm\", \"muévelo 20 cm al este\").",
+      inputSchema: {
+        roomId: z.string(),
+        x: z.number().int().min(0), z: z.number().int().min(0),
+        length: z.number().int().min(1),
+        along: z.enum(["x", "z"]).describe("x: de oeste a este; z: de norte a sur"),
+        thickness: z.number().int().min(50).max(600).default(100),
+        check: z.boolean().default(false),
+      },
+    },
+    async ({ roomId, check, ...input }) => {
+      const world = store.load();
+      if (check) { const problem = innerWallProblem(world, roomId, input); return text(problem ? `No se puede: ${problem}` : "Se puede.", { problem: problem ?? null }); }
+      const { block, splits } = addInnerWall(world, roomId, input);
+      store.save(world);
+      const room = getRoom(world, roomId);
+      return text(`${block.name} (id: ${block.id}) de ${input.length} mm de largo y ${input.thickness} de grosor en ${room.name}, x ${block.x}–${block.x + block.width}, z ${block.z}–${block.z + block.depth}. Piso libre: ${(roomArea(room) / 1e6).toFixed(2)} m².${splits ? ` ${splitWallNote(room)}` : ""}`, { block, splits });
+    },
+  );
+
+  server.registerTool(
+    "world_move_room",
+    {
+      title: "Trasladar una habitación",
+      description: "Traslada una habitación entera dx mm al este y dz mm al sur (negativos: al oeste y al norte), con todo lo que tiene dentro: muebles, puertas, ventanas, macizos, puntos y piso. Con withNeighbors mueve también las habitaciones unidas a ella por muros compartidos. Rechaza sin cambiar nada, y dice hasta dónde sí se puede, si se monta sobre otra habitación, si deja de apoyarse en la vecina por un muro compartido (a lo largo de ese muro sí se corre) o si una puerta compartida deja de dar a la otra. Pregunta al usuario antes de mover habitaciones: cambia la casa.",
+      inputSchema: {
+        roomId: z.string(),
+        dx: z.number().int().min(-100000).max(100000).default(0).describe("mm hacia el este; negativo hacia el oeste"),
+        dz: z.number().int().min(-100000).max(100000).default(0).describe("mm hacia el sur; negativo hacia el norte"),
+        withNeighbors: z.boolean().default(false),
+      },
+    },
+    async ({ roomId, dx, dz, withNeighbors }) => {
+      const world = store.load();
+      if (!dx && !dz) { const room = getRoom(world, roomId); return text(`${room.name} no se movió: dx y dz son 0.`, { rooms: [{ id: room.id, origin: room.origin }] }); }
+      let move;
+      try { move = moveRoom(world, roomId, dx, dz, { withNeighbors }); } catch (e) { throw new Error(forAi((e as Error).message)); }
+      store.save(world);
+      return text(describeRoomMove(move), { rooms: move.rooms.map((r) => ({ id: r.id, origin: r.origin })) });
     },
   );
 

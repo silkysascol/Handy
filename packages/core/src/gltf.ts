@@ -155,7 +155,7 @@ export function exportGltf(world: World): string {
     corner("esquina sureste", ox + room.width, ox + room.width + t.east, oz + room.depth, oz + room.depth + t.south);
 
     const floor = boxNode("Piso", { min: [ox - t.west, -100, oz - t.north], max: [ox + room.width + t.east, 0, oz + room.depth + t.south] }, "floor", { handy: { areaM2: roomArea(room) / 1e6 } });
-    for (const blk of room.blocks ?? []) wallNodes.push(boxNode(blk.name, blockBox(room, blk), "wall", { handy: { block: blk.id, width: blk.width, depth: blk.depth, height: blk.height ?? room.height } }));
+    for (const blk of room.blocks ?? []) wallNodes.push(boxNode(blk.name, blockBox(room, blk), "wall", { handy: { block: blk.id, width: blk.width, depth: blk.depth, height: blk.height ?? room.height, ...(blk.kind ? { kind: blk.kind } : {}) } }));
     for (const pt of room.points ?? []) { const [x, y, z] = pointPosition(room, pt); wallNodes.push(boxNode(pt.name, { min: [x - 45, y - 60, z - 45], max: [x + 45, y + 60, z + 45] }, "white", { handy: { point: pt.id, kind: pt.kind } })); }
     const walls = add({ name: "Muros", children: wallNodes });
 

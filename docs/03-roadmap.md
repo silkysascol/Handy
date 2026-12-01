@@ -26,7 +26,7 @@ El centro de Handy es el duplicado virtual de los espacios del autor, sobre el q
 - [x] Herramientas MCP `world_*` para que la IA cree, consulte, coloque, revise, cotice y exporte.
 - [x] Intérprete de órdenes en español acotado a la selección (`runCommand`) y funciones para modificar habitaciones, aberturas y muebles con validación.
 - [x] Visor web: clic para seleccionar muro, abertura, mueble o habitación; barra de órdenes; precio en la esquina; avisos; deshacer; importar y exportar; tema claro y oscuro; actualización en vivo cuando la IA cambia el mundo.
-- [x] Pruebas de navegador en el repo (`pnpm e2e`): 50 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
+- [x] Pruebas de navegador en el repo (`pnpm e2e`): 55 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
 - [x] Plano de corte real: piezas acomodadas en tableros con ancho de disco, refilado y veta; despiece imprimible y CSV para la tienda (botón Despiece, `world_cutplan`). La cotización usa esos tableros, no un porcentaje.
 - [x] Pisos: baldosas dibujadas en la habitación, piezas enteras y cortes, cajas según la tienda, pega por formato y material, boquilla, guardaescobas; sumado al precio del mundo (`world_floor_plan`).
 - [x] Más muebles con el mismo generador: divisiones verticales (cuerpos iguales), cajones con correderas (frente visible o interiores tras puertas), barra de colgar con maletero, puertas de 2 por cuerpo. Con eso salen closets, cajoneras y bibliotecas con divisiones. Reglas nuevas: barra larga, closet poco profundo, cajón ancho.
@@ -90,7 +90,8 @@ Ver `docs/modulos/metal.md`.
 
 - [x] Menú de tres secciones: Espacios, Muebles, Objetos. Objetos aún no trae piezas: dice qué será.
 - [ ] Tema claro y oscuro con tokens CSS; sigue al sistema y se puede forzar.
-- [ ] Espacios: recintos no rectangulares dibujados en el plano (L, T, U), editar recortes en el plano, muros interiores sueltos y trasladar una habitación entera.
+- [x] Espacios: recintos en L, T y U, muros interiores y trasladar habitaciones. La habitación sigue siendo un rectángulo: la forma la dan sus recortes (macizos a toda altura pegados a un muro), y el plano dibuja el piso con su contorno real y las cotas de las caras del recorte. Se crean con la herramienta Recorte o con palabras ("habitación en L de 5 x 4 sin la esquina noreste de 2 x 1,5"); los macizos se arrastran y se estiran en el plano con las mismas reglas de crearlos; la herramienta Muro pone tabiques; una habitación se traslada con lo que tiene dentro, arrastrando, con flechas o con palabras, y si comparte muro solo se corre a lo largo de él (`world_add_cutout`, `world_add_inner_wall`, `world_move_room`).
+- [ ] Espacios: puertas en muros interiores y en las caras de un recorte; despegar una habitación de su vecina.
 
 - [ ] Visor 3D (react-three-fiber), piezas desde `placement`, animación de apertura por pieza.
 - [ ] Precio total en la esquina del visor con resumen al pasar el mouse; paneles plegables estilo Blender.

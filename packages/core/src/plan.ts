@@ -2,8 +2,8 @@ import type { Millimeters } from "./model/index.js";
 import type { Selection } from "./commands.js";
 import { pointPosition } from "./electrical.js";
 import {
-  blockBox, doorHinge, doorSwing, doorSweep, itemBox, neighborAcross, openingProblem, openingsThrough, slideRoom, swingConflicts, wallLength, wallNeighbors, WALL_NAMES,
-  type Opening, type PointKind, type Room, type WallSide, type World,
+  blockBox, blockEditProblem, blockWalls, cutoutProblem, floorPieces, doorHinge, doorSwing, doorSweep, innerWallProblem, innerWallRect, isCutout, itemBox, neighborAcross, openingProblem, openingsThrough, roomShape, slideRoom, swingConflicts, wallLength, wallNeighbors, SHAPE_WORDS, WALL_NAMES,
+  type Block, type InnerWallInput, type Opening, type PointKind, type Room, type RoomShape, type WallSide, type World,
 } from "./world.js";
 
 /**
@@ -30,6 +30,13 @@ export interface PlanRoom {
   label: { at: PlanPoint; size: number; lines: [string, string] };
   /** Muros que comparte, con quién. */
   shares: { wall: WallSide; roomId: string; roomName: string; theirWall: WallSide }[];
+  /** La forma, si no es rectangular: en L, en U, en T u otra (por sus recortes). */
+  shape?: Exclude<RoomShape, "rectangular">;
+  /**
+   * El contorno real del piso, si los macizos pegados a los muros lo cambian: un polígono por pedazo (el mayor primero), en mm de la
+   * casa y en sentido horario. Sin valor, es el rectángulo.
+   */
+  outline?: PlanPoint[][];
   doors: number;
   windows: number;
   passes: number;
@@ -72,7 +79,15 @@ export interface PlanOpening {
   clash?: boolean;
 }
 
-export interface PlanBlock { roomId: string; id: string; name: string; sel: Selection; rect: PlanRect; /** No llega al techo: un muro bajo, un poyo. */ low: boolean }
+export interface PlanBlock {
+  roomId: string; id: string; name: string; sel: Selection; rect: PlanRect;
+  /** No llega al techo: un muro bajo, un poyo. */
+  low: boolean;
+  /** Un recorte: a toda altura y pegado a un muro, cambia la forma del recinto. */
+  cutout?: true;
+  /** Un muro interior suelto. */
+  partition?: true;
+}
 
 export interface PlanItem {
   id: string;
@@ -101,6 +116,8 @@ export interface PlanDim {
   vertical: boolean;
   /** Dentro de la habitación: los muros compartidos llevan la cota de cada lado por dentro, para que no choquen. */
   inside: boolean;
+  /** La cota de una cara de un recorte: `wall` es el lado del recorte donde está esa cara. */
+  blockId?: string;
 }
 
 export interface Plan {
@@ -281,7 +298,7 @@ export function buildPlan(world: World): Plan {
 
     for (const b of room.blocks ?? []) {
       const bb = blockBox(room, b);
-      blocks.push({ roomId: room.id, id: b.id, name: b.name, sel: { kind: "block", roomId: room.id, blockId: b.id }, rect: rect(bb.min[0], bb.min[2], bb.max[0], bb.max[2]), low: b.height !== undefined && b.height < room.height });
+      blocks.push({ roomId: room.id, id: b.id, name: b.name, sel: { kind: "block", roomId: room.id, blockId: b.id }, rect: rect(bb.min[0], bb.min[2], bb.max[0], bb.max[2]), low: b.height !== undefined && b.height < room.height, ...(isCutout(room, b) ? { cutout: true as const } : {}), ...(b.kind === "wall" ? { partition: true as const } : {}) });
     }
 
     for (const i of world.items.filter((x) => x.roomId === room.id)) {
@@ -342,6 +359,20 @@ export function buildPlan(world: World): Plan {
       if (n.length === 1 && wallLength(n[0].room, n[0].wall) === d.value && (pick === "north" || pick === "south" ? n[0].room.origin[0] === ox : n[0].room.origin[1] === oz)) insideShown.push(`${room.id}:${pick}`);
       dims.push(d);
     }
+    // Cada cara libre de un recorte lleva su cota, por el lado del piso (las dos caras de la L).
+    for (const b of room.blocks ?? []) {
+      if (!isCutout(room, b)) continue;
+      for (const f of SIDES) {
+        const room2 = f === "north" ? b.z : f === "south" ? room.depth - b.z - b.depth : f === "west" ? b.x : room.width - b.x - b.width;
+        if (room2 <= 0) continue;
+        const alongX = f === "north" || f === "south", out = f === "north" || f === "west" ? -1 : 1;
+        const face = f === "north" ? oz + b.z : f === "south" ? oz + b.z + b.depth : f === "west" ? ox + b.x : ox + b.x + b.width;
+        const from = alongX ? ox + b.x : oz + b.z, to = from + (alongX ? b.width : b.depth);
+        const line = face + out * Math.min(DIM_GAP, room2 / 3), textAt = line + out * (textSize * 0.35 + textSize / 2);
+        const p = (u: number, v: number): PlanPoint => (alongX ? [u, v] : [v, u]);
+        dims.push({ roomId: room.id, wall: f, value: to - from, from: p(from, line), to: p(to, line), text: p((from + to) / 2, textAt), vertical: !alongX, inside: true, blockId: b.id });
+      }
+    }
   }
 
   const rooms: PlanRoom[] = world.rooms.map((room) => {
@@ -360,24 +391,32 @@ export function buildPlan(world: World): Plan {
       ...points.filter((p) => p.roomId === room.id).map((p) => ({ r: rect(p.at[0] - pointSize, p.at[1] - pointSize, p.at[0] + pointSize, p.at[1] + pointSize), w: 1 })),
       ...dims.filter((d) => d.inside && d.roomId === room.id).map((d) => ({ r: dimTextBox(d, textSize), w: 2 })),
     ];
+    // Si los macizos parten la habitación, la etiqueta va en el pedazo más grande: los otros cuentan como macizo. Solo cuenta lo que
+    // llega al techo: un muro bajo o un poyo se ve por encima y el piso se dibuja como siempre.
+    const pieces = floorPieces(room);
+    const others = pieces.slice(1).flatMap((pc) => pc.cells.map((c) => rect(c.x0 + ox, c.z0 + oz, c.x1 + ox, c.z1 + oz)));
     let best: { at: PlanPoint; hard: number; soft: number; dist: number } | undefined;
     const steps = 12;
     for (let gx = 0; gx <= steps; gx++) for (let gz = 0; gz <= steps; gz++) {
       const cx = room.width > bw ? ox + bw / 2 + ((room.width - bw) * gx) / steps : ox + room.width / 2;
       const cz = room.depth > bh ? oz + bh / 2 + ((room.depth - bh) * gz) / steps : oz + room.depth / 2;
       const box = rect(cx - bw / 2, cz - bh / 2, cx + bw / 2, cz + bh / 2);
-      const hard = solids.reduce((a, s) => a + cross(box, s), 0);
+      const hard = solids.reduce((a, s) => a + cross(box, s), 0) + others.reduce((a, s) => a + cross(box, s), 0);
       const softHit = soft.reduce((a, s) => a + cross(box, s.r) * s.w, 0);
       const dist = Math.hypot(cx - (ox + room.width / 2), cz - (oz + room.depth / 2));
       const c = { at: [Math.round(cx), Math.round(cz)] as PlanPoint, hard, soft: softHit, dist };
       if (!best || c.hard < best.hard - 1 || (Math.abs(c.hard - best.hard) <= 1 && (c.soft < best.soft - 1 || (Math.abs(c.soft - best.soft) <= 1 && c.dist < best.dist - 0.5)))) best = c;
     }
     const opens = SIDES.flatMap((w) => openingsThrough(world, room, w));
+    const shape = roomShape(room);
+    const reshaped = pieces.length > 1 || pieces[0].points.length !== 4 || pieces[0].area !== room.width * room.depth;
     return {
       id: room.id, name: room.name, sel: { kind: "room", roomId: room.id }, rect: r, width: room.width, depth: room.depth,
       areaM2: Math.round(free / 1e4) / 100, perimeter, label: { at: best!.at, size, lines },
       shares: SIDES.flatMap((w) => wallNeighbors(world, room, w).map((n) => ({ wall: w, roomId: n.room.id, roomName: n.room.name, theirWall: n.wall }))),
       doors: opens.filter((o) => o.type === "door").length, windows: opens.filter((o) => o.type === "window").length, passes: opens.filter((o) => o.type === "pass").length,
+      ...(shape !== "rectangular" ? { shape } : {}),
+      ...(reshaped ? { outline: pieces.map((pc) => pc.points.map(([x, z]): PlanPoint => [x + ox, z + oz])) } : {}),
     };
   });
 
@@ -535,6 +574,163 @@ export function snapToFaces(world: World, x: number, z: number, tolerance = 40):
   return { x: gx ?? Math.round(x / 10) * 10, z: gz ?? Math.round(z / 10) * 10, ...(gx !== undefined ? { guideX: gx } : {}), ...(gz !== undefined ? { guideZ: gz } : {}) };
 }
 
+// ---------- Recortes, muros interiores y macizos en el plano ----------
+
+/** La habitación cuyo piso (por dentro de sus muros) tiene el punto (x, z) de la casa, o `undefined`. */
+export function roomAt(world: World, x: number, z: number): Room | undefined {
+  return world.rooms.find((r) => x >= r.origin[0] && x <= r.origin[0] + r.width && z >= r.origin[1] && z <= r.origin[1] + r.depth);
+}
+
+/** Las caras donde pega el imán dentro de una habitación, en mm desde su esquina noroeste: sus muros y las de sus macizos (menos `except`). */
+function roomLines(room: Room, except?: string): { xs: number[]; zs: number[] } {
+  const others = (room.blocks ?? []).filter((b) => b.id !== except);
+  return { xs: [0, room.width, ...others.flatMap((b) => [b.x, b.x + b.width])], zs: [0, room.depth, ...others.flatMap((b) => [b.z, b.z + b.depth])] };
+}
+
+const nearest = (v: number, lines: number[], tolerance: number) => lines.map((c) => ({ c, d: Math.abs(c - v) })).filter((e) => e.d <= tolerance).sort((a, b) => a.d - b.d)[0]?.c;
+
+/** Cuánto correr un tramo [a0, a1] para que uno de sus bordes quede sobre una cara a `tolerance` o menos (el más cercano); 0 si ninguno. */
+function edgeSnap(a0: number, a1: number, lines: number[], tolerance: number): number {
+  const c = [a0, a1].flatMap((a) => lines.map((l) => l - a)).filter((d) => Math.abs(d) <= tolerance).sort((p, q) => Math.abs(p) - Math.abs(q));
+  return c[0] ?? 0;
+}
+
+/**
+ * Imán dentro de una habitación: el punto (x, z) de la casa se pega, a `tolerance` mm o menos, a las caras interiores de los muros de
+ * esa habitación y a las de sus macizos; si no, a la rejilla de 10 mm medida desde su esquina. Devuelve también en mm de la habitación.
+ */
+export function snapInRoom(room: Room, x: number, z: number, tolerance = 40, except?: string): { x: number; z: number; local: { x: number; z: number }; guideX?: number; guideZ?: number } {
+  const [ox, oz] = room.origin, { xs, zs } = roomLines(room, except);
+  const lx = Math.min(room.width, Math.max(0, x - ox)), lz = Math.min(room.depth, Math.max(0, z - oz));
+  const gx = nearest(lx, xs, tolerance), gz = nearest(lz, zs, tolerance);
+  const local = { x: gx ?? Math.round(lx / 10) * 10, z: gz ?? Math.round(lz / 10) * 10 };
+  return { x: local.x + ox, z: local.z + oz, local, ...(gx !== undefined ? { guideX: gx + ox } : {}), ...(gz !== undefined ? { guideZ: gz + oz } : {}) };
+}
+
+/** Lo que saldría de arrastrar con la herramienta Recorte de `start` a `end` (mm de la casa) en una habitación. */
+export interface CutoutDraft { roomId: string; rect: { x: number; z: number; width: number; depth: number }; problem?: string; /** Cómo queda el recinto, si cabe. */ shape?: RoomShape }
+
+export function cutoutDraft(world: World, roomId: string, start: { x: number; z: number }, end: { x: number; z: number }, tolerance = 40): CutoutDraft {
+  const room = world.rooms.find((r) => r.id === roomId)!;
+  const a = snapInRoom(room, start.x, start.z, tolerance).local, b = snapInRoom(room, end.x, end.z, tolerance).local;
+  const rect = { x: Math.min(a.x, b.x), z: Math.min(a.z, b.z), width: Math.abs(b.x - a.x), depth: Math.abs(b.z - a.z) };
+  const problem = cutoutProblem(world, roomId, rect);
+  return { roomId, rect, ...(problem ? { problem } : { shape: roomShape({ ...room, blocks: [...(room.blocks ?? []), { id: "nuevo", name: "Recorte", ...rect }] }) }) };
+}
+
+/** Lo que saldría de arrastrar con la herramienta Muro: un muro interior recto, horizontal o vertical según el arrastre dominante. */
+export interface InnerWallDraft { roomId: string; wall: InnerWallInput; rect: { x: number; z: number; width: number; depth: number }; problem?: string; /** Parte la habitación en dos (se crea igual, con aviso). */ splits: boolean }
+
+export function innerWallDraft(world: World, roomId: string, start: { x: number; z: number }, end: { x: number; z: number }, tolerance = 40, thickness = 100): InnerWallDraft {
+  const room = world.rooms.find((r) => r.id === roomId)!, [ox, oz] = room.origin, { xs, zs } = roomLines(room);
+  const along: "x" | "z" = Math.abs(end.x - start.x) >= Math.abs(end.z - start.z) ? "x" : "z";
+  const [lines, max, crossLines, crossMax] = along === "x" ? [xs, room.width, zs, room.depth] : [zs, room.depth, xs, room.width];
+  const [s, e, c] = along === "x" ? [start.x - ox, end.x - ox, start.z - oz] : [start.z - oz, end.z - oz, start.x - ox];
+  // Cada extremo se pega a un muro o a un macizo cercano; si no, cada 10 mm.
+  const tip = (v: number) => Math.min(max, Math.max(0, nearest(v, lines, tolerance) ?? Math.round(v / 10) * 10));
+  const a = tip(Math.min(s, e)), b = tip(Math.max(s, e));
+  // De través va centrado en el puntero; una de sus caras se pega a otra cara cercana.
+  let c0 = c - thickness / 2;
+  const shift = edgeSnap(c0, c0 + thickness, crossLines, tolerance);
+  c0 = shift ? c0 + shift : Math.round(c0 / 10) * 10;
+  c0 = Math.min(crossMax - thickness, Math.max(0, c0));
+  const wall: InnerWallInput = { x: along === "x" ? a : c0, z: along === "x" ? c0 : a, length: b - a, along, thickness };
+  const problem = innerWallProblem(world, roomId, wall);
+  const rect = innerWallRect(wall);
+  const splits = !problem && floorPieces(room, [...(room.blocks ?? []), { id: "nuevo", name: "Muro", ...rect }]).length > floorPieces(room).length;
+  return { roomId, wall, rect, ...(problem ? { problem } : {}), splits };
+}
+
+/**
+ * Adónde va un macizo que se arrastra a (x, z) (su esquina noroeste, en mm de su habitación): cada 10 mm, con imán a las caras de los
+ * muros y de los otros macizos, sin salirse. Un recorte sigue pegado a los muros que tocaba: solo corre a lo largo. Si ahí no cabe
+ * (`blockEditProblem`: las reglas de crearlo), se queda en lo más lejos que cabe en línea recta desde `from` (la última posición buena),
+ * en la rejilla, y `problem` dice por qué.
+ */
+export function blockMoveTarget(world: World, roomId: string, blockId: string, x: number, z: number, opts: { tolerance?: number; from?: { x: number; z: number } } = {}): { x: number; z: number; problem?: string } {
+  const room = world.rooms.find((r) => r.id === roomId)!, b = room.blocks!.find((k) => k.id === blockId)!, tol = opts.tolerance ?? 40;
+  const { xs, zs } = roomLines(room, blockId), others = room.blocks!.filter((k) => k.id !== blockId);
+  let tx = Math.round(x / 10) * 10, tz = Math.round(z / 10) * 10;
+  tx += edgeSnap(tx, tx + b.width, xs, tol); tz += edgeSnap(tz, tz + b.depth, zs, tol);
+  const stuck = isCutout(room, b) ? blockWalls(room, b) : [];
+  if (stuck.includes("west")) tx = 0; else if (stuck.includes("east")) tx = room.width - b.width;
+  if (stuck.includes("north")) tz = 0; else if (stuck.includes("south")) tz = room.depth - b.depth;
+  tx = Math.min(room.width - b.width, Math.max(0, tx)); tz = Math.min(room.depth - b.depth, Math.max(0, tz));
+  const problemAt = (px: number, pz: number) => blockEditProblem(world, roomId, blockId, { x: px, z: pz, width: b.width, depth: b.depth });
+  const problem = problemAt(tx, tz);
+  if (!problem) return { x: tx, z: tz };
+  const from = opts.from ?? { x: b.x, z: b.z };
+  if (problemAt(from.x, from.z)) return { x: from.x, z: from.z, problem };
+  let lo = 0, hi = 1;
+  const at = (k: number) => ({ x: Math.round(from.x + (tx - from.x) * k), z: Math.round(from.z + (tz - from.z) * k) });
+  for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2, p = at(mid); if (problemAt(p.x, p.z)) hi = mid; else lo = mid; }
+  // Lo último que cabe también va cada 10 mm: lo que no queda pegado a una cara se recoge hacia `from`, sin pasarse de él.
+  const p = at(lo), gx = toGrid(p.x, from.x, [b.width], xs), gz = toGrid(p.z, from.z, [b.depth], zs);
+  if ((gx !== p.x || gz !== p.z) && !problemAt(gx, gz)) return { x: gx, z: gz, problem };
+  return { ...p, problem };
+}
+
+/**
+ * `v` en la rejilla de 10 mm, recogido hacia `from` sin pasarse: así lo último que cabe no queda a 1 mm de un muro. Se queda como está si
+ * ya cae en la rejilla o si un borde (en `v` y `v` más cada largo de `sizes`) queda justo sobre una cara de `lines`.
+ */
+function toGrid(v: number, from: number, sizes: number[], lines: number[]): number {
+  if (v === from || v % 10 === 0 || [0, ...sizes].some((s) => lines.includes(v + s))) return v;
+  const g = v > from ? Math.floor(v / 10) * 10 : Math.ceil(v / 10) * 10;
+  return (g - from) * (v - from) < 0 ? from : g;
+}
+
+/**
+ * Adónde llega el lado `side` de un macizo que se estira o se achica con su tirador hasta `value` (mm desde el muro oeste o el norte):
+ * cada 10 mm, con imán a los muros y a los otros macizos, y al menos 50 mm por lado (300 de largo en un muro interior). Si no cabe
+ * (`blockEditProblem`), se queda en lo más que cabe desde `from`.
+ */
+export function blockResizeTarget(world: World, roomId: string, blockId: string, side: WallSide, value: number, opts: { tolerance?: number; from?: number } = {}): { rect: { x: number; z: number; width: number; depth: number }; problem?: string } {
+  const room = world.rooms.find((r) => r.id === roomId)!, b = room.blocks!.find((k) => k.id === blockId)!, tol = opts.tolerance ?? 40;
+  const { xs, zs } = roomLines(room, blockId), others = room.blocks!.filter((k) => k.id !== blockId);
+  const alongX = side === "east" || side === "west", lines = alongX ? xs : zs;
+  // El lado contrario queda donde está.
+  const lo0 = alongX ? b.x : b.z, hi0 = alongX ? b.x + b.width : b.z + b.depth, max = alongX ? room.width : room.depth;
+  let v = nearest(value, lines, tol) ?? Math.round(value / 10) * 10;
+  // Al menos 50 mm por lado; un muro interior, al menos 300 de largo (sus tiradores son sus extremos).
+  const min = b.kind === "wall" ? 300 : 50, wanted = v;
+  v = side === "west" || side === "north" ? Math.min(hi0 - min, Math.max(0, v)) : Math.max(lo0 + min, Math.min(max, v));
+  const short = b.kind === "wall" && (side === "west" || side === "north" ? wanted > hi0 - min : wanted < lo0 + min) ? "Un muro interior mide al menos 300 mm de largo." : undefined;
+  const rectFor = (p: number) => {
+    const a = side === "west" || side === "north" ? p : lo0, c = side === "west" || side === "north" ? hi0 : p;
+    return alongX ? { x: a, z: b.z, width: c - a, depth: b.depth } : { x: b.x, z: a, width: b.width, depth: c - a };
+  };
+  const problemAt = (p: number) => blockEditProblem(world, roomId, blockId, rectFor(p));
+  const problem = problemAt(v);
+  if (!problem) return { rect: rectFor(v), ...(short ? { problem: short } : {}) };
+  const from = opts.from ?? (side === "west" || side === "north" ? lo0 : hi0);
+  if (problemAt(from)) return { rect: rectFor(from), problem };
+  let lo = from, hi = v;
+  while (Math.abs(hi - lo) > 1) { const mid = Math.round((lo + hi) / 2); if (mid === lo || mid === hi) break; if (problemAt(mid)) hi = mid; else lo = mid; }
+  // Cada 10 mm: lo último que cabe se recoge a la rejilla, salvo que quede justo sobre una cara.
+  const g = toGrid(lo, from, [], lines);
+  return { rect: rectFor(g !== lo && !problemAt(g) ? g : lo), problem };
+}
+
+/** Los lados de un macizo que llevan tirador: los que no tocan un muro; en un muro interior, solo sus dos extremos. */
+export function blockHandles(room: Room, b: Block): WallSide[] {
+  const stuck = blockWalls(room, b), ends: WallSide[] = b.kind === "wall" ? (b.depth > b.width ? ["north", "south"] : ["west", "east"]) : SIDES;
+  return SIDES.filter((s) => ends.includes(s) && !stuck.includes(s));
+}
+
+/** Imán para trasladar una habitación: su huella (con sus muros) se pega, a `tolerance` o menos, a las caras exteriores de las otras; si no, cada 10 mm. */
+export function snapRoomMove(world: World, roomIds: string[], dx: number, dz: number, tolerance = 40): { dx: number; dz: number; guideX?: number; guideZ?: number } {
+  const ids = new Set(roomIds), mine = world.rooms.filter((r) => ids.has(r.id)), theirs = world.rooms.filter((r) => !ids.has(r.id));
+  const fp = (r: Room) => [r.origin[0] - r.wallThickness.west, r.origin[1] - r.wallThickness.north, r.origin[0] + r.width + r.wallThickness.east, r.origin[1] + r.depth + r.wallThickness.south];
+  const xs = theirs.flatMap((r) => [fp(r)[0], fp(r)[2]]), zs = theirs.flatMap((r) => [fp(r)[1], fp(r)[3]]);
+  const pick = (d: number, edges: number[], lines: number[]) => {
+    const c = edges.flatMap((e) => lines.map((l) => ({ d: l - e, l }))).filter((q) => Math.abs(q.d - d) <= tolerance).sort((p, q) => Math.abs(p.d - d) - Math.abs(q.d - d))[0];
+    return c ? { v: Math.round(c.d), guide: c.l } : { v: Math.round(d / 10) * 10 };
+  };
+  const sx = pick(dx, mine.flatMap((r) => [fp(r)[0], fp(r)[2]]), xs), sz = pick(dz, mine.flatMap((r) => [fp(r)[1], fp(r)[3]]), zs);
+  return { dx: sx.v, dz: sz.v, ...(sx.guide !== undefined ? { guideX: sx.guide } : {}), ...(sz.guide !== undefined ? { guideZ: sz.guide } : {}) };
+}
+
 // ---------- Dibujo ----------
 
 export interface PlanSvgOptions {
@@ -556,7 +752,7 @@ const selAttr = (s: Selection, extra = "") => ` data-sel="${esc(JSON.stringify(s
 /** Paleta clara de impresión. El visor la cambia con sus propios colores (selectores con más peso). */
 export const PLAN_STYLE = `.handy-plan{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
 .handy-plan .plan-paper{fill:#ffffff}
-.handy-plan .plan-room rect{fill:#f4f2ed;stroke:none}
+.handy-plan .plan-room rect,.handy-plan .plan-room path{fill:#f4f2ed;stroke:none}
 .handy-plan .plan-wall rect{fill:#2b2e31;stroke:none}
 .handy-plan .plan-block rect{fill:#2b2e31;stroke:#2b2e31;stroke-width:1}
 .handy-plan .plan-block.plan-low rect{fill:#b9bec3;stroke:#2b2e31;stroke-width:16;stroke-dasharray:60 40}
@@ -588,8 +784,8 @@ export const PLAN_STYLE = `.handy-plan{font-family:Inter,system-ui,-apple-system
 .handy-plan .plan-scale .plan-white{fill:#ffffff;stroke:#1b1f23;stroke-width:8}
 .handy-plan .plan-scale text,.handy-plan .plan-north text{fill:#1b1f23}
 .handy-plan .plan-north path{fill:#1b1f23}
-.handy-plan .plan-selected rect,.handy-plan .plan-room.plan-selected rect{fill:#C96F1E}
-.handy-plan .plan-room.plan-selected rect{fill-opacity:0.18}
+.handy-plan .plan-selected rect,.handy-plan .plan-room.plan-selected rect,.handy-plan .plan-room.plan-selected path{fill:#C96F1E}
+.handy-plan .plan-room.plan-selected rect,.handy-plan .plan-room.plan-selected path{fill-opacity:0.18;stroke:none}
 .handy-plan .plan-item.plan-selected rect{fill:#C96F1E;fill-opacity:0.35;stroke:#C96F1E}
 .handy-plan .plan-selected line,.handy-plan .plan-selected path{stroke:#C96F1E}
 .handy-plan .plan-opening.plan-selected .plan-hole{fill:#C96F1E;fill-opacity:0.55}
@@ -634,8 +830,10 @@ export function planSvg(world: World, opts: PlanSvgOptions = {}): string {
   const r = (q: PlanRect, extra = "") => `<rect x="${n(q.x0)}" y="${n(q.z0)}" width="${n(q.x1 - q.x0)}" height="${n(q.z1 - q.z0)}"${extra}/>`;
   const out: string[] = [];
 
-  out.push(`<g class="plan-rooms">${plan.rooms.map((room) => `<g class="${cls("plan-room", room.sel)}"${selAttr(room.sel)}><title>${esc(room.name)}</title>${r(room.rect)}</g>`).join("")}</g>`);
-  out.push(`<g class="plan-blocks">${plan.blocks.map((k) => `<g class="${cls(`plan-block${k.low ? " plan-low" : ""}`, k.sel)}"${selAttr(k.sel)}><title>${esc(k.name)}</title>${r(k.rect)}</g>`).join("")}</g>`);
+  // El piso: el rectángulo o, si los macizos pegados a los muros lo cambian, su contorno real (la L se lee como una L).
+  const floor = (room: PlanRoom) => (room.outline ? `<path d="${room.outline.map((pc) => `M${pc.map(([x, z]) => `${n(x)} ${n(z)}`).join("L")}Z`).join("")}"/>` : r(room.rect));
+  out.push(`<g class="plan-rooms">${plan.rooms.map((room) => `<g class="${cls("plan-room", room.sel)}"${selAttr(room.sel)}${room.shape ? ` data-shape="${room.shape}"` : ""}><title>${esc(room.name)}</title>${floor(room)}</g>`).join("")}</g>`);
+  out.push(`<g class="plan-blocks">${plan.blocks.map((k) => `<g class="${cls(`plan-block${k.low ? " plan-low" : ""}${k.partition ? " plan-partition" : ""}`, k.sel)}"${selAttr(k.sel)}><title>${esc(k.name)}</title>${r(k.rect)}</g>`).join("")}</g>`);
   if (opts.items !== false) {
     out.push(`<g class="plan-items">${plan.items.map((i) => {
       const l = i.label;
@@ -654,7 +852,7 @@ export function planSvg(world: World, opts: PlanSvgOptions = {}): string {
     out.push(`<g class="plan-dims" font-size="${T}">${plan.dims.map((d) => {
       const [x0, z0] = d.from, [x1, z1] = d.to;
       const ticks = d.vertical ? [[x0 - tick, z0, x0 + tick, z0], [x1 - tick, z1, x1 + tick, z1]] : [[x0, z0 - tick, x0, z0 + tick], [x1, z1 - tick, x1, z1 + tick]];
-      return `<g class="plan-dim${d.inside ? " plan-inside" : ""}" data-room="${esc(d.roomId)}" data-wall="${d.wall}"><line x1="${n(x0)}" y1="${n(z0)}" x2="${n(x1)}" y2="${n(z1)}"/>${ticks.map((t) => `<line x1="${n(t[0])}" y1="${n(t[1])}" x2="${n(t[2])}" y2="${n(t[3])}"/>`).join("")}<text x="${n(d.text[0])}" y="${n(d.text[1])}" text-anchor="middle" dominant-baseline="central"${d.vertical ? ` transform="rotate(-90 ${n(d.text[0])} ${n(d.text[1])})"` : ""}>${d.value}</text></g>`;
+      return `<g class="plan-dim${d.inside ? " plan-inside" : ""}" data-room="${esc(d.roomId)}" data-wall="${d.wall}"${d.blockId ? ` data-block="${esc(d.blockId)}"` : ""}><line x1="${n(x0)}" y1="${n(z0)}" x2="${n(x1)}" y2="${n(z1)}"/>${ticks.map((t) => `<line x1="${n(t[0])}" y1="${n(t[1])}" x2="${n(t[2])}" y2="${n(t[3])}"/>`).join("")}<text x="${n(d.text[0])}" y="${n(d.text[1])}" text-anchor="middle" dominant-baseline="central"${d.vertical ? ` transform="rotate(-90 ${n(d.text[0])} ${n(d.text[1])})"` : ""}>${d.value}</text></g>`;
     }).join("")}</g>`);
   }
   out.push(`<g class="plan-labels">${plan.rooms.map((room) => `<g class="plan-label" data-room="${esc(room.id)}"><text x="${n(room.label.at[0])}" y="${n(room.label.at[1] - room.label.size * 0.35)}" font-size="${room.label.size}" font-weight="600" text-anchor="middle" dominant-baseline="central">${esc(room.label.lines[0])}</text><text class="plan-sub" x="${n(room.label.at[0])}" y="${n(room.label.at[1] + room.label.size * 0.7)}" font-size="${n(room.label.size * 0.7)}" text-anchor="middle" dominant-baseline="central">${esc(room.label.lines[1])}</text></g>`).join("")}</g>`);
@@ -692,7 +890,10 @@ export function describePlan(world: World): string {
     const count = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : "");
     const opens = [count(r.doors, "puerta", "puertas"), count(r.windows, "ventana", "ventanas"), count(r.passes, "paso", "pasos")].filter(Boolean).join(", ") || "sin puertas, ventanas ni pasos";
     const shares = r.shares.map((s) => `al ${compass[s.wall]} con ${s.roomName} por el ${WALL_NAMES[s.wall]}`);
-    lines.push(`${r.name}: ${meters(r.width)} x ${meters(r.depth)} m por dentro, ${r.areaM2.toFixed(2).replace(".", ",")} m² libres, perímetro ${meters(r.perimeter)} m; ${opens}${shares.length ? `; da ${shares.join(" y ")}` : ""}.`);
+    const form = r.shape ? `${SHAPE_WORDS[r.shape]}, ` : "";
+    const cuts = plan.blocks.filter((b) => b.roomId === r.id && b.cutout).length;
+    const around = r.shape ? `por fuera ${cuts > 1 ? "de los recortes" : "del recorte"}` : "por dentro";
+    lines.push(`${r.name}: ${form}${meters(r.width)} x ${meters(r.depth)} m ${around}, ${r.areaM2.toFixed(2).replace(".", ",")} m² libres, perímetro ${meters(r.perimeter)} m; ${opens}${shares.length ? `; da ${shares.join(" y ")}` : ""}.`);
   }
   lines.push(`Total: ${(total / 100).toFixed(2).replace(".", ",")} m² libres.`);
   return lines.join("\n");

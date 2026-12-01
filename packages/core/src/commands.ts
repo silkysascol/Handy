@@ -8,7 +8,7 @@ import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type K
 import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
-  addBlock, addOpening, addRoom, attachRoom, describeDoor, describeWallMove, doorHinge, doorSideText, doorSwing, frontDepth, moveWall, neighborAcross, openingAxisSpan, OPPOSITE, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, slideNote, updateItem, updateOpening, updateRoom,
+  addBlock, addCutout, addInnerWall, blockProblem, cutoutProblem, roomArea, addOpening, addRoom, attachRoom, blockWalls, describeDoor, describeRoomMove, innerWallRect, isCutout, moveRoom, roomShape, splitWallNote, SHAPE_WORDS, describeWallMove, doorHinge, doorSideText, doorSwing, frontDepth, moveWall, neighborAcross, openingAxisSpan, OPPOSITE, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, slideNote, updateItem, updateOpening, updateRoom,
   wallLength, WALL_NAMES, type DoorHinge, type DoorSwing, type Opening, type PlacedItem, type Room, type WallSide, type World,
 } from "./world.js";
 
@@ -1113,6 +1113,157 @@ function blockPosition(room: { width: number; depth: number }, w: number, d: num
 
 const blockWhere = (room: { width: number; depth: number }, b: { x: number; z: number; width: number; depth: number }) => `a ${b.x} mm del muro oeste y ${b.z} mm del muro norte (quedan ${room.width - b.x - b.width} al este y ${room.depth - b.z - b.depth} al sur)`;
 
+/** "esquina noreste" y sus variantes. */
+const CORNER_WORD = /esquinas? (noroeste|noreste|suroeste|sureste|nororiente|noroccidente|suroriente|suroccidente)/;
+const CORNER_NAME: Record<string, string> = { noroeste: "noroeste", noreste: "noreste", suroeste: "suroeste", sureste: "sureste", nororiente: "noreste", noroccidente: "noroeste", suroriente: "sureste", suroccidente: "suroeste" };
+
+/**
+ * Un recorte de `w` x `d` (ancho de oeste a este por fondo de norte a sur, como todo macizo) pegado a un solo muro: centrado o a la
+ * distancia pedida desde la izquierda o la derecha de ese muro, mirándolo desde dentro.
+ */
+function cutoutOnWall(room: Room, wall: WallSide, w: number, d: number, anchor: Anchor): { x: number; z: number; width: number; depth: number } {
+  const along = wall === "north" || wall === "south" ? w : d;
+  const offset = offsetFor(anchor, wallLength(room, wall), along);
+  const at = wall === "north" ? { x: offset, z: 0 } : wall === "south" ? { x: room.width - offset - w, z: room.depth - d } : wall === "east" ? { x: room.width - w, z: offset } : { x: 0, z: room.depth - offset - d };
+  return { ...at, width: w, depth: d };
+}
+
+/** "Sala queda en L, con 17,0 m² de piso." */
+const shapeNote = (room: Room) => { const s = roomShape(room), m2 = `${(roomArea(room) / 1e6).toFixed(1).replace(".", ",")} m² de piso`; return `${room.name} queda ${s === "rectangular" ? `con ${m2}` : s === "otra" ? `con recortes y ${m2}` : `${SHAPE_WORDS[s]}, con ${m2}`}.`; };
+
+/** "en el muro norte, de 1500 a 3500 mm desde su izquierda". */
+function onWallWords(room: Room, wall: WallSide, b: { x: number; z: number; width: number; depth: number }): string {
+  const [a] = wall === "north" ? [b.x] : wall === "south" ? [room.width - b.x - b.width] : wall === "east" ? [b.z] : [room.depth - b.z - b.depth];
+  const len = wall === "north" || wall === "south" ? b.width : b.depth;
+  return `en el ${WALL_NAMES[wall]}, de ${a} a ${a + len} mm desde su izquierda`;
+}
+
+// ---------- Muros interiores sueltos ----------
+
+/** Solo estas palabras crean un muro interior: "muro" a secas es el de la habitación ("muro norte", "corre el muro"). */
+const INNER_WALL = /\b(?:muros? interior(?:es)?|tabiques?|muros? sueltos?)\b/;
+const WALL_DIST = new RegExp(String.raw`\ba ${NUM} ?${UNIT} (?:del|de la) (?:muro|pared) (norte|sur|este|oriente|oeste|occidente)\b`, "g");
+
+function createInnerWall(world: World, roomId: string, t: string): CommandResult {
+  const room = getRoom(world, roomId);
+  const example = '"muro interior de 2 m desde el muro norte a 1,5 m del muro oeste"';
+  // "de 2 m", "de 2 m de largo", "de 10 cm de grosor", "grosor 15 cm", "largo 2,4 m".
+  let length: number | undefined, thickness: number | undefined;
+  // "de 2 m de alto" no es el largo: un muro interior va hasta el techo.
+  const tall = /\bde (?:alto|altura)\b/.test(t);
+  for (const m of t.matchAll(new RegExp(String.raw`\bde ${NUM} ?${UNIT}( de (?:grosor|espesor|largo|longitud))?`, "g"))) {
+    if (!m[3] && /^ de (?:alto|altura)\b/.test(t.slice(m.index! + m[0].length))) continue;
+    const v = toMm(Number(m[1]), m[2]);
+    if (m[3] && /grosor|espesor/.test(m[3])) thickness ??= v; else length ??= v;
+  }
+  // "y 15 cm de grosor", "con 20 cm de grosor": el grosor también va antes de la palabra.
+  const thickBefore = t.match(new RegExp(String.raw`(?:^|\s)${NUM} ?${UNIT} de (?:grosor|espesor)\b`));
+  thickness = lengthAfter(t, "grosor|espesor") ?? (thickBefore ? toMm(Number(thickBefore[1]), thickBefore[2]) : undefined) ?? thickness ?? 100;
+  const before = t.match(new RegExp(String.raw`(?:^|\s)${NUM} ?${UNIT} de (?:largo|longitud)\b`));
+  length = lengthAfter(t, "largo|longitud") ?? (before ? toMm(Number(before[1]), before[2]) : undefined) ?? length;
+  const from = t.match(/\bdesde (?:el muro|la pared) (norte|sur|este|oriente|oeste|occidente)\b/);
+  const start = from ? WALL_WORD[from[1]] : undefined;
+  const wallToWall = /\bde (?:muro|pared) a (?:muro|pared)\b/.test(t);
+  const dists: Partial<Record<WallSide, number>> = {};
+  for (const m of t.matchAll(WALL_DIST)) dists[WALL_WORD[m[3]]] = toMm(Number(m[1]), m[2]);
+  // Sale de un muro hacia el de enfrente; si no se dice de cuál, lo dice el muro al que se mide la distancia (va paralelo a él).
+  const along: "x" | "z" | undefined = start ? (start === "north" || start === "south" ? "z" : "x") : wallToWall ? (dists.west !== undefined || dists.east !== undefined ? "z" : dists.north !== undefined || dists.south !== undefined ? "x" : undefined) : undefined;
+  if (!along) return fail(`Dime desde qué muro sale y a qué distancia de otro: ${example}.`);
+  const across = along === "z" ? (dists.west !== undefined ? { w: "west" as const, d: dists.west } : dists.east !== undefined ? { w: "east" as const, d: dists.east } : undefined)
+    : dists.north !== undefined ? { w: "north" as const, d: dists.north } : dists.south !== undefined ? { w: "south" as const, d: dists.south } : undefined;
+  if (!across) return fail(`Dime a qué distancia de un muro ${along === "z" ? "este u oeste" : "norte o sur"} va: ${along === "z" ? example : '"tabique de 2,4 m a 1 m del muro sur desde el muro este"'}.`);
+  const span = along === "z" ? room.depth : room.width;
+  if (wallToWall) length = span;
+  if (length === undefined) return fail(`${tall ? "Un muro interior va hasta el techo. " : ""}Dime cuánto mide de largo: ${example}, o "de muro a muro".`);
+  const pos = start === "south" ? room.depth - length : start === "east" ? room.width - length : 0;
+  const cross = across.w === "west" || across.w === "north" ? across.d : (along === "z" ? room.width : room.depth) - across.d - thickness;
+  const { block, splits } = addInnerWall(world, room.id, { x: along === "z" ? cross : pos, z: along === "z" ? pos : cross, length, along, thickness });
+  const way = along === "z" ? "de norte a sur" : "de oeste a este";
+  const where = along === "z" ? `a ${block.x} mm del muro oeste y ${room.width - block.x - block.width} del muro este` : `a ${block.z} mm del muro norte y ${room.depth - block.z - block.depth} del muro sur`;
+  return {
+    ok: true, understood: true, select: { kind: "block", roomId: room.id, blockId: block.id },
+    message: `${block.name} de ${length} mm de largo y ${thickness} de grosor, ${way}${wallToWall ? ", de muro a muro" : start ? `, desde el ${WALL_NAMES[start]}` : ""}, ${where}.${tall ? " Va hasta el techo." : ""}${splits ? ` ${splitWallNote(room)}` : ""} ${room.name} queda con ${(roomArea(room) / 1e6).toFixed(1).replace(".", ",")} m² de piso.`,
+  };
+}
+
+// ---------- Trasladar una habitación ----------
+
+const WITH_NEIGHBORS = String.raw`(?: (?:con|junto con|y) (?:sus|las) vecinas)`;
+/** "mueve la habitación 1 m al este", "muévela 50 cm al sur", "muévela con sus vecinas 2 m al norte", "mueve toda la casa 1 m al oeste"; sin hacia dónde, el grupo 5 queda vacío y se pregunta. */
+const ROOM_MOVE = new RegExp(String.raw`^(?:por favor )?(?:mueve|muevela|muevelo|desplaza|desplazala|traslada|trasladala|corre|correla)(?: (la habitacion|el cuarto|la pieza|el recinto|esta habitacion|toda la casa|la casa entera|la casa|todo))?(${WITH_NEIGHBORS})?(?: unos| en)? ${NUM} ?${UNIT}(?:(?: (?:hacia|para))?(?: el| al| a la)? (norte|sur|este|oriente|oeste|occidente))?(${WITH_NEIGHBORS})?$`);
+
+function roomMoveCommand(world: World, roomId: string, t: string): CommandResult | null {
+  const m = t.match(ROOM_MOVE);
+  if (!m) return null;
+  if (!m[5]) return fail('Dime hacia dónde: "muévela 50 cm al sur". Puede ser al norte, al sur, al este o al oeste.');
+  const amount = toMm(Number(m[3]), m[4]), to = WALL_WORD[m[5]];
+  if (!amount) return fail('Dime cuánto moverla: "muévela 50 cm al sur".');
+  const all = !!m[1] && /casa|todo/.test(m[1]);
+  const dx = to === "east" ? amount : to === "west" ? -amount : 0, dz = to === "south" ? amount : to === "north" ? -amount : 0;
+  const move = moveRoom(world, roomId, dx, dz, { withNeighbors: !!(m[2] || m[6]), all });
+  return { ok: true, understood: true, select: { kind: "room", roomId }, message: describeRoomMove(move) };
+}
+
+// ---------- Habitaciones en L, T y U desde cero ----------
+
+const SHAPE_ASK = /\ben (?:forma de )?(l|u|t|ele)\b/;
+const CUT_CLAUSE = /,? ?\b(?:sin (?:(?:la|las) )?esquinas?|con (?:la |las )?esquinas? (?=[a-z ]*\brecortadas?\b)|(?:con )?(?:un |el |dos |los )?recortes?)\b/;
+/** Dónde va la habitación ("al sur de la cocina", "junto a la sala desplazada 50 cm"), aunque venga después del recorte. */
+const PLACE_CLAUSE = new RegExp(String.raw`,? ?\b(?:(?:al|a la|hacia el) (?:norte|sur|este|oriente|oeste|occidente) de(?:l| la| el)?|(?:arriba|abajo|junto|pegad[ao]|al lado) (?:de|a)(?:l| la| el)?) (?!muro|pared)[a-z][a-z0-9 ]*?(?=,|$| desplazad[ao]| corrid[ao]| de \d| sin | con )(?: (?:desplazad[ao]|corrid[ao])(?: de| a| en)? ${NUM} ?${UNIT})?`);
+const DIMS_ALL = new RegExp(String.raw`${NUM} ?${UNIT} ?(?:x|por) ?${NUM} ?${UNIT}`, "g");
+const SHAPE_EXAMPLE: Record<"L" | "U" | "T", string> = {
+  L: '"habitación en L de 5 x 4 sin la esquina noreste de 2 x 1,5"',
+  U: '"habitación en U de 5 x 4 con un recorte de 2 x 1 al centro del muro norte"',
+  T: '"habitación en T de 6 x 4 sin las esquinas suroeste y sureste de 2 x 1,5"',
+};
+
+/** "habitación en L de 5 x 4 sin la esquina noreste de 2 x 1,5": la habitación y sus recortes, todo o nada. `null` si no pide recortes. */
+function shapedRoomCommand(world: World, t: string, raw: string): CommandResult | null {
+  const shapeM = t.match(SHAPE_ASK), at = t.search(CUT_CLAUSE);
+  if ((!shapeM && at < 0) || !parseDims(at >= 0 ? t.slice(0, at) : t)) return null;
+  // "cocina en L" sin recorte habla de los muebles de la cocina, no de la forma del cuarto: se crea la habitación como siempre.
+  if (at < 0 && kitchenWord(t)) return null;
+  const asked = shapeM ? (shapeM[1] === "ele" ? "L" : (shapeM[1].toUpperCase() as "L" | "U" | "T")) : undefined;
+  let head = at >= 0 ? t.slice(0, at) : t, clause = at >= 0 ? t.slice(at) : "";
+  // "… sin la esquina noroeste de 1,5 x 1,5 al sur de la cocina": dónde va es de la habitación, no del recorte.
+  const place = clause.match(PLACE_CLAUSE);
+  if (place) { head = `${head} ${place[0].replace(/^,? ?/, "")}`; clause = clause.replace(place[0], ""); }
+  const corners = [...new Set([...clause.matchAll(/\b(noroeste|noreste|suroeste|sureste|nororiente|noroccidente|suroriente|suroccidente)\b/g)].map((x) => CORNER_NAME[x[1]]))];
+  const walls = [...new Set([...clause.matchAll(/\bmuro (norte|sur|este|oriente|oeste|occidente)\b/g)].map((x) => WALL_WORD[x[1]]))];
+  const wallM = corners.length ? null : clause.match(/\bmuro (norte|sur|este|oriente|oeste|occidente)\b/);
+  const ex = SHAPE_EXAMPLE[asked ?? (wallM ? "U" : corners.length > 1 ? "T" : "L")];
+  if (!corners.length && !wallM) return fail(`Dime ${asked === "U" ? "en qué muro va el recorte" : asked === "T" ? "las dos esquinas de un mismo muro que se recortan" : "qué esquina se recorta"} y de qué tamaño: ${ex}.`);
+  // Lo que no se puede hacer con una sola orden se dice, sin crear nada a medias.
+  const sizes = new Set([...clause.matchAll(DIMS_ALL)].map((m) => String(parseDims(m[0]))));
+  if (walls.length > 1 || (corners.length && walls.length)) return fail(`Con una orden va un recorte en un solo muro, o en esquinas. Crea la habitación con uno y después, con ella seleccionada, agrega el otro: "recorte de 2 x 1 al centro del muro sur".`);
+  if (sizes.size > 1) return fail(`Con una orden, los recortes de las esquinas van del mismo tamaño. Crea la habitación con uno y después, con ella seleccionada, agrega el otro: "recorta la esquina noreste 2 x 1,5 m".`);
+  const cut = parseDims(clause);
+  if (!cut) return fail(`Dime el tamaño del recorte, ancho (de oeste a este) por fondo (de norte a sur): ${ex}.`);
+  const [cw, cd] = cut;
+  const before = JSON.stringify({ rooms: world.rooms, items: world.items });
+  const made = createRoomFrom(world, head, raw);
+  if (!made.ok || made.select?.kind !== "room") return made;
+  const room = getRoom(world, made.select.roomId);
+  try {
+    if (wallM) addCutout(world, room.id, cutoutOnWall(room, WALL_WORD[wallM[1]], cw, cd, parseAnchor(clause)));
+    for (const c of corners) {
+      const [ns, ew] = CORNER[c];
+      addCutout(world, room.id, { x: ew === "west" ? 0 : room.width - cw, z: ns === "north" ? 0 : room.depth - cd, width: cw, depth: cd });
+    }
+  } catch (e) {
+    const back = JSON.parse(before) as Pick<World, "rooms" | "items">;
+    world.rooms = back.rooms; world.items = back.items;
+    const msg = (e as Error).message;
+    return fail(`No creé la habitación: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`);
+  }
+  const shape = roomShape(room);
+  const what = wallM ? `un recorte de ${cw} x ${cd} mm ${onWallWords(room, WALL_WORD[wallM[1]], room.blocks![0])}`
+    : `${corners.length > 1 ? `${corners.length === 2 ? "dos" : corners.length} recortes` : "un recorte"} de ${cw} x ${cd} mm en ${corners.length > 1 ? `las esquinas ${corners.slice(0, -1).join(", ")} y ${corners[corners.length - 1]}` : `la esquina ${corners[0]}`}`;
+  // "otra": "Queda con dos recortes …" (sin repetir "con recortes").
+  const form = shape === "rectangular" ? "Queda rectangular, con" : shape === "otra" ? "Queda con" : `Queda ${SHAPE_WORDS[shape]}, con`;
+  return { ...made, message: `${made.message} ${form} ${what}.${asked && asked !== shape ? ` Ojo: pediste en ${asked}${shape === "rectangular" || shape === "otra" ? "" : ` y queda en ${shape}`}.` : ""}` };
+}
+
 function createBlock(world: World, roomId: string, t: string): CommandResult {
   const room = getRoom(world, roomId);
   const dims = parseDims(t);
@@ -1123,8 +1274,27 @@ function createBlock(world: World, roomId: string, t: string): CommandResult {
   const [width, depth] = [dims?.[0] ?? def[0], dims?.[1] ?? def[1]];
   const height = dims?.[2] ?? lengthAfter(t, "alto|altura") ?? (low ? 900 : undefined);
   const dist = wallDistances(t);
+  // "recorte de 2 x 1 al centro del muro norte", "recorte de 1,5 x 1 en el muro sur a 1 m de la izquierda": pegado a un solo muro.
+  // Si la frase da la distancia a un muro del otro eje ("a 0 del muro oeste"), va ahí, como siempre.
+  const sideM = /recort/.test(t) && !CORNER_WORD.test(t) ? t.match(/muro (norte|sur|este|oriente|oeste|occidente)\b/) : null;
+  const sideWall = sideM ? WALL_WORD[sideM[1]] : undefined;
+  const placed = sideWall === "north" || sideWall === "south" ? dist.west !== undefined || dist.east !== undefined : dist.north !== undefined || dist.south !== undefined;
+  const side = sideM && !placed ? sideM : null;
+  if (side) {
+    // Las medidas son las del recorte: "habitación … de 5 x 4 con un recorte de 2 x 1 …" usa las segundas.
+    const [cw, cd] = parseDims(t.slice(t.search(/recort/))) ?? [width, depth];
+    const at = cutoutOnWall(room, WALL_WORD[side[1]], cw, cd, parseAnchor(t));
+    const b = addCutout(world, room.id, at);
+    return { ok: true, understood: true, select: { kind: "block", roomId: room.id, blockId: b.id }, message: `${b.name} de ${cw} x ${cd} mm ${onWallWords(room, WALL_WORD[side[1]], b)}. ${shapeNote(room)}` };
+  }
   if (closesCorner && (dist.north === undefined && dist.south === undefined || dist.west === undefined && dist.east === undefined)) return fail('Dime cuál esquina se cierra: "recorta la esquina noreste 2 x 1,5 m". Las esquinas son noroeste, noreste, suroeste y sureste.');
-  const b = addBlock(world, room.id, { name, width, depth, height, ...blockPosition(room, width, depth, dist) });
+  const at = blockPosition(room, width, depth, dist);
+  // Un recorte a toda altura pegado a un muro sigue además sus reglas: no tapa la puerta de la vecina ni parte la habitación.
+  if (closesCorner && height === undefined && blockWalls(room, { ...at, width, depth }).length && !blockProblem(room, { id: "nuevo", name, ...at, width, depth }, room.blocks ?? [])) {
+    const problem = cutoutProblem(world, room.id, { ...at, width, depth });
+    if (problem) return fail(problem);
+  }
+  const b = addBlock(world, room.id, { name, width, depth, height, ...at });
   const area = (room.width * room.depth - (room.blocks ?? []).reduce((a, x) => a + x.width * x.depth, 0)) / 1e6;
   return { ok: true, understood: true, select: { kind: "block", roomId: room.id, blockId: b.id }, message: `${b.name} de ${width} x ${depth} mm${b.height ? `, alto ${b.height} mm` : ", hasta el techo"}, ${blockWhere(room, b)}. ${room.name} queda con ${area.toFixed(1).replace(".", ",")} m² de piso.` };
 }
@@ -1139,6 +1309,19 @@ function blockCommand(world: World, sel: Extract<Selection, { kind: "block" }>, 
     return { ok: true, understood: true, select: { kind: "room", roomId: room.id }, message: `${b.name}: ya no está en ${room.name}.` };
   }
   const L = firstLength(t), dims = parseDims(t);
+  // Un muro interior: "largo 2,5 m" lo alarga desde el extremo que no toca un muro; "grosor 15 cm" lo engruesa desde su cara oeste o norte.
+  if (b.kind === "wall") {
+    const ns = b.depth > b.width, long = lengthAfter(t, "largo|longitud"), thick = lengthAfter(t, "grosor|espesor");
+    if (long !== undefined || thick !== undefined) {
+      const stuckEnd = blockWalls(room, b).filter((w) => (ns ? w === "south" : w === "east"));
+      const fromEnd = stuckEnd.length > 0 && !blockWalls(room, b).includes(ns ? "north" : "west");
+      const patch = ns ? { ...(long !== undefined ? { depth: long, ...(fromEnd ? { z: room.depth - long } : {}) } : {}), ...(thick !== undefined ? { width: thick } : {}) }
+        : { ...(long !== undefined ? { width: long, ...(fromEnd ? { x: room.width - long } : {}) } : {}), ...(thick !== undefined ? { depth: thick } : {}) };
+      if ((long ?? 300) < 300) return fail(`Un muro interior mide al menos 300 mm de largo.`);
+      updateBlock(world, room.id, b.id, patch);
+      return done(`${b.name}: ${ns ? b.depth : b.width} mm de largo y ${ns ? b.width : b.depth} de grosor, ${blockWhere(room, b)}.`);
+    }
+  }
   if (/hasta el techo|altura completa|toda la altura/.test(t)) { updateBlock(world, room.id, b.id, { height: null }); return done(`${b.name}: hasta el techo.`); }
   const h = lengthAfter(t, "alto|altura");
   if (h !== undefined) { updateBlock(world, room.id, b.id, { height: h }); return done(`${b.name}: alto ${b.height ?? room.height} mm.`); }
@@ -1341,6 +1524,11 @@ function roomCommand(world: World, sel: Extract<Selection, { kind: "room" }>, t:
   const done = (message: string): CommandResult => ({ ok: true, understood: true, select: sel, message });
   const renamed = renameRoom(world, sel, t, raw);
   if (renamed) return renamed;
+  // Trasladarla entera: "mueve la habitación 1 m al este", "muévela 50 cm al sur", "muévela con sus vecinas 2 m al norte", "mueve toda la casa 1 m al oeste".
+  const moved = roomMoveCommand(world, room.id, t);
+  if (moved) return moved;
+  // Un muro interior suelto: "muro interior de 2 m desde el muro norte a 1,5 m del muro oeste", "tabique de 2,4 m a 1 m del muro sur desde el muro este".
+  if (INNER_WALL.test(t) && !DELETE.test(t)) return createInnerWall(world, room.id, t);
   const dims = parseDims(t);
 
   // Electricidad: luces en el techo y tomas repartidas por los muros libres.
@@ -1415,6 +1603,15 @@ function roomNameFrom(raw: string): string {
 }
 
 function worldCommand(world: World, t: string, raw: string): CommandResult {
+  // "mueve toda la casa 1 m al oeste" también sin nada seleccionado.
+  if (world.rooms.length && /\b(?:toda la casa|la casa entera)\b/.test(t)) { const moved = roomMoveCommand(world, world.rooms[0].id, t); if (moved) return moved; }
+  // "habitación en L de 5 x 4 sin la esquina noreste de 2 x 1,5": con sus recortes.
+  const shaped = shapedRoomCommand(world, t, raw);
+  if (shaped) return shaped;
+  return createRoomFrom(world, t, raw);
+}
+
+function createRoomFrom(world: World, t: string, raw: string): CommandResult {
   const dims = parseDims(t);
   if (!dims) return unknown('Sin nada seleccionado puedes crear una habitación: "cocina de 2,8 x 2,4 m", "baño de 1,5 x 2,2 al este de la cocina" o "habitación Estudio de 3 x 3 x 2,6 m". Para lo demás, haz clic en un muro, un mueble o una abertura.');
   const name = roomNameFrom(raw) || `Habitación ${world.rooms.length + 1}`;

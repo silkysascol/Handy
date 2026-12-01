@@ -4,6 +4,7 @@ import {
   activeProviders, adjacentWall, APPLIANCES, blockBox, roomArea, clock, compassName, parseSunQuery, sunPatch, sunPosition, sunReport, sunVector, wallBearing, REFERENCE_DAYS, drillBands, electricalTakeoff, pointPosition, createPriceBook, effectiveOpenings, isPriceBook, isPriceCommand, needKey, priceAgeDays, runPriceCommand, checkWorld, createWorld, cutSheetHtml, dimensionsFor, exportGltf, freeWallRuns, getProfile, itemModel, itemTransform, mergedModel, panelBox, panelInstances, planBars, planFloor, quoteWorld, snapAlongWall, snapGap, updateItem, updateOpening, wallCoord, wallPoint, itemBox,
   runCommand, StaticCatalogProvider, wallBoxes, wallLength, wallRects, wallRectToBox, WALL_NAMES, buildPlan, describeWallMove, getRoom, maxWallMove, moveWall, OPPOSITE, planSvg, type WallMove,
   addOpening, describeDrawnRoom, doorSideText, doorSweeps, doorSwing, drawRoom, slideNote, swingConflicts, sweepPolygon, openingAt, planOpening, planOpeningMarkup, previewRoom, snapToFaces, type OpeningDraft, type RoomDraft,
+  addCutout, addInnerWall, blockHandles, blockMoveTarget, blockResizeTarget, cutoutDraft, describeRoomMove, floorPieces, innerWallDraft, moveRoom, roomAt, roomMoveLimit, roomShape, snapRoomMove, splitWallNote, updateBlock, SHAPE_WORDS, type CutoutDraft, type InnerWallDraft,
   type AABB, type DimLine, type PriceBook, type Room, type Selection, type StaticCatalog, type WallSide, type World, type WorldIssue, type WorldQuote,
 } from "@handy/core";
 import { openAssembly, type AssemblyHandle } from "./assembly-view.js";
@@ -791,8 +792,8 @@ const EXAMPLES: Record<Selection["kind"], string[]> = {
 /** En Espacios: lo que se dice de los cuartos, sus muros y lo que va en ellos. */
 const SPACE_EXAMPLES: Record<Selection["kind"], string[]> = {
   ...EXAMPLES,
-  world: ["cocina de 2,8 x 2,4 m", "baño de 1,5 x 2,2 al este de la cocina", "estudio de 3 x 3 al sur de la sala desplazado 50 cm", "estamos en Bogotá", "el muro norte mira al este", "vista 3d"],
-  room: ["llámala Estudio", "3,6 x 3,2 m", "alto 2,6 m", "grosor 15 cm", "columna de 30 x 30 a 2 m del muro oeste y 1 m del muro norte", "recorta la esquina noreste 2 x 1,5 m", "buitrón de 60 x 40 en la esquina suroeste", "2 luces", "reparte las tomas", "piso de porcelanato 60 x 60"],
+  world: ["cocina de 2,8 x 2,4 m", "baño de 1,5 x 2,2 al este de la cocina", "estudio de 3 x 3 al sur de la sala desplazado 50 cm", "habitación en L de 5 x 4 sin la esquina noreste de 2 x 1,5", "habitación en U de 5 x 4 con un recorte de 2 x 1 al centro del muro norte", "mueve toda la casa 1 m al oeste", "estamos en Bogotá", "el muro norte mira al este", "vista 3d"],
+  room: ["llámala Estudio", "3,6 x 3,2 m", "alto 2,6 m", "grosor 15 cm", "muévela 50 cm al sur", "muévela con sus vecinas 1 m al norte", "recorta la esquina noreste 2 x 1,5 m", "recorte de 2 x 1 al centro del muro norte", "muro interior de 2 m desde el muro norte a 1,5 m del muro oeste", "columna de 30 x 30 a 2 m del muro oeste y 1 m del muro norte", "buitrón de 60 x 40 en la esquina suroeste", "2 luces", "reparte las tomas", "piso de porcelanato 60 x 60"],
   wall: ["corre el muro 30 cm hacia afuera", "achica 20 cm", "que la habitación mida 4 m de ancho", "pon una puerta de 80 x 205 a 1 m de la izquierda", "puerta de 80 x 205 a 1 m de la izquierda que abra hacia afuera", "puerta corrediza de 90 x 210 centrada", "ventana de 120 x 100 centrada, antepecho 110", "paso de 90 x 210 centrado", "grosor 20 cm", "toma a 1 m de la izquierda", "interruptor"],
 };
 
@@ -856,7 +857,7 @@ function renderProps() {
     if (section === "espacios") {
       // Datos del recinto, los mismos del plano.
       const rec = buildPlan(world).rooms.find((x) => x.id === r.id);
-      if (rec) body += kv("Área libre", `${rec.areaM2.toFixed(2).replace(".", ",")} m²`) + kv("Perímetro", `${(rec.perimeter / 1000).toFixed(2).replace(".", ",")} m`);
+      if (rec) body += (rec.shape ? kv("Forma", SHAPE_WORDS[rec.shape]) : "") + kv("Área libre", `${rec.areaM2.toFixed(2).replace(".", ",")} m²`) + kv("Perímetro", `${(rec.perimeter / 1000).toFixed(2).replace(".", ",")} m`) + `<p class="note">En el plano: arrastra su piso para trasladarla; flechas, 10 mm (con Mayús, 100).</p>`;
     }
     if (r.floor) {
       const f = r.floor, plan = planFloor(r, f);
@@ -890,8 +891,9 @@ function renderProps() {
   } else if (s.kind === "block") {
     const r = world.rooms.find((x) => x.id === s.roomId)!;
     const b = r.blocks!.find((x) => x.id === s.blockId)!;
-    body = kv("Ancho × fondo", `${fmt(b.width)} × ${fmt(b.depth)} mm`) + kv("Alto", b.height ? `${fmt(b.height)} mm` : "hasta el techo") + kv("Del muro oeste", `${fmt(b.x)} mm`) + kv("Del muro norte", `${fmt(b.z)} mm`) +
-      kv("Al muro este", `${fmt(r.width - b.x - b.width)} mm`) + kv("Al muro sur", `${fmt(r.depth - b.z - b.depth)} mm`) + `<p class="note">Flechas: la mueven 10 mm hacia el oeste, el este, el norte o el sur; con Mayús, 100.</p>`;
+    const ns = b.depth > b.width;
+    body = (b.kind === "wall" ? kv("Muro interior", `${fmt(ns ? b.depth : b.width)} de largo × ${fmt(ns ? b.width : b.depth)} de grosor`) : kv("Ancho × fondo", `${fmt(b.width)} × ${fmt(b.depth)} mm`)) + kv("Alto", b.height ? `${fmt(b.height)} mm` : "hasta el techo") + kv("Del muro oeste", `${fmt(b.x)} mm`) + kv("Del muro norte", `${fmt(b.z)} mm`) +
+      kv("Al muro este", `${fmt(r.width - b.x - b.width)} mm`) + kv("Al muro sur", `${fmt(r.depth - b.z - b.depth)} mm`) + `<p class="note">Flechas: la mueven 10 mm hacia el oeste, el este, el norte o el sur; con Mayús, 100.${section === "espacios" ? " En el plano: arrástralo para moverlo y tira de sus tiradores para estirarlo." : ""}</p>`;
   } else if (s.kind === "opening") {
     const r = world.rooms.find((x) => x.id === s.roomId)!;
     const o = r.openings.find((x) => x.id === s.openingId)!;
@@ -1142,6 +1144,20 @@ function renderPlan() {
   applyPlanBox();
   if (hoverSel) planEl.querySelector(`[data-sel='${hoverSel}']`)?.classList.add("plan-hover");
   drawGhost();
+  drawHandles();
+}
+
+/** Tiradores del macizo seleccionado, en los lados que no tocan un muro (en un muro interior, sus dos extremos). */
+function drawHandles() {
+  planEl.querySelector("#plan-handles")?.remove();
+  const svg = planEl.querySelector("svg"), s = selection;
+  if (!svg || s.kind !== "block" || tool !== "select" || planDrag?.mode === "block") return;
+  const room = world.rooms.find((r) => r.id === s.roomId), b = room?.blocks?.find((x) => x.id === s.blockId);
+  if (!room || !b) return;
+  const [ox, oz] = room.origin, h = pxToMm(9), n = (v: number) => String(Math.round(v * 10) / 10);
+  const mid: Record<WallSide, [number, number]> = { north: [ox + b.x + b.width / 2, oz + b.z], south: [ox + b.x + b.width / 2, oz + b.z + b.depth], west: [ox + b.x, oz + b.z + b.depth / 2], east: [ox + b.x + b.width, oz + b.z + b.depth / 2] };
+  const marks = blockHandles(room, b).map((side) => `<rect class="plan-handle" data-handle="${side}" x="${n(mid[side][0] - h / 2)}" y="${n(mid[side][1] - h / 2)}" width="${n(h)}" height="${n(h)}"/>`).join("");
+  svg.insertAdjacentHTML("beforeend", `<g id="plan-handles" class="plan-handles">${marks}</g>`);
 }
 
 new ResizeObserver(() => {
@@ -1160,6 +1176,8 @@ planEl.addEventListener("wheel", (e) => {
   const p = planToMm(e.clientX, e.clientY);
   planBox = { x: p.x - (p.x - planBox.x) * k, y: p.z - (p.z - planBox.y) * k, w, h: planBox.h * k };
   applyPlanBox();
+  // Los tiradores conservan su tamaño en pantalla con cualquier zoom.
+  drawHandles();
 }, { passive: false });
 
 const NORMAL2: Record<WallSide, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
@@ -1179,7 +1197,7 @@ function planTarget(e: Event): Selection | null {
 }
 
 interface PlanDrag {
-  mode: "pan" | "wall" | "opening" | "room";
+  mode: "pan" | "wall" | "opening" | "room" | "cutout" | "partition" | "block" | "resize" | "move-room";
   x: number; y: number; at: { x: number; z: number }; box: { x: number; y: number; w: number; h: number };
   sel: Selection | null; snapshot: string; active: boolean; changed: boolean;
   /** Muro: lo ya corrido y la vecina que se corre con él. */
@@ -1190,8 +1208,17 @@ interface PlanDrag {
   blocked?: string;
   /** Lo más que cabe hacia un lado, ya buscado: `max` para cualquier medida más allá de `toward`. */
   limit?: { toward: number; max: number };
-  /** Habitación: la esquina donde empezó, ya con imán. */
+  /** Habitación: la esquina donde empezó, ya con imán. Recorte y muro: donde empezó, en mm de la casa. */
   start?: { x: number; z: number };
+  /** Recorte, muro, macizo o traslado: la habitación. */
+  roomId?: string;
+  /** Macizo: cuál, dónde estaba, la última posición que cupo y, con un tirador, qué lado se estira. */
+  blockId?: string;
+  origin?: { x: number; z: number };
+  last?: { x: number; z: number; side?: number };
+  side?: WallSide;
+  /** Traslado: lo ya movido. */
+  moved?: { dx: number; dz: number };
 }
 let planDrag: PlanDrag | null = null;
 let planQueued = false;
@@ -1207,12 +1234,33 @@ planEl.addEventListener("pointerdown", (e) => {
   if (tool !== "select") {
     const p = planToMm(e.clientX, e.clientY);
     const start = tool === "room" ? snapToFaces(world, p.x, p.z, snapMm()) : undefined;
-    planDrag = { mode: tool === "room" ? "room" : "pan", x: e.clientX, y: e.clientY, at: p, box: { ...planBox }, sel: null, snapshot: JSON.stringify(world), active: false, changed: false, applied: 0, startOffset: 0, ...(start ? { start: { x: start.x, z: start.z } } : {}) };
+    // Recorte y Muro se dibujan dentro de una habitación; fuera de ellas, arrastrar mueve la vista.
+    const inside = tool === "cutout" || tool === "wall" ? roomAt(world, p.x, p.z) : undefined;
+    const mode: PlanDrag["mode"] = tool === "room" ? "room" : inside ? (tool === "cutout" ? "cutout" : "partition") : "pan";
+    planDrag = { mode, x: e.clientX, y: e.clientY, at: p, box: { ...planBox }, sel: null, snapshot: JSON.stringify(world), active: false, changed: false, applied: 0, startOffset: 0, ...(start ? { start: { x: start.x, z: start.z } } : {}), ...(inside ? { start: p, roomId: inside.id } : {}) };
+    planEl.setPointerCapture(e.pointerId);
+    return;
+  }
+  const handle = (e.target as Element | null)?.closest?.("[data-handle]") as SVGElement | null;
+  if (handle && selection.kind === "block") {
+    // Un tirador del macizo seleccionado: estira o achica ese lado.
+    const s = selection, b = getRoom(world, s.roomId).blocks!.find((x) => x.id === s.blockId)!, side = handle.dataset.handle as WallSide;
+    const at = side === "west" ? b.x : side === "east" ? b.x + b.width : side === "north" ? b.z : b.z + b.depth;
+    planDrag = { mode: "resize", x: e.clientX, y: e.clientY, at: planToMm(e.clientX, e.clientY), box: { ...planBox }, sel: s, snapshot: JSON.stringify(world), active: false, changed: false, applied: 0, startOffset: at, roomId: s.roomId, blockId: b.id, side, last: { x: b.x, z: b.z, side: at } };
     planEl.setPointerCapture(e.pointerId);
     return;
   }
   const sel = planTarget(e);
   const roomOfSel = selectedRoom()?.id;
+  // Un macizo seleccionado, o uno de la habitación seleccionada, se arrastra; el piso de la habitación seleccionada la traslada.
+  const blockDrag = sel?.kind === "block" && (sameSel(sel, selection) || (selection.kind === "room" && sel.roomId === selection.roomId));
+  const roomDrag = sel?.kind === "room" && selection.kind === "room" && sel.roomId === selection.roomId;
+  if ((blockDrag && sel?.kind === "block") || (roomDrag && sel?.kind === "room")) {
+    const b = sel.kind === "block" ? getRoom(world, sel.roomId).blocks!.find((x) => x.id === sel.blockId)! : undefined;
+    planDrag = { mode: b ? "block" : "move-room", x: e.clientX, y: e.clientY, at: planToMm(e.clientX, e.clientY), box: { ...planBox }, sel, snapshot: JSON.stringify(world), active: false, changed: false, applied: 0, startOffset: 0, roomId: sel.roomId, ...(b ? { blockId: b.id, origin: { x: b.x, z: b.z }, last: { x: b.x, z: b.z } } : { moved: { dx: 0, dz: 0 } }) };
+    planEl.setPointerCapture(e.pointerId);
+    return;
+  }
   // Se arrastra el muro seleccionado o uno de la habitación seleccionada; la abertura, si ya está seleccionada. Lo demás desplaza la vista.
   const wallDrag = sel?.kind === "wall" && (selection.kind === "wall" || selection.kind === "room") && (sameSel(sel, selection) || sel.roomId === roomOfSel);
   const openingDrag = sel?.kind === "opening" && sameSel(sel, selection);
@@ -1225,7 +1273,7 @@ planEl.addEventListener("pointermove", (e) => {
   const d = planDrag;
   if (!d && tool !== "select") {
     // Con Puerta, Ventana o Paso, el fantasma sigue al puntero sobre los muros.
-    if (tool !== "room") showOpeningGhost(e);
+    if (tool === "door" || tool === "window" || tool === "pass") showOpeningGhost(e);
     return;
   }
   if (!d) {
@@ -1241,7 +1289,9 @@ planEl.addEventListener("pointermove", (e) => {
   if (!d.active) {
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
     d.active = true;
-    planEl.classList.add(d.mode === "pan" ? "panning" : d.mode === "room" ? "drawing" : "walling");
+    planEl.classList.add(d.mode === "pan" ? "panning" : d.mode === "room" || d.mode === "cutout" || d.mode === "partition" ? "drawing" : d.mode === "block" || d.mode === "move-room" ? "moving" : "walling");
+    // Mientras se arrastra un macizo no se ven sus tiradores.
+    if (d.mode === "block") planEl.querySelector("#plan-handles")?.remove();
   }
   if (d.mode === "pan") {
     const r = planRect();
@@ -1253,6 +1303,12 @@ planEl.addEventListener("pointermove", (e) => {
     showRoomGhost(d.start, e);
     return;
   }
+  if ((d.mode === "cutout" || d.mode === "partition") && d.start && d.roomId) {
+    showDrawGhost(d.mode, d.roomId, d.start, e);
+    return;
+  }
+  if (d.mode === "block" || d.mode === "resize") { dragBlock(d, e); return; }
+  if (d.mode === "move-room") { dragRoom(d, e); return; }
   const p = planToMm(e.clientX, e.clientY), dx = p.x - d.at.x, dz = p.z - d.at.z;
   if (d.mode === "wall" && d.sel?.kind === "wall") {
     const [nx, nz] = NORMAL2[d.sel.wall];
@@ -1302,11 +1358,12 @@ planEl.addEventListener("pointermove", (e) => {
 planEl.addEventListener("pointerup", async (e) => {
   const d = planDrag;
   planDrag = null;
-  planEl.classList.remove("panning", "walling", "drawing");
+  planEl.classList.remove("panning", "walling", "drawing", "moving");
   $("plan-live").hidden = true;
   if (!d) return;
   if (tool !== "select") {
     if (d.mode === "room") { if (d.active) await placeRoom(); else clearGhost(); return; }
+    if (d.mode === "cutout" || d.mode === "partition") { if (d.active) await placeDrawn(); else clearGhost(); return; }
     // Un clic con Puerta, Ventana o Paso la pone donde se ve el fantasma, si cabe.
     if (!d.active) { showOpeningGhost(e); await placeOpening(); }
     return;
@@ -1317,12 +1374,24 @@ planEl.addEventListener("pointerup", async (e) => {
     $<HTMLInputElement>("cmd-input").focus();
     return;
   }
-  // Si el muro se quedó corto, se dice por qué.
-  if (!d.changed) { if (d.mode === "wall" && d.blocked) toast(d.blocked, true); return; }
+  if (d.mode === "block" || d.mode === "resize" || d.mode === "move-room") clearGhost();
+  // Si el muro, el macizo o la habitación se quedaron cortos, se dice por qué.
+  if (!d.changed) { if (d.blocked) toast(d.blocked, true); drawHandles(); return; }
   history.push(d.snapshot);
   await saveWorld();
   refresh();
-  if (d.mode === "wall" && d.sel?.kind === "wall") {
+  if ((d.mode === "block" || d.mode === "resize") && d.roomId && d.blockId) {
+    const room = getRoom(world, d.roomId), b = room.blocks!.find((x) => x.id === d.blockId)!;
+    selection = { kind: "block", roomId: room.id, blockId: b.id };
+    refresh();
+    // Un muro interior estirado o llevado de muro a muro parte la habitación: se dice, como con la herramienta Muro.
+    const split = b.kind === "wall" && floorPieces(room).length > floorPieces(getRoom(JSON.parse(d.snapshot) as World, room.id)).length ? ` ${splitWallNote(room)}` : "";
+    const done = `${b.name}: ${fmt(b.width)} x ${fmt(b.depth)} mm, a ${fmt(b.x)} del muro oeste y ${fmt(b.z)} del muro norte.${shapeAfter(room)}${split}`;
+    toast(d.blocked ? `${done} ${d.blocked}` : done, !!d.blocked);
+  } else if (d.mode === "move-room" && d.roomId && d.moved) {
+    const done = describeRoomMove({ rooms: [getRoom(world, d.roomId)], dx: d.moved.dx, dz: d.moved.dz, whole: false });
+    toast(d.blocked ? `${done} ${d.blocked}` : done, !!d.blocked);
+  } else if (d.mode === "wall" && d.sel?.kind === "wall") {
     const room = getRoom(world, d.sel.roomId);
     const done = describeWallMove({ room, wall: d.sel.wall, delta: d.applied, ...(d.neighbor ? { neighbor: { room: getRoom(world, d.neighbor.room.id), wall: d.neighbor.wall } } : {}) });
     toast(d.blocked ? `${done} ${d.blocked}` : done, !!d.blocked);
@@ -1344,22 +1413,29 @@ function cancelPlanDrag() {
   const d = planDrag;
   if (!d) return;
   planDrag = null;
-  planEl.classList.remove("panning", "walling", "drawing");
+  planEl.classList.remove("panning", "walling", "drawing", "moving");
   $("plan-live").hidden = true;
   if (d.mode === "pan") { planBox = d.box; applyPlanBox(); return; }
-  if (d.mode === "room") { clearGhost(); return; }
-  if (d.changed) { world = JSON.parse(d.snapshot); refresh(); }
+  if (d.mode === "room" || d.mode === "cutout" || d.mode === "partition") { clearGhost(); return; }
+  if (d.mode === "block" || d.mode === "resize" || d.mode === "move-room") clearGhost();
+  if (d.changed) { world = JSON.parse(d.snapshot); refresh(); } else drawHandles();
 }
 
 // ---------- Herramientas del plano: Puerta, Ventana, Paso y Habitación ----------
 
-type Tool = "select" | "door" | "window" | "pass" | "room";
-const TOOLS: Tool[] = ["select", "door", "window", "pass", "room"];
-/** Teclas de cada herramienta: V seleccionar, P puerta, W ventana, A paso, H habitación. */
-const TOOL_KEYS: Record<string, Tool> = { v: "select", p: "door", w: "window", a: "pass", h: "room" };
+type Tool = "select" | "door" | "window" | "pass" | "room" | "cutout" | "wall";
+const TOOLS: Tool[] = ["select", "door", "window", "pass", "room", "cutout", "wall"];
+/** Teclas de cada herramienta: V seleccionar, P puerta, W ventana, A paso, H habitación, C recorte, M muro. */
+const TOOL_KEYS: Record<string, Tool> = { v: "select", p: "door", w: "window", a: "pass", h: "room", c: "cutout", m: "wall" };
 let tool: Tool = "select";
 /** Lo que se ve bajo el puntero con una herramienta: la abertura o la habitación que saldría. */
-let ghost: { kind: "opening"; draft: OpeningDraft } | { kind: "room"; draft: RoomDraft; guides: { x?: number; z?: number } } | null = null;
+let ghost: { kind: "opening"; draft: OpeningDraft } | { kind: "room"; draft: RoomDraft; guides: { x?: number; z?: number } }
+  | { kind: "cutout"; draft: CutoutDraft } | { kind: "partition"; draft: InnerWallDraft }
+  /** Un macizo que se arrastra o se estira: sus cotas hasta los cuatro muros. */
+  | { kind: "block"; roomId: string; rect: { x: number; z: number; width: number; depth: number }; bad: boolean }
+  /** Una habitación que se traslada: dónde estaba y lo movido. */
+  | { kind: "move"; was: { x0: number; z0: number; x1: number; z1: number }; dx: number; dz: number; bad: boolean }
+  | null = null;
 
 function setTool(t: Tool) {
   if (t !== "select" && !planOn()) return;
@@ -1367,8 +1443,11 @@ function setTool(t: Tool) {
   for (const b of document.querySelectorAll<HTMLButtonElement>("#plan-draw [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
   planEl.classList.toggle("tool-opening", t === "door" || t === "window" || t === "pass");
   planEl.classList.toggle("tool-room", t === "room");
+  planEl.classList.toggle("tool-cutout", t === "cutout");
+  planEl.classList.toggle("tool-wall", t === "wall");
   if (t !== "select") { planEl.querySelector(".plan-hover")?.classList.remove("plan-hover"); hoverSel = ""; }
   clearGhost();
+  drawHandles();
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>("#plan-draw [data-tool]")) b.onclick = () => setTool(b.dataset.tool as Tool);
 
@@ -1434,6 +1513,25 @@ function drawGhost() {
       const p = at(a), q = at(b), m = at((a + b) / 2);
       inner += `<line class="plan-ghost-dim" x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}"/>${text(m[0], m[1], fmt(b - a), vertical)}`;
     }
+  } else if (ghost.kind === "cutout" || ghost.kind === "partition" || ghost.kind === "block") {
+    // El rectángulo y sus cotas en vivo: hasta los cuatro muros (en un recorte, además su ancho y su fondo).
+    const roomId = ghost.kind === "block" ? ghost.roomId : ghost.draft.roomId, room = getRoom(world, roomId), [ox, oz] = room.origin;
+    const q = ghost.kind === "block" ? ghost.rect : ghost.draft.rect;
+    const x0 = ox + q.x, z0 = oz + q.z, x1 = x0 + q.width, z1 = z0 + q.depth;
+    if (ghost.kind !== "block") inner += `<rect class="plan-new-block" x="${n(x0)}" y="${n(z0)}" width="${n(q.width)}" height="${n(q.depth)}"/>`;
+    const line = (ax: number, az: number, bx: number, bz: number, value: number, vertical: boolean, tx: number, tz: number) => value > 0 ? `<line class="plan-ghost-dim" x1="${n(ax)}" y1="${n(az)}" x2="${n(bx)}" y2="${n(bz)}"/>${text(tx, tz, fmt(value), vertical)}` : "";
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    inner += line(ox, cz, x0, cz, q.x, false, (ox + x0) / 2, cz - T * 0.7) + line(x1, cz, ox + room.width, cz, room.width - q.x - q.width, false, (x1 + ox + room.width) / 2, cz - T * 0.7)
+      + line(cx, oz, cx, z0, q.z, true, cx - T * 0.7, (oz + z0) / 2) + line(cx, z1, cx, oz + room.depth, room.depth - q.z - q.depth, true, cx - T * 0.7, (z1 + oz + room.depth) / 2);
+    // Su ancho y su fondo, dentro, si caben sin cruzarse (si no, los dice la etiqueta junto al puntero).
+    const room4 = (v: number) => fmt(v).length * 0.58 * T + T * 2.4;
+    if (ghost.kind === "cutout" && q.width > room4(q.width) && q.depth > room4(q.depth)) inner += text(cx, z0 + T * 1.1, fmt(q.width)) + text(x0 + T * 1.1, cz, fmt(q.depth), true);
+  } else if (ghost.kind === "move") {
+    // Dónde estaba, a trazos, y lo movido en cada eje.
+    const w = ghost.was, rect = (a: number, b: number, c: number, e: number) => `<rect class="plan-was" x="${n(a)}" y="${n(b)}" width="${n(c - a)}" height="${n(e - b)}"/>`;
+    inner = rect(w.x0, w.z0, w.x1, w.z1);
+    if (ghost.dx) inner += `<line class="plan-ghost-dim" x1="${n(w.x0)}" y1="${n(w.z0 - T)}" x2="${n(w.x0 + ghost.dx)}" y2="${n(w.z0 - T)}"/>${text(w.x0 + ghost.dx / 2, w.z0 - T * 1.8, fmt(Math.abs(ghost.dx)))}`;
+    if (ghost.dz) inner += `<line class="plan-ghost-dim" x1="${n(w.x0 - T)}" y1="${n(w.z0)}" x2="${n(w.x0 - T)}" y2="${n(w.z0 + ghost.dz)}"/>${text(w.x0 - T * 1.8, w.z0 + ghost.dz / 2, fmt(Math.abs(ghost.dz)), true)}`;
   } else {
     const d = ghost.draft, r = d.rect, t = d.wallThickness;
     const rect = (x0: number, z0: number, x1: number, z1: number, cls: string) => (x1 > x0 && z1 > z0 ? `<rect class="${cls}" x="${n(x0)}" y="${n(z0)}" width="${n(x1 - x0)}" height="${n(z1 - z0)}"/>` : "");
@@ -1446,8 +1544,109 @@ function drawGhost() {
     if (d.width > 0) inner += text((r.x0 + r.x1) / 2, r.z0 + T * 1.1, fmt(d.width));
     if (d.depth > 0) inner += text(r.x0 + T * 1.1, (r.z0 + r.z1) / 2, fmt(d.depth), true);
   }
-  const bad = ghost.kind === "opening" ? !!ghost.draft.problem : !!ghost.draft.problem;
+  const bad = ghost.kind === "block" || ghost.kind === "move" ? ghost.bad : !!ghost.draft.problem;
   svg.insertAdjacentHTML("beforeend", `<g id="plan-ghost" class="plan-ghost${ghost.kind === "opening" ? ` plan-opening plan-${ghost.draft.type}` : ""}${bad ? " plan-bad" : ""}">${inner}</g>`);
+}
+
+/** "Sala queda en L." si la habitación ya no es rectangular. */
+function shapeAfter(room: Room): string {
+  const s = roomShape(room);
+  return s === "rectangular" ? "" : ` ${room.name} queda ${SHAPE_WORDS[s]}.`;
+}
+
+/** Con Recorte o Muro: el rectángulo que saldría, rojo con el motivo si no cabe. */
+function showDrawGhost(mode: "cutout" | "partition", roomId: string, start: { x: number; z: number }, e: { clientX: number; clientY: number }) {
+  const p = planToMm(e.clientX, e.clientY), room = getRoom(world, roomId);
+  if (mode === "cutout") {
+    const draft = cutoutDraft(world, roomId, start, p, snapMm());
+    ghost = { kind: "cutout", draft };
+    drawGhost();
+    const shape = draft.shape && draft.shape !== "rectangular" ? ` · queda ${SHAPE_WORDS[draft.shape]}` : "";
+    showLive(draft.problem ?? `Recorte ${fmt(draft.rect.width)} x ${fmt(draft.rect.depth)}${shape}`, e, !!draft.problem);
+  } else {
+    const draft = innerWallDraft(world, roomId, start, p, snapMm());
+    ghost = { kind: "partition", draft };
+    drawGhost();
+    const r = draft.rect, ns = draft.wall.along === "z";
+    const where = ns ? `${fmt(r.x)} del muro oeste · ${fmt(room.width - r.x - r.width)} del muro este` : `${fmt(r.z)} del muro norte · ${fmt(room.depth - r.z - r.depth)} del muro sur`;
+    showLive(draft.problem ?? `Muro ${fmt(draft.wall.length)} · ${where}${draft.splits ? " · parte la habitación en dos" : ""}`, e, !!draft.problem);
+  }
+}
+
+/** Crea el recorte o el muro interior del fantasma: queda seleccionado y es una sola entrada de Deshacer. La herramienta sigue activa. */
+async function placeDrawn() {
+  const g = ghost;
+  clearGhost();
+  if ((g?.kind !== "cutout" && g?.kind !== "partition") || g.draft.problem) return;
+  const before = JSON.stringify(world), room = getRoom(world, g.draft.roomId);
+  let message: string, blockId: string;
+  try {
+    if (g.kind === "cutout") {
+      const b = addCutout(world, room.id, g.draft.rect);
+      blockId = b.id;
+      message = `${b.name} de ${fmt(b.width)} x ${fmt(b.depth)} mm en ${room.name}, a ${fmt(b.x)} del muro oeste y ${fmt(b.z)} del muro norte.${shapeAfter(room)}`;
+    } else {
+      const { block, splits } = addInnerWall(world, room.id, g.draft.wall);
+      blockId = block.id;
+      message = `${block.name} de ${fmt(g.draft.wall.length)} mm en ${room.name}, de ${g.draft.wall.along === "z" ? "norte a sur" : "oeste a este"}, a ${fmt(block.x)} del muro oeste y ${fmt(block.z)} del muro norte.${splits ? ` ${splitWallNote(room)}` : ""}`;
+    }
+  } catch (err) { toast((err as Error).message, true); return; }
+  history.push(before);
+  selection = { kind: "block", roomId: room.id, blockId };
+  await saveWorld();
+  refresh();
+  toast(message);
+}
+
+/** Arrastrar un macizo o uno de sus tiradores: cada 10 mm, con imán; si no cabe, se queda en lo último que cupo y dice por qué. */
+function dragBlock(d: PlanDrag, e: { clientX: number; clientY: number }) {
+  const base = JSON.parse(d.snapshot) as World, room = getRoom(base, d.roomId!), [ox, oz] = room.origin;
+  const p = planToMm(e.clientX, e.clientY);
+  let rect: { x: number; z: number; width: number; depth: number }, problem: string | undefined;
+  const b = room.blocks!.find((x) => x.id === d.blockId)!;
+  if (d.mode === "block") {
+    const r = blockMoveTarget(base, room.id, b.id, d.origin!.x + p.x - d.at.x, d.origin!.z + p.z - d.at.z, { tolerance: snapMm(), from: d.last });
+    rect = { x: r.x, z: r.z, width: b.width, depth: b.depth }; problem = r.problem;
+    d.last = { x: r.x, z: r.z };
+  } else {
+    const side = d.side!, value = side === "east" || side === "west" ? p.x - ox : p.z - oz;
+    const r = blockResizeTarget(base, room.id, b.id, side, value, { tolerance: snapMm(), from: d.last?.side });
+    rect = r.rect; problem = r.problem;
+    d.last = { x: rect.x, z: rect.z, side: side === "west" ? rect.x : side === "east" ? rect.x + rect.width : side === "north" ? rect.z : rect.z + rect.depth };
+  }
+  d.blocked = problem;
+  const same = rect.x === b.x && rect.z === b.z && rect.width === b.width && rect.depth === b.depth;
+  const now = world.rooms.find((r) => r.id === room.id)?.blocks?.find((x) => x.id === b.id);
+  if (!now || now.x !== rect.x || now.z !== rect.z || now.width !== rect.width || now.depth !== rect.depth) {
+    updateBlock(base, room.id, b.id, rect);
+    world = base;
+    d.changed = !same;
+    queuePlan();
+  }
+  ghost = { kind: "block", roomId: room.id, rect, bad: !!problem };
+  showLive(`${b.name} ${fmt(rect.width)} x ${fmt(rect.depth)} · ${fmt(rect.x)} del muro oeste · ${fmt(rect.z)} del muro norte${problem ? ` · ${problem.split(/\. /)[0].replace(/\.$/, "")}` : ""}`, e, !!problem);
+  drawGhost();
+}
+
+/** Arrastrar el piso de la habitación seleccionada: la traslada cada 10 mm, con imán a las caras de las otras; si no cabe, lo más que cabe. */
+function dragRoom(d: PlanDrag, e: { clientX: number; clientY: number }) {
+  const base = JSON.parse(d.snapshot) as World, room = getRoom(base, d.roomId!);
+  const p = planToMm(e.clientX, e.clientY);
+  const snap = snapRoomMove(base, [room.id], p.x - d.at.x, p.z - d.at.z, snapMm());
+  const lim = roomMoveLimit(base, room.id, snap.dx, snap.dz);
+  d.blocked = lim.problem;
+  if (lim.dx !== d.moved!.dx || lim.dz !== d.moved!.dz) {
+    moveRoom(base, room.id, lim.dx, lim.dz);
+    world = base;
+    d.moved = { dx: lim.dx, dz: lim.dz };
+    d.changed = !!(lim.dx || lim.dz);
+    queuePlan();
+  }
+  const t = room.wallThickness, [ox, oz] = getRoom(JSON.parse(d.snapshot) as World, room.id).origin;
+  ghost = { kind: "move", was: { x0: ox - t.west, z0: oz - t.north, x1: ox + room.width + t.east, z1: oz + room.depth + t.south }, dx: d.moved!.dx, dz: d.moved!.dz, bad: !!lim.problem };
+  const words = [d.moved!.dx ? `${fmt(Math.abs(d.moved!.dx))} al ${d.moved!.dx > 0 ? "este" : "oeste"}` : "", d.moved!.dz ? `${fmt(Math.abs(d.moved!.dz))} al ${d.moved!.dz > 0 ? "sur" : "norte"}` : ""].filter(Boolean).join(" · ") || "sin mover";
+  showLive(`${room.name} · ${words}${lim.problem ? ` · ${lim.problem.split(/[.:] /)[0]}` : ""}`, e, !!lim.problem);
+  drawGhost();
 }
 
 /** Pone la abertura del fantasma: queda seleccionada y es una sola entrada de Deshacer. La herramienta sigue activa. */
@@ -1594,6 +1793,14 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     const wall = selection.wall;
     if (to === wall || to === OPPOSITE[wall]) void applyCommand(`corre el muro ${e.shiftKey ? 100 : 10} mm hacia ${to === wall ? "afuera" : "adentro"}`);
+    return;
+  }
+  // En el plano, con una habitación seleccionada: las flechas la trasladan (10 mm; con Mayús, 100). Si no puede, dice por qué.
+  if (planOn() && selection.kind === "room" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const to = e.key === "ArrowRight" ? "este" : e.key === "ArrowLeft" ? "oeste" : e.key === "ArrowUp" ? "norte" : e.key === "ArrowDown" ? "sur" : null;
+    if (!to) return;
+    e.preventDefault();
+    void applyCommand(`mueve la habitación ${e.shiftKey ? 100 : 10} mm al ${to}`);
     return;
   }
   if (typing || (selection.kind !== "item" && selection.kind !== "opening" && selection.kind !== "block" && selection.kind !== "point") || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1753,7 +1960,9 @@ const toScreen = (v: THREE.Vector3) => {
   swingMarks: () => content.children.filter((c) => c.userData.swingMark).map((c) => c.userData.swingMark as string),
   /** Herramienta del plano y lo que se ve bajo el puntero con ella. */
   tool: () => tool, setTool: (t: Tool) => setTool(t),
-  ghost: () => (ghost ? (ghost.kind === "opening" ? { kind: "opening", ...ghost.draft } : { kind: "room", ...ghost.draft }) : null),
+  ghost: () => (ghost ? ("draft" in ghost ? { kind: ghost.kind, ...ghost.draft } : { ...ghost }) : null),
+  /** Punto en pantalla del tirador de un lado del macizo seleccionado, si lo tiene. */
+  handlePoint: (side: WallSide) => { const el = planEl.querySelector(`#plan-handles [data-handle="${side}"]`); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
   /** Punto en pantalla de un muro del plano: a `offset` mm de su izquierda (mirándolo desde dentro de la habitación) y a `across` de su cara hacia afuera. */
   planWallPoint: (roomId: string, wall: WallSide, offset: number, across: number) => {
     const r = world.rooms.find((x) => x.id === roomId); if (!r) return null;
