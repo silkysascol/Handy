@@ -331,9 +331,10 @@ describe("correr un muro con palabras", () => {
     for (const text of ["mueve el cuarto 1 m al norte", "corre el cuarto 50 cm al norte", "desplaza la habitación 30 cm al sur"]) expect(run(north, text), text).toMatchObject({ size: [4000, 3000], r: { understood: false } });
     expect(run(north, "agranda el cuarto 50 cm").size).toEqual([4000, 3500]);
     expect(run(north, "achica la habitación 20 cm").size).toEqual([4000, 2800]);
-    // Aunque la habitación se llame Cocina, "que la cocina tenga…" sigue pidiendo la cocina de muebles, como antes.
+    // Aunque la habitación se llame Cocina, "que la cocina tenga…" sigue pidiendo la cocina de muebles, como antes. Llega hasta 3200: de ahí al muro
+    // este barre la puerta del muro este (bisagra en z 500, 800 de radio).
     const k = reference(), kr = runCommand(k, { kind: "wall", roomId: "cocina", wall: "north" }, "que la cocina tenga 60 cm de fondo");
-    expect(kr.message).toMatch(/^Cocina de 3200 mm en el muro norte/);
+    expect(kr.message).toMatch(/^Cocina de 2400 mm en el muro norte/);
     expect([k.rooms[0].width, k.rooms[0].depth]).toEqual([4000, 3000]);
     // "pared" es femenina.
     expect(run(east, "corre la pared 30 cm hacia afuera").size).toEqual([4300, 3000]);

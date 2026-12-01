@@ -6,6 +6,11 @@ import { z } from "zod";
 import {
   addOpening,
   addRoom,
+  describeDoor,
+  describeDrawnRoom,
+  drawRoom,
+  previewRoom,
+  updateOpening,
   activeProviders,
   addBlock,
   APPLIANCES,
@@ -180,13 +185,70 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
         width: z.number().int().min(300).max(6000),
         height: z.number().int().min(300).max(4000),
         sill: z.number().int().min(0).optional().describe("Altura del antepecho; por defecto 1000 en ventanas y 0 en puertas"),
+        hinge: z.enum(["left", "right"]).optional().describe("Solo puertas: lado de la bisagra mirando el muro desde dentro de esta habitación. Por defecto left. En una corrediza, hacia dónde corre la hoja."),
+        swing: z.enum(["in", "out", "slide"]).optional().describe("Solo puertas: in abre hacia esta habitación (por defecto), out hacia la vecina o el exterior, slide es corrediza."),
       },
     },
     async ({ roomId, ...input }) => {
       const world = store.load();
       const opening = addOpening(world, roomId, input);
       store.save(world);
-      return text(`Abertura ${opening.id} agregada en el ${WALL_NAMES[opening.wall]}.`, { opening });
+      return text(`Abertura ${opening.id} agregada en el ${WALL_NAMES[opening.wall]}.${opening.type === "door" ? ` ${describeDoor(world, roomId, opening.id)}` : ""}`, { opening });
+    },
+  );
+
+  server.registerTool(
+    "world_update_opening",
+    {
+      title: "Cambiar una puerta, ventana o paso",
+      description: "Cambia una abertura existente: posición (offset desde la izquierda del muro mirándolo desde dentro), medidas, antepecho y, en puertas, la bisagra (hinge) y hacia dónde abre (swing). Una puerta de un muro compartido se cambia desde la habitación que la guarda (world_describe lo dice). Si no cabe, no cambia nada.",
+      inputSchema: {
+        roomId: z.string().describe("La habitación que guarda la abertura"),
+        openingId: z.string(),
+        offset: z.number().int().min(0).optional(),
+        width: z.number().int().min(300).max(6000).optional(),
+        height: z.number().int().min(300).max(4000).optional(),
+        sill: z.number().int().min(0).optional(),
+        hinge: z.enum(["left", "right"]).optional().describe("Solo puertas: lado de la bisagra mirando el muro desde dentro de roomId"),
+        swing: z.enum(["in", "out", "slide"]).optional().describe("Solo puertas: in hacia roomId, out hacia la vecina o el exterior, slide corrediza"),
+      },
+    },
+    async ({ roomId, openingId, ...patch }) => {
+      const world = store.load();
+      const room = getRoom(world, roomId);
+      const now = room.openings.find((o) => o.id === openingId);
+      if (!now) throw new Error(`No existe la abertura "${openingId}" en ${room.name}. Si es de una vecina, cámbiala desde la habitación que la guarda.`);
+      const changes = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+      const opening = updateOpening(world, roomId, openingId, changes);
+      store.save(world);
+      const issues = checkWorld(world).filter((i) => i.code === "door-swing");
+      return text(`${describeDoor(world, roomId, openingId)}${issues.length ? `\nAvisos al abrir: ${issues.map((i) => i.message).join(" ")}` : ""}`, { opening, issues });
+    },
+  );
+
+  server.registerTool(
+    "world_draw_room",
+    {
+      title: "Dibujar una habitación",
+      description: "Crea una habitación rectangular dando sus caras interiores en el plano de la casa (x de oeste a este, z de norte a sur, en mm), como al dibujarla en el visor. Si un lado cae sobre la cara exterior de un muro de otra habitación (a 5 mm o menos), queda pegada y comparte ese muro, como con world_add_room y attachTo. Rechaza menos de 500 x 500 por dentro o montarse sobre otra habitación o sus muros. Con check: true solo dice qué saldría, sin crearla.",
+      inputSchema: {
+        x0: z.number().int(), z0: z.number().int(), x1: z.number().int(), z1: z.number().int(),
+        name: z.string().optional().describe('Por defecto "Habitación N"'),
+        height: z.number().int().min(1800).max(6000).optional().describe("Por defecto la de la habitación a la que queda pegada, o 2400"),
+        wallThickness: z.number().int().min(50).max(600).default(150),
+        check: z.boolean().default(false),
+      },
+    },
+    async ({ x0, z0, x1, z1, name, height, wallThickness, check }) => {
+      const world = store.load();
+      const rect = { x0, z0, x1, z1 }, opts = { name, height, wallThickness };
+      if (check) {
+        const draft = previewRoom(world, rect, opts);
+        return text(draft.problem ? `No se puede: ${draft.problem}` : `Se puede: ${draft.width} x ${draft.depth} mm${draft.contacts.length ? `, compartiendo ${draft.contacts.map((c) => `su ${WALL_NAMES[c.wall]} con ${c.roomName} (su ${WALL_NAMES[c.side]}, desplazada ${c.shift})`).join(" y ")}` : ", suelta"}.`, { draft });
+      }
+      const { room, draft } = drawRoom(world, rect, opts);
+      store.save(world);
+      return text(describeDrawnRoom(room, draft), { room, contacts: draft.contacts, bare: draft.bare });
     },
   );
 
@@ -619,7 +681,7 @@ export function registerWorldTools(server: McpServer, providers: PriceProvider[]
     "world_check",
     {
       title: "Revisar el mundo",
-      description: "Revisa todo: solapes entre muebles, puertas y ventanas tapadas, colisiones al abrir puertas contra muros y otros muebles, y reglas constructivas de cada mueble.",
+      description: "Revisa todo: solapes entre muebles, puertas y ventanas tapadas, colisiones al abrir puertas contra muros y otros muebles, lo que queda donde abre la hoja de una puerta de la casa (door-swing) y reglas constructivas de cada mueble.",
       inputSchema: {},
     },
     async () => {

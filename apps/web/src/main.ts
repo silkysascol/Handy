@@ -3,6 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   activeProviders, adjacentWall, APPLIANCES, blockBox, roomArea, clock, compassName, parseSunQuery, sunPatch, sunPosition, sunReport, sunVector, wallBearing, REFERENCE_DAYS, drillBands, electricalTakeoff, pointPosition, createPriceBook, effectiveOpenings, isPriceBook, isPriceCommand, needKey, priceAgeDays, runPriceCommand, checkWorld, createWorld, cutSheetHtml, dimensionsFor, exportGltf, freeWallRuns, getProfile, itemModel, itemTransform, mergedModel, panelBox, panelInstances, planBars, planFloor, quoteWorld, snapAlongWall, snapGap, updateItem, updateOpening, wallCoord, wallPoint, itemBox,
   runCommand, StaticCatalogProvider, wallBoxes, wallLength, wallRects, wallRectToBox, WALL_NAMES, buildPlan, describeWallMove, getRoom, maxWallMove, moveWall, OPPOSITE, planSvg, type WallMove,
+  addOpening, describeDrawnRoom, doorSideText, doorSweeps, doorSwing, drawRoom, slideNote, swingConflicts, sweepPolygon, openingAt, planOpening, planOpeningMarkup, previewRoom, snapToFaces, type OpeningDraft, type RoomDraft,
   type AABB, type DimLine, type PriceBook, type Room, type Selection, type StaticCatalog, type WallSide, type World, type WorldIssue, type WorldQuote,
 } from "@handy/core";
 import { openAssembly, type AssemblyHandle } from "./assembly-view.js";
@@ -225,6 +226,16 @@ const COUNTER_COLOR: Record<string, number> = { "countertop-postformado": 0xd8c9
 function buildScene() {
   for (const child of [...content.children]) content.remove(child);
   pickables = [];
+  // En el piso, el cuarto de círculo que barre cada puerta que gira, apenas sobre el piso; de color de aviso si algo estorba.
+  const clashing = new Set(swingConflicts(world).flatMap((c) => [`${c.sweep.roomId}:${c.sweep.openingId}`, ...(c.other ? [`${c.other.roomId}:${c.other.openingId}`] : [])]));
+  for (const sw of doorSweeps(world)) {
+    const pts = sweepPolygon(sw, 16).flatMap(([x, z]) => [x * M, 0.004, z * M]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    const mark = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: clashing.has(`${sw.roomId}:${sw.openingId}`) ? COLORS.band : COLORS.opening }));
+    mark.userData.swingMark = `${sw.roomId}:${sw.openingId}`;
+    content.add(mark);
+  }
   for (const room of world.rooms) {
     const [ox, oz] = room.origin;
     const t = room.wallThickness;
@@ -406,6 +417,12 @@ $("sun-toggle").onclick = () => { if (sunView && !planOn()) hideSun(); else show
 $("sun-close").onclick = hideSun;
 $<HTMLInputElement>("sun-time").oninput = (e) => { showSun({ minutes: Number((e.target as HTMLInputElement).value) }); };
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-sun-date]")) b.onclick = () => { showSun({ date: b.dataset.sunDate === "hoy" ? today() : `${new Date().getFullYear()}-${b.dataset.sunDate}` }); };
+
+/** La puerta seleccionada, si lo seleccionado es una puerta. */
+function selectedDoor(): boolean {
+  const s = selection;
+  return s.kind === "opening" && world.rooms.find((r) => r.id === s.roomId)?.openings.find((o) => o.id === s.openingId)?.type === "door";
+}
 
 /** Habitación a la que pertenece lo seleccionado. */
 function selectedRoom(): Room | undefined {
@@ -748,7 +765,7 @@ function select(s: Selection) {
   renderPlan();
   $("sel-chip").textContent = s.kind === "world" ? "Nada seleccionado" : selectionLabel(s);
   $("cmd-prefix").textContent = `${selectionLabel(s)} ›`;
-  $<HTMLInputElement>("cmd-input").placeholder = PLACEHOLDER[s.kind];
+  $<HTMLInputElement>("cmd-input").placeholder = s.kind === "opening" && selectedDoor() ? '"que abra hacia afuera" · "bisagra a la derecha" · "corrediza" · "muévela 20 cm a la derecha"' : PLACEHOLDER[s.kind];
 }
 
 const PLACEHOLDER: Record<Selection["kind"], string> = {
@@ -776,9 +793,11 @@ const SPACE_EXAMPLES: Record<Selection["kind"], string[]> = {
   ...EXAMPLES,
   world: ["cocina de 2,8 x 2,4 m", "baño de 1,5 x 2,2 al este de la cocina", "estudio de 3 x 3 al sur de la sala desplazado 50 cm", "estamos en Bogotá", "el muro norte mira al este", "vista 3d"],
   room: ["llámala Estudio", "3,6 x 3,2 m", "alto 2,6 m", "grosor 15 cm", "columna de 30 x 30 a 2 m del muro oeste y 1 m del muro norte", "recorta la esquina noreste 2 x 1,5 m", "buitrón de 60 x 40 en la esquina suroeste", "2 luces", "reparte las tomas", "piso de porcelanato 60 x 60"],
-  wall: ["corre el muro 30 cm hacia afuera", "achica 20 cm", "que la habitación mida 4 m de ancho", "pon una puerta de 80 x 205 a 1 m de la izquierda", "ventana de 120 x 100 centrada, antepecho 110", "paso de 90 x 210 centrado", "grosor 20 cm", "toma a 1 m de la izquierda", "interruptor"],
+  wall: ["corre el muro 30 cm hacia afuera", "achica 20 cm", "que la habitación mida 4 m de ancho", "pon una puerta de 80 x 205 a 1 m de la izquierda", "puerta de 80 x 205 a 1 m de la izquierda que abra hacia afuera", "puerta corrediza de 90 x 210 centrada", "ventana de 120 x 100 centrada, antepecho 110", "paso de 90 x 210 centrado", "grosor 20 cm", "toma a 1 m de la izquierda", "interruptor"],
 };
 
+/** Una puerta seleccionada: hacia dónde abre y su bisagra, además de lo de siempre. */
+const DOOR_EXAMPLES = ["que abra hacia afuera", "que abra para el otro lado", "bisagra a la derecha", "cambia la bisagra", "que sea corrediza", "que gire", "muévela 20 cm a la derecha", "90 x 210", "quítala"];
 const APPLIANCE_EXAMPLES = ["ancho 76 cm", "alto 180 cm", "fondo 70 cm", "muévelo 30 cm a la derecha", "sepáralo 5 cm", "pásalo al muro sur", "cámbialo por una nevera", "quítalo"];
 /** Un costado de remate es un solo tablero: lo que tiene sentido pedirle. */
 const PANEL_EXAMPLES = ["¿cómo se arma?", "quítalo"];
@@ -877,6 +896,13 @@ function renderProps() {
     const r = world.rooms.find((x) => x.id === s.roomId)!;
     const o = r.openings.find((x) => x.id === s.openingId)!;
     body = kv("Ancho × alto", `${fmt(o.width)} × ${fmt(o.height)} mm`) + kv("Desde la izquierda", `${fmt(o.offset)} mm`) + kv("Hasta la derecha", `${fmt(wallLength(r, o.wall) - o.offset - o.width)} mm`) + (o.type === "window" ? kv("Antepecho", `${fmt(o.sill)} mm`) : "");
+    if (o.type === "door") {
+      const slide = doorSwing(o) === "slide";
+      body += `<p class="note" id="door-side">${esc(cap(doorSideText(world, r, o)))}.${esc(slideNote(r, o))}</p><div class="door-acts">`
+        + `<button type="button" class="btn" data-door="cambia la bisagra" title="F">Cambiar bisagra</button>`
+        + `<button type="button" class="btn" data-door="que abra para el otro lado" title="Mayús+F"${slide ? " disabled" : ""}>Abrir al otro lado</button>`
+        + (slide ? `<button type="button" class="btn" data-door="que gire">Batiente</button>` : `<button type="button" class="btn" data-door="que sea corrediza">Corrediza</button>`) + `</div>`;
+    }
   } else {
     const i = world.items.find((x) => x.id === s.itemId)!;
     const p = i.params;
@@ -899,15 +925,20 @@ function renderProps() {
       kv("Puertas", String(p.doors ?? 0)) + kv("Repisas", String(p.shelves ?? 0)) + (p.dividers ? kv("Divisiones", `${p.dividers} · ${p.dividers + 1} cuerpos`) : "") + (p.drawers ? kv("Cajones", `${p.drawers} de ${fmt(p.drawerHeight ?? 200)} mm`) : "") + (p.hangingBar ? kv("Barra de colgar", "sí, con maletero") : "") + kv("Zócalo", p.plinthHeight ? `${fmt(p.plinthHeight)} mm` : "no") + kv("Unión", p.joinery === "minifix" || p.joinery === "dowel" ? `${p.joinery} · sin tornillos a la vista` : p.joinery ?? "confirmat");
   }
   if (s.kind === "item") body += `<p class="note">Arrastra para moverlo: de lado va por su muro y hacia adentro se despega de él. Los cuadros naranjas cambian ancho y alto. Flechas: 10 mm, con Mayús 100. R lo gira.</p>`;
-  else if (s.kind === "opening") body += `<p class="note">Arrastra para moverla a lo largo del muro. Flechas: 10 mm, con Mayús 100.</p>`;
+  else if (s.kind === "opening") body += `<p class="note">Arrastra para moverla a lo largo del muro. Flechas: 10 mm, con Mayús 100.${world.rooms.find((r) => r.id === s.roomId)?.openings.find((o) => o.id === s.openingId)?.type === "door" ? " En el plano, F cambia la bisagra y Mayús+F la abre al otro lado." : ""}</p>`;
   else if (s.kind === "wall" && section === "espacios") body += `<p class="note">En el plano, arrastra el muro para correrlo; lo de la casa no se mueve. Flechas: 10 mm, con Mayús 100.</p>`;
-  const mine = issues.filter((x) => (s.kind === "item" && x.itemId === s.itemId) || s.kind === "world" || ((s.kind === "room" || s.kind === "wall") && x.roomId === s.roomId));
+  // Una puerta: los avisos de lo que estorba al abrirla (door-swing), que sus botones resuelven.
+  const mine = issues.filter((x) => (s.kind === "item" && x.itemId === s.itemId) || s.kind === "world" || ((s.kind === "room" || s.kind === "wall") && x.roomId === s.roomId)
+    || (s.kind === "opening" && !!x.doors?.some((d) => d.roomId === s.roomId && d.openingId === s.openingId)));
   props.innerHTML =
     `<div class="sec"><h2>${esc(s.kind === "world" ? world.name : selectionLabel(s))}</h2><div class="b">${body}</div></div>` +
-    `<div class="sec"><h2>Puedes decir</h2><div class="b">${(section === "espacios" && s.kind !== "item" ? SPACE_EXAMPLES[s.kind] : s.kind === "item" && world.items.find((x) => x.id === s.itemId)?.kind === "frame" ? FRAME_EXAMPLES : s.kind === "item" && world.items.find((x) => x.id === s.itemId)?.kind === "appliance" ? APPLIANCE_EXAMPLES : s.kind === "item" && world.items.find((x) => x.id === s.itemId)?.params.panelOnly ? PANEL_EXAMPLES : EXAMPLES[s.kind]).map((x) => `<button type="button" class="ex">${esc(x)}</button>`).join("")}</div></div>` +
+    `<div class="sec"><h2>Puedes decir</h2><div class="b">${(s.kind === "opening" && selectedDoor() ? DOOR_EXAMPLES : section === "espacios" && s.kind !== "item" ? SPACE_EXAMPLES[s.kind] : s.kind === "item" && world.items.find((x) => x.id === s.itemId)?.kind === "frame" ? FRAME_EXAMPLES : s.kind === "item" && world.items.find((x) => x.id === s.itemId)?.kind === "appliance" ? APPLIANCE_EXAMPLES : s.kind === "item" && world.items.find((x) => x.id === s.itemId)?.params.panelOnly ? PANEL_EXAMPLES : EXAMPLES[s.kind]).map((x) => `<button type="button" class="ex">${esc(x)}</button>`).join("")}</div></div>` +
     `<div class="sec"><h2>Avisos${mine.length ? ` (${mine.length})` : ""}</h2><div class="b">${mine.map((x) => `<div class="issue ${x.level}">${esc(x.message)}</div>`).join("") || `<div class="issue ok">Sin avisos aquí.</div>`}</div></div>`;
 }
 props.addEventListener("click", (e) => {
+  // Botones de la puerta: la misma orden que se escribiría.
+  const act = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-door]");
+  if (act?.dataset.door) { void applyCommand(act.dataset.door); return; }
   const b = (e.target as HTMLElement).closest<HTMLElement>(".ex");
   if (!b) return;
   const input = $<HTMLInputElement>("cmd-input");
@@ -1029,6 +1060,9 @@ function showView() {
   const plan = planOn(), objects = section === "objetos";
   planEl.hidden = !plan;
   $("plan-tools").hidden = section !== "espacios";
+  // Las herramientas solo existen en el plano: fuera de él, se vuelve a Seleccionar.
+  $("plan-draw").hidden = !plan;
+  if (!plan && tool !== "select") setTool("select");
   $("mode-plan").setAttribute("aria-pressed", String(viewMode === "plan"));
   $("mode-3d").setAttribute("aria-pressed", String(viewMode === "3d"));
   $("objects").hidden = !objects;
@@ -1081,7 +1115,10 @@ function planToScreen(x: number, z: number): { x: number; y: number } | null {
 function fitPlan() {
   const W = planEl.clientWidth || view.clientWidth, H = planEl.clientHeight || view.clientHeight;
   const b = buildPlan(world).bounds;
-  const top = 56, bottom = 112, side = 24;
+  // Arriba se reserva lo que tapan el precio, Plano/3D y la barra de herramientas del plano, para que Ver todo deje todos los muros alcanzables.
+  const pr = planEl.getBoundingClientRect();
+  const top = Math.max(56, ...["price", "plan-tools", "plan-draw"].map((id) => { const e = $(id); if (e.hidden || !e.offsetParent) return 0; const r = e.getBoundingClientRect(); return r.height ? r.bottom - pr.top + 12 : 0; }));
+  const bottom = 112, side = 24;
   const bw = Math.max(b.x1 - b.x0, 1000), bh = Math.max(b.z1 - b.z0, 1000);
   const s = Math.min((W - 2 * side) / bw, Math.max(H - top - bottom, 80) / bh);
   const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
@@ -1104,6 +1141,7 @@ function renderPlan() {
   svg.setAttribute("aria-hidden", "true");
   applyPlanBox();
   if (hoverSel) planEl.querySelector(`[data-sel='${hoverSel}']`)?.classList.add("plan-hover");
+  drawGhost();
 }
 
 new ResizeObserver(() => {
@@ -1141,7 +1179,7 @@ function planTarget(e: Event): Selection | null {
 }
 
 interface PlanDrag {
-  mode: "pan" | "wall" | "opening";
+  mode: "pan" | "wall" | "opening" | "room";
   x: number; y: number; at: { x: number; z: number }; box: { x: number; y: number; w: number; h: number };
   sel: Selection | null; snapshot: string; active: boolean; changed: boolean;
   /** Muro: lo ya corrido y la vecina que se corre con él. */
@@ -1152,6 +1190,8 @@ interface PlanDrag {
   blocked?: string;
   /** Lo más que cabe hacia un lado, ya buscado: `max` para cualquier medida más allá de `toward`. */
   limit?: { toward: number; max: number };
+  /** Habitación: la esquina donde empezó, ya con imán. */
+  start?: { x: number; z: number };
 }
 let planDrag: PlanDrag | null = null;
 let planQueued = false;
@@ -1163,6 +1203,14 @@ function queuePlan() {
 
 planEl.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || !planBox) return;
+  // Con la herramienta Habitación se dibuja; con Puerta, Ventana o Paso, arrastrar desplaza la vista y un clic pone.
+  if (tool !== "select") {
+    const p = planToMm(e.clientX, e.clientY);
+    const start = tool === "room" ? snapToFaces(world, p.x, p.z, snapMm()) : undefined;
+    planDrag = { mode: tool === "room" ? "room" : "pan", x: e.clientX, y: e.clientY, at: p, box: { ...planBox }, sel: null, snapshot: JSON.stringify(world), active: false, changed: false, applied: 0, startOffset: 0, ...(start ? { start: { x: start.x, z: start.z } } : {}) };
+    planEl.setPointerCapture(e.pointerId);
+    return;
+  }
   const sel = planTarget(e);
   const roomOfSel = selectedRoom()?.id;
   // Se arrastra el muro seleccionado o uno de la habitación seleccionada; la abertura, si ya está seleccionada. Lo demás desplaza la vista.
@@ -1175,6 +1223,11 @@ planEl.addEventListener("pointerdown", (e) => {
 
 planEl.addEventListener("pointermove", (e) => {
   const d = planDrag;
+  if (!d && tool !== "select") {
+    // Con Puerta, Ventana o Paso, el fantasma sigue al puntero sobre los muros.
+    if (tool !== "room") showOpeningGhost(e);
+    return;
+  }
   if (!d) {
     // Pasar el puntero resalta lo que se seleccionaría.
     const g = (e.target as Element | null)?.closest?.("[data-sel]") as SVGGElement | null;
@@ -1188,12 +1241,16 @@ planEl.addEventListener("pointermove", (e) => {
   if (!d.active) {
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
     d.active = true;
-    planEl.classList.add(d.mode === "pan" ? "panning" : "walling");
+    planEl.classList.add(d.mode === "pan" ? "panning" : d.mode === "room" ? "drawing" : "walling");
   }
   if (d.mode === "pan") {
     const r = planRect();
     planBox = { ...d.box, x: d.box.x - ((e.clientX - d.x) / r.width) * d.box.w, y: d.box.y - ((e.clientY - d.y) / r.height) * d.box.h };
     applyPlanBox();
+    return;
+  }
+  if (d.mode === "room" && d.start) {
+    showRoomGhost(d.start, e);
     return;
   }
   const p = planToMm(e.clientX, e.clientY), dx = p.x - d.at.x, dz = p.z - d.at.z;
@@ -1245,9 +1302,15 @@ planEl.addEventListener("pointermove", (e) => {
 planEl.addEventListener("pointerup", async (e) => {
   const d = planDrag;
   planDrag = null;
-  planEl.classList.remove("panning", "walling");
+  planEl.classList.remove("panning", "walling", "drawing");
   $("plan-live").hidden = true;
   if (!d) return;
+  if (tool !== "select") {
+    if (d.mode === "room") { if (d.active) await placeRoom(); else clearGhost(); return; }
+    // Un clic con Puerta, Ventana o Paso la pone donde se ve el fantasma, si cabe.
+    if (!d.active) { showOpeningGhost(e); await placeOpening(); }
+    return;
+  }
   if (!d.active) {
     // Un clic: selecciona lo que hay debajo; en vacío, nada.
     select(d.sel ?? { kind: "world" });
@@ -1271,17 +1334,154 @@ planEl.addEventListener("pointerup", async (e) => {
 });
 
 planEl.addEventListener("pointercancel", () => cancelPlanDrag());
-planEl.addEventListener("pointerleave", () => { if (!planDrag && hoverSel) { planEl.querySelector(".plan-hover")?.classList.remove("plan-hover"); hoverSel = ""; } });
+planEl.addEventListener("pointerleave", () => {
+  if (!planDrag && hoverSel) { planEl.querySelector(".plan-hover")?.classList.remove("plan-hover"); hoverSel = ""; }
+  if (!planDrag && ghost?.kind === "opening") clearGhost();
+});
 
 /** Esc durante un arrastre en el plano: todo queda como estaba. */
 function cancelPlanDrag() {
   const d = planDrag;
   if (!d) return;
   planDrag = null;
-  planEl.classList.remove("panning", "walling");
+  planEl.classList.remove("panning", "walling", "drawing");
   $("plan-live").hidden = true;
   if (d.mode === "pan") { planBox = d.box; applyPlanBox(); return; }
+  if (d.mode === "room") { clearGhost(); return; }
   if (d.changed) { world = JSON.parse(d.snapshot); refresh(); }
+}
+
+// ---------- Herramientas del plano: Puerta, Ventana, Paso y Habitación ----------
+
+type Tool = "select" | "door" | "window" | "pass" | "room";
+const TOOLS: Tool[] = ["select", "door", "window", "pass", "room"];
+/** Teclas de cada herramienta: V seleccionar, P puerta, W ventana, A paso, H habitación. */
+const TOOL_KEYS: Record<string, Tool> = { v: "select", p: "door", w: "window", a: "pass", h: "room" };
+let tool: Tool = "select";
+/** Lo que se ve bajo el puntero con una herramienta: la abertura o la habitación que saldría. */
+let ghost: { kind: "opening"; draft: OpeningDraft } | { kind: "room"; draft: RoomDraft; guides: { x?: number; z?: number } } | null = null;
+
+function setTool(t: Tool) {
+  if (t !== "select" && !planOn()) return;
+  tool = t;
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#plan-draw [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
+  planEl.classList.toggle("tool-opening", t === "door" || t === "window" || t === "pass");
+  planEl.classList.toggle("tool-room", t === "room");
+  if (t !== "select") { planEl.querySelector(".plan-hover")?.classList.remove("plan-hover"); hoverSel = ""; }
+  clearGhost();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>("#plan-draw [data-tool]")) b.onclick = () => setTool(b.dataset.tool as Tool);
+
+/** mm del plano que caben en `px` puntos de pantalla, con la escala de ahora. */
+const pxToMm = (px: number) => (planBox ? (px * planBox.w) / Math.max(planRect().width, 1) : px);
+/** Imán: 40 mm o 8 puntos de pantalla, lo que sea más. */
+const snapMm = () => Math.max(40, pxToMm(8));
+
+function clearGhost() {
+  ghost = null;
+  planEl.querySelector("#plan-ghost")?.remove();
+  const live = $("plan-live");
+  live.hidden = true; live.classList.remove("bad");
+}
+
+function showLive(text: string, e: { clientX: number; clientY: number }, bad: boolean) {
+  const live = $("plan-live"), v = view.getBoundingClientRect();
+  live.hidden = false;
+  live.textContent = text;
+  live.classList.toggle("bad", bad);
+  live.style.left = `${Math.max(0, Math.min(e.clientX - v.left, v.width - live.offsetWidth - 24))}px`; live.style.top = `${e.clientY - v.top}px`;
+}
+
+const OPENING_NAME: Record<OpeningDraft["type"], string> = { door: "Puerta", window: "Ventana", pass: "Paso" };
+
+function showOpeningGhost(e: { clientX: number; clientY: number }) {
+  if (!planBox || (tool !== "door" && tool !== "window" && tool !== "pass")) return;
+  const p = planToMm(e.clientX, e.clientY);
+  const draft = openingAt(world, p.x, p.z, tool, { pad: pxToMm(6), snap: snapMm() });
+  if (!draft) { if (ghost) clearGhost(); return; }
+  ghost = { kind: "opening", draft };
+  drawGhost();
+  const into = draft.into === undefined ? "" : ` · abre hacia ${draft.into ? getRoom(world, draft.into).name : "afuera"}`;
+  showLive(draft.problem ?? `${OPENING_NAME[draft.type]} ${fmt(draft.width)} · ${fmt(draft.offset)} desde la izquierda · ${fmt(draft.length - draft.offset - draft.width)} hasta la derecha${into}`, e, !!draft.problem);
+}
+
+function showRoomGhost(start: { x: number; z: number }, e: { clientX: number; clientY: number }) {
+  const p = planToMm(e.clientX, e.clientY), end = snapToFaces(world, p.x, p.z, snapMm());
+  const draft = previewRoom(world, { x0: start.x, z0: start.z, x1: end.x, z1: end.z });
+  ghost = { kind: "room", draft, guides: { x: end.guideX, z: end.guideZ } };
+  drawGhost();
+  const shares = draft.contacts.map((c) => `el ${WALL_NAMES[c.wall]} con ${c.roomName}`).join(" y ");
+  showLive(draft.problem ?? `${fmt(draft.width)} x ${fmt(draft.depth)}${shares ? ` · comparte ${shares}` : " · suelta"}`, e, !!draft.problem);
+}
+
+/** El fantasma dentro del SVG del plano, encima de todo: se vuelve a poner cada vez que el plano se redibuja. */
+function drawGhost() {
+  planEl.querySelector("#plan-ghost")?.remove();
+  const svg = planEl.querySelector("svg");
+  if (!svg || !ghost) return;
+  const T = buildPlan(world).textSize, n = (v: number) => String(Math.round(v * 10) / 10);
+  const text = (x: number, z: number, value: string, vertical = false) => `<text x="${n(x)}" y="${n(z)}" font-size="${n(T)}" text-anchor="middle" dominant-baseline="central"${vertical ? ` transform="rotate(-90 ${n(x)} ${n(z)})"` : ""}>${esc(value)}</text>`;
+  let inner = "";
+  if (ghost.kind === "opening") {
+    const d = ghost.draft, room = getRoom(world, d.roomId);
+    inner = planOpeningMarkup(planOpening(world, room, { id: "fantasma", type: d.type, wall: d.wall, offset: d.offset, width: d.width, height: d.height, sill: d.sill, ...(d.hinge ? { hinge: d.hinge, swing: d.swing } : {}) }));
+    // Cotas en vivo hasta los dos extremos del muro, por dentro de la habitación dueña: no cruzan el vano, así que tampoco el arco.
+    const [ox, oz] = room.origin, inset = T * 1.2;
+    const at = (u: number): [number, number] => d.wall === "north" ? [ox + u, oz + inset] : d.wall === "south" ? [ox + room.width - u, oz + room.depth - inset] : d.wall === "east" ? [ox + room.width - inset, oz + u] : [ox + inset, oz + room.depth - u];
+    const vertical = d.wall === "east" || d.wall === "west";
+    for (const [a, b] of [[0, d.offset], [d.offset + d.width, d.length]]) {
+      if (b - a <= 0) continue;
+      const p = at(a), q = at(b), m = at((a + b) / 2);
+      inner += `<line class="plan-ghost-dim" x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}"/>${text(m[0], m[1], fmt(b - a), vertical)}`;
+    }
+  } else {
+    const d = ghost.draft, r = d.rect, t = d.wallThickness;
+    const rect = (x0: number, z0: number, x1: number, z1: number, cls: string) => (x1 > x0 && z1 > z0 ? `<rect class="${cls}" x="${n(x0)}" y="${n(z0)}" width="${n(x1 - x0)}" height="${n(z1 - z0)}"/>` : "");
+    inner = rect(r.x0, r.z0, r.x1, r.z1, "plan-new-room")
+      + rect(r.x0 - t.west, r.z0 - t.north, r.x1 + t.east, r.z0, "plan-new-wall") + rect(r.x0 - t.west, r.z1, r.x1 + t.east, r.z1 + t.south, "plan-new-wall")
+      + rect(r.x0 - t.west, r.z0, r.x0, r.z1, "plan-new-wall") + rect(r.x1, r.z0, r.x1 + t.east, r.z1, "plan-new-wall");
+    const b = planBox!;
+    if (ghost.guides.x !== undefined) inner += `<line class="plan-guide" x1="${n(ghost.guides.x)}" y1="${n(b.y)}" x2="${n(ghost.guides.x)}" y2="${n(b.y + b.h)}"/>`;
+    if (ghost.guides.z !== undefined) inner += `<line class="plan-guide" x1="${n(b.x)}" y1="${n(ghost.guides.z)}" x2="${n(b.x + b.w)}" y2="${n(ghost.guides.z)}"/>`;
+    if (d.width > 0) inner += text((r.x0 + r.x1) / 2, r.z0 + T * 1.1, fmt(d.width));
+    if (d.depth > 0) inner += text(r.x0 + T * 1.1, (r.z0 + r.z1) / 2, fmt(d.depth), true);
+  }
+  const bad = ghost.kind === "opening" ? !!ghost.draft.problem : !!ghost.draft.problem;
+  svg.insertAdjacentHTML("beforeend", `<g id="plan-ghost" class="plan-ghost${ghost.kind === "opening" ? ` plan-opening plan-${ghost.draft.type}` : ""}${bad ? " plan-bad" : ""}">${inner}</g>`);
+}
+
+/** Pone la abertura del fantasma: queda seleccionada y es una sola entrada de Deshacer. La herramienta sigue activa. */
+async function placeOpening() {
+  if (ghost?.kind !== "opening" || ghost.draft.problem) return;
+  const d = ghost.draft, before = JSON.stringify(world);
+  let made;
+  try { made = addOpening(world, d.roomId, { wall: d.wall, type: d.type, offset: d.offset, width: d.width, height: d.height, sill: d.sill, ...(d.hinge ? { hinge: d.hinge, swing: d.swing } : {}) }); }
+  catch (err) { toast((err as Error).message, true); return; }
+  history.push(before);
+  selection = { kind: "opening", roomId: d.roomId, openingId: made.id };
+  clearGhost();
+  await saveWorld();
+  refresh();
+  const room = getRoom(world, d.roomId);
+  toast(`${OPENING_NAME[d.type]} de ${fmt(d.width)} x ${fmt(d.height)} mm en el ${WALL_NAMES[d.wall]} de ${room.name}, a ${fmt(d.offset)} mm de la izquierda.${d.type === "door" ? ` ${cap(doorSideText(world, room, made))}.` : ""}`);
+}
+
+/** Crea la habitación del fantasma: queda seleccionada, la barra sugiere su nombre y es una sola entrada de Deshacer. */
+async function placeRoom() {
+  const g = ghost;
+  clearGhost();
+  if (g?.kind !== "room" || g.draft.problem) return;
+  const before = JSON.stringify(world);
+  let made;
+  try { made = drawRoom(world, g.draft.rect); } catch (err) { toast((err as Error).message, true); return; }
+  history.push(before);
+  selection = { kind: "room", roomId: made.room.id };
+  await saveWorld();
+  refresh();
+  toast(describeDrawnRoom(made.room, made.draft));
+  const input = $<HTMLInputElement>("cmd-input");
+  input.value = "llámala ";
+  input.focus();
 }
 
 // ---------- Comandos ----------
@@ -1369,10 +1569,23 @@ $("cmd").addEventListener("submit", async (e) => {
 
 // Flechas: mueven lo seleccionado 10 mm (con Mayús, 100). Supr lo quita. Esc cancela un arrastre.
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { cancelDrag(); cancelPlanDrag(); return; }
+  const input = $<HTMLInputElement>("cmd-input");
+  if (e.key === "Escape") {
+    cancelDrag(); cancelPlanDrag();
+    // Esc suelta la herramienta del plano, y la barra de órdenes si está vacía, para que las teclas del plano vuelvan a servir.
+    if (tool !== "select") setTool("select");
+    if (planOn() && document.activeElement === input && !input.value) input.blur();
+    return;
+  }
   // En Objetos no se ve la casa: ninguna tecla la cambia (Deshacer va aparte).
   if (section === "objetos") return;
-  const input = $<HTMLInputElement>("cmd-input");
+  // Teclas del plano, cuando no se está escribiendo: V, P, W, A y H escogen herramienta; F cambia la bisagra de la puerta y Mayús+F la abre al otro lado.
+  const field = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+  if (planOn() && !field && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const key = e.key.toLowerCase();
+    if (TOOL_KEYS[key] && !e.shiftKey) { e.preventDefault(); setTool(TOOL_KEYS[key]); return; }
+    if (key === "f" && selectedDoor()) { e.preventDefault(); void applyCommand(e.shiftKey ? "que abra para el otro lado" : "cambia la bisagra"); return; }
+  }
   const typing = document.activeElement === input && input.value !== "";
   // En el plano, con un muro seleccionado: las flechas lo corren hacia su lado (10 mm; con Mayús, 100).
   if (planOn() && selection.kind === "wall" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1536,6 +1749,18 @@ const toScreen = (v: THREE.Vector3) => {
   planSvg: () => planEl.innerHTML, planViewBox: () => planBox,
   planBox: (sel: Selection) => { const el = [...planEl.querySelectorAll<SVGGElement>("[data-sel]")].find((g) => g.dataset.sel === JSON.stringify(sel)); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; },
   planPoint: (x: number, z: number) => planToScreen(x, z),
+  /** Marcas en el piso del barrido de cada puerta, en 3D. */
+  swingMarks: () => content.children.filter((c) => c.userData.swingMark).map((c) => c.userData.swingMark as string),
+  /** Herramienta del plano y lo que se ve bajo el puntero con ella. */
+  tool: () => tool, setTool: (t: Tool) => setTool(t),
+  ghost: () => (ghost ? (ghost.kind === "opening" ? { kind: "opening", ...ghost.draft } : { kind: "room", ...ghost.draft }) : null),
+  /** Punto en pantalla de un muro del plano: a `offset` mm de su izquierda (mirándolo desde dentro de la habitación) y a `across` de su cara hacia afuera. */
+  planWallPoint: (roomId: string, wall: WallSide, offset: number, across: number) => {
+    const r = world.rooms.find((x) => x.id === roomId); if (!r) return null;
+    const [ox, oz] = r.origin;
+    const [x, z] = wall === "north" ? [ox + offset, oz - across] : wall === "south" ? [ox + r.width - offset, oz + r.depth + across] : wall === "east" ? [ox + r.width + across, oz + offset] : [ox - across, oz + r.depth - offset];
+    return planToScreen(x, z);
+  },
   /** Caja de cada mueble en la casa, en mm del mundo: [x0, z0, x1, z1]. */
   itemBoxes: () => Object.fromEntries(world.items.map((i) => { const r = world.rooms.find((x) => x.id === i.roomId); if (!r) return [i.id, null]; const b = itemBox(r, i); return [i.id, [b.min[0], b.min[2], b.max[0], b.max[2]].map((v) => Math.round(v))]; })),
 };

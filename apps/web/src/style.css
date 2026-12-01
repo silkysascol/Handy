@@ -190,3 +190,29 @@ header .btn{white-space:nowrap;flex:0 0 auto}
 /* Si falta sitio, primero se recortan el nombre del mundo y el estado; los botones se parten en dos líneas solo después. */
 #world-name,#sync{min-width:0;flex:0 1000 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #world-name{max-width:200px}
+
+/* ---------- Herramientas del plano: puerta, ventana, paso y habitación ---------- */
+#plan-draw{position:absolute;right:10px;top:122px;z-index:2;background:var(--panel);box-shadow:0 4px 16px var(--shadow)}
+#plan-draw[hidden]{display:none}
+#plan-draw button{height:28px;padding:0 10px;font-weight:600}
+#plan-draw button[aria-pressed="true"]{background:var(--accent);color:var(--accent-text)}
+#plan-draw button:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+#plan.tool-opening{cursor:copy}
+#plan.tool-room{cursor:crosshair}
+#plan.tool-opening.panning,#plan.tool-room.panning{cursor:grabbing}
+#plan-live.bad{border-color:var(--err-text);color:var(--err-text);background:var(--err-bg)}
+#plan .handy-plan .plan-door .plan-leaf.plan-slide{stroke:var(--text)}
+#plan .handy-plan .plan-door.plan-clash .plan-swing{stroke:var(--warn-text)}
+#plan .handy-plan .plan-door .plan-sweep{fill:var(--warn-text);fill-opacity:.2}
+#plan .handy-plan .plan-ghost{pointer-events:none}
+#plan .handy-plan .plan-ghost .plan-hole{fill:var(--teal);fill-opacity:.55}
+#plan .handy-plan .plan-ghost line,#plan .handy-plan .plan-ghost path{stroke:var(--teal)}
+#plan .handy-plan .plan-ghost .plan-new-room{fill:var(--teal);fill-opacity:.14;stroke:var(--teal);stroke-width:2;vector-effect:non-scaling-stroke}
+#plan .handy-plan .plan-ghost .plan-new-wall{fill:var(--teal);fill-opacity:.55}
+#plan .handy-plan .plan-ghost .plan-ghost-dim{stroke:var(--text-2);stroke-width:1.5;vector-effect:non-scaling-stroke}
+#plan.drawing{cursor:crosshair}
+#plan .handy-plan .plan-ghost .plan-guide{stroke:var(--teal);stroke-width:1;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+#plan .handy-plan .plan-ghost text{fill:var(--text);paint-order:stroke;stroke:var(--bg);stroke-width:3;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+#plan .handy-plan .plan-ghost.plan-bad .plan-hole,#plan .handy-plan .plan-ghost.plan-bad .plan-new-room,#plan .handy-plan .plan-ghost.plan-bad .plan-new-wall{fill:var(--err-text)}
+#plan .handy-plan .plan-ghost.plan-bad line,#plan .handy-plan .plan-ghost.plan-bad path,#plan .handy-plan .plan-ghost.plan-bad .plan-new-room{stroke:var(--err-text)}
+.door-acts{display:flex;flex-wrap:wrap;gap:6px}

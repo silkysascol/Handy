@@ -175,11 +175,18 @@ describe("costado de remate: el lavavajillas en la punta, con un tablero que cie
 
   it("tampoco se pone si nacería con un aviso: junto a una puerta del muro vecino, queda el motivo de hoy", () => {
     // Una puerta en el muro oeste, pegada a la esquina: el costado quedaría frente a ella. Los bajos de hoy también, pero el costado no nace con avisos nuevos.
+    // La puerta abre hacia afuera: si abriera hacia la cocina, la fila ya no entraría en su barrido (abajo).
     const { w, room, o } = kitchen({ sink: 1100 });
-    addOpening(w, room.id, { wall: "west", type: "door", offset: 2150, width: 800, height: 2050 });
+    addOpening(w, room.id, { wall: "west", type: "door", offset: 2150, width: 800, height: 2050, swing: "out" });
     const plan = planKitchen(w, { ...o, length: 1600, appliances: [DW] });
     expect(panelOf(plan)).toBeUndefined();
     expect(plan.skipped.map((s) => s.reason)).toEqual(["Lavavajillas: sin colocar. Pide 600 mm junto al lavaplatos y un mueble de 300 al otro lado, para apoyar el mesón. Hay 700 mm a la izquierda del lavaplatos y 100 a la derecha."]);
+    // Abriendo hacia la cocina (sin sentido, como hoy), la hoja barre la esquina: con bisagra en z 850 y 800 de radio, en la franja de 618 de la fila llega
+    // hasta x = √(800² − 232²) ≈ 766. La fila arranca ahí, fuera del barrido.
+    const swing = kitchen({ sink: 1100 });
+    addOpening(swing.w, swing.room.id, { wall: "west", type: "door", offset: 2150, width: 800, height: 2050 });
+    const inPlan = planKitchen(swing.w, { ...swing.o, length: 1600, appliances: [DW] });
+    expect(inPlan.from).toBe(766);
   });
 
   it("junto a una estufa de piso o un aparato bajo no se pone: queda el motivo de hoy y la fila de hoy", () => {

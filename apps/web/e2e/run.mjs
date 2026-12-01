@@ -1781,7 +1781,7 @@ test("plano: el nombre del recinto se puede clicar, las flechas siguen la pantal
   assert.equal(await h.page.isVisible("#toast"), false);
 });
 
-test("cabecera y herramientas del plano: todo cabe a lo ancho, y Plano/3D no tapan los avisos", async ({ h }) => {
+test("cabecera y herramientas del plano: todo cabe a lo ancho, Plano/3D no tapan los avisos y la barra de herramientas no tapa muros", async ({ h, app }) => {
   for (const width of [1440, 1280, 1100, 1024, 1000, 900]) {
     await h.page.setViewportSize({ width, height: 800 });
     await h.page.click("#tab-espacios");
@@ -1797,6 +1797,32 @@ test("cabecera y herramientas del plano: todo cabe a lo ancho, y Plano/3D no tap
     assert.ok(m.issues > 0, "la casa de ejemplo trae avisos");
     assert.equal(m.cross, 0, `a ${width} px las herramientas del plano tapan los avisos`);
   }
+  // Ver todo con una casa ancha: ningún punto de sus muros queda bajo la barra Seleccionar/Puerta/…; un clic ahí pone la ventana, no cambia de herramienta.
+  await h.page.setViewportSize({ width: 1440, height: 900 });
+  const w = app.readWorld();
+  w.rooms = [{ id: "sala", name: "Sala", origin: [0, 0], width: 6000, depth: 4500, height: 2400, wallThickness: { north: 150, east: 150, south: 150, west: 150 }, openings: [] }];
+  w.items = [];
+  app.writeWorld(w);
+  await h.page.waitForFunction("window.__handy.getWorld().rooms.length === 1", null, { timeout: 8000 });
+  await h.page.click("#frame");
+  await h.page.waitForTimeout(200);
+  const under = await h.page.evaluate(() => {
+    const bar = document.getElementById("plan-draw").getBoundingClientRect(), out = [];
+    for (let x = -150; x <= 6150; x += 100) for (const z of [-150, 0, 4500, 4650]) {
+      const p = window.__handy.planPoint(x, z);
+      if (p.x >= bar.left && p.x <= bar.right && p.y >= bar.top && p.y <= bar.bottom) out.push([x, z]);
+    }
+    for (let z = -150; z <= 4650; z += 100) for (const x of [-150, 0, 6000, 6150]) {
+      const p = window.__handy.planPoint(x, z);
+      if (p.x >= bar.left && p.x <= bar.right && p.y >= bar.top && p.y <= bar.bottom) out.push([x, z]);
+    }
+    return out;
+  });
+  assert.deepEqual(under, [], "Ver todo deja muros bajo la barra de herramientas del plano");
+  await h.page.keyboard.press("w");
+  await clickPlan(h, 4800, -75);
+  assert.equal(await tool(h), "window");
+  assert.equal(app.readWorld().rooms[0].openings.length, 1);
 });
 
 test("descargar plano: un SVG válido con los nombres de los recintos", async ({ h }) => {
@@ -1811,6 +1837,200 @@ test("descargar plano: un SVG válido con los nombres de los recintos", async ({
   assert.match(svg, />1 m</);
   const ok = await h.page.evaluate((text) => { const doc = new DOMParser().parseFromString(text, "image/svg+xml"); return !doc.querySelector("parsererror") && doc.documentElement.querySelectorAll("[data-sel]").length; }, svg);
   assert.ok(ok > 10, "el SVG debe leerse sin errores y traer sus elementos seleccionables");
+});
+
+async function hoverPlan(h, x, z) {
+  const p = await h.page.evaluate(([a, b]) => window.__handy.planPoint(a, b), [x, z]);
+  await h.page.mouse.move(p.x, p.y);
+  await h.page.waitForTimeout(80);
+}
+const ghost = (h) => h.page.evaluate("window.__handy.ghost()");
+const tool = (h) => h.page.evaluate("window.__handy.tool()");
+
+test("herramienta Puerta: el fantasma sigue al puntero sobre el muro, el clic la pone y la selecciona, Deshacer la quita; sobre otra abertura no", async ({ h, app }) => {
+  await h.page.click("#tab-espacios");
+  assert.equal(await h.page.isVisible("#plan-draw"), true);
+  assert.match(await h.page.getAttribute('#plan-draw [data-tool="door"]', "title"), /\(P\)/);
+  await h.page.click('#plan-draw [data-tool="door"]');
+  assert.equal(await tool(h), "door");
+  assert.equal(await h.page.getAttribute('#plan-draw [data-tool="door"]', "aria-pressed"), "true");
+  assert.match(await h.page.getAttribute("#plan", "class"), /tool-opening/);
+  // Muro oeste de la Cocina: banda de x 3850 a 4000. En x 3960 el puntero está del lado de la Cocina; z 1503 es 897 desde la izquierda (el sur).
+  await hoverPlan(h, 3960, 1503);
+  let g = await ghost(h);
+  assert.deepEqual({ room: g.roomId, wall: g.wall, offset: g.offset, width: g.width, swing: g.swing, hinge: g.hinge, problem: g.problem }, { room: "cocina", wall: "west", offset: 500, width: 800, swing: "in", hinge: "left", problem: undefined });
+  assert.equal(await h.page.locator("#plan #plan-ghost .plan-swing").count(), 1);
+  assert.match(await h.page.textContent("#plan-live"), /Puerta 800 · 500 desde la izquierda · 1\.100 hasta la derecha · abre hacia Cocina/);
+  // Del otro lado de la banda abre hacia afuera (no hay vecina).
+  await hoverPlan(h, 3870, 1503);
+  assert.deepEqual([(await ghost(h)).swing, (await ghost(h)).into], ["out", null]);
+  // Clic del lado de la Cocina: la crea ahí, seleccionada, abriendo hacia dentro; la herramienta sigue puesta.
+  await hoverPlan(h, 3960, 1503);
+  await clickPlan(h, 3960, 1503);
+  let cocina = app.readWorld().rooms.find((r) => r.id === "cocina");
+  const door = cocina.openings.find((o) => o.type === "door");
+  assert.deepEqual({ wall: door.wall, offset: door.offset, width: door.width, height: door.height, hinge: door.hinge, swing: door.swing }, { wall: "west", offset: 500, width: 800, height: 2050, hinge: "left", swing: "in" });
+  assert.deepEqual(await h.selection(), { kind: "opening", roomId: "cocina", openingId: door.id });
+  assert.equal(await tool(h), "door");
+  assert.match(await h.page.textContent("#toast"), /Puerta de 800 x 2\.050 mm en el muro oeste de Cocina, a 500 mm de la izquierda\. Abre hacia Cocina, bisagra a la izquierda mirando desde Cocina\./);
+  // De 2400 − 500 − 800 = 1100 a 1900 desde el norte; bisagra en el sur (z 1900) y la hoja hacia el este.
+  assert.match(await planText(h), /<line class="plan-leaf" x1="4000" y1="1900" x2="4800" y2="1900"/);
+  // Sobre esa puerta: rojo, con el motivo, y el clic no hace nada.
+  await hoverPlan(h, 3930, 1500);
+  g = await ghost(h);
+  assert.match(g.problem, /^Se monta sobre la puerta que va de 500 a 1300 mm en ese muro\.$/);
+  assert.equal(await h.page.locator("#plan #plan-ghost.plan-bad").count(), 1);
+  assert.match(await h.page.getAttribute("#plan-live", "class"), /bad/);
+  await clickPlan(h, 3930, 1500);
+  assert.equal(app.readWorld().rooms.find((r) => r.id === "cocina").openings.length, 3);
+  // Sobre el paso del muro sur de la Cocina, tampoco.
+  await hoverPlan(h, 4500, 2475);
+  assert.match((await ghost(h)).problem, /^Se monta sobre el paso/);
+  // Deshacer: una sola entrada se lleva la puerta.
+  await h.page.click("#undo");
+  await h.page.waitForTimeout(300);
+  cocina = app.readWorld().rooms.find((r) => r.id === "cocina");
+  assert.equal(cocina.openings.some((o) => o.type === "door"), false);
+});
+
+test("lado y sentido: Cambiar bisagra y Abrir al otro lado cambian el arco y el modelo, corrediza lo quita, y el aviso door-swing va y viene", async ({ h, app }) => {
+  const w = app.readWorld();
+  // Puerta en el muro oeste de la Cocina, de z 600 a 1400 (bisagra al sur, en z 1400), y un taburete suelto en x 4600…4800, z 1300…1400:
+  // a 600 de esa bisagra, dentro del barrido; a 922 de la otra punta (z 600), fuera.
+  w.rooms.find((r) => r.id === "cocina").openings.push({ id: "door-west", wall: "west", type: "door", offset: 1000, width: 800, height: 2050, sill: 0 });
+  w.items.push({ id: "taburete", name: "Taburete", roomId: "cocina", kind: "cabinet", params: { width: 200, height: 450, depth: 100, shelves: 0 }, wall: "south", offset: 2000, elevation: 0, gap: 1000 });
+  app.writeWorld(w);
+  await h.page.waitForFunction("window.__handy.getWorld().items.some(i => i.id === 'taburete')", null, { timeout: 8000 });
+  await h.page.click("#tab-espacios");
+  await h.page.evaluate("window.__handy.select({ kind: 'room', roomId: 'cocina' })");
+  assert.match(await h.page.textContent("#props"), /Taburete queda donde abre la puerta del muro oeste de Cocina: la puerta no abre entera\./);
+  assert.match(await planText(h), /class="plan-opening plan-door plan-clash"/);
+  assert.equal(await h.page.locator("#plan .plan-clash .plan-sweep").count(), 1);
+  // En 3D, el barrido de cada puerta que gira se marca en el piso.
+  assert.deepEqual((await h.page.evaluate("window.__handy.swingMarks()")).sort(), ["cocina:door-west", "dormitorio:door-south"]);
+  // Clic en la puerta: el panel trae sus botones.
+  await clickPlan(h, 3925, 1000);
+  assert.deepEqual(await h.selection(), { kind: "opening", roomId: "cocina", openingId: "door-west" });
+  assert.match(await h.page.textContent("#door-side"), /Abre hacia Cocina, bisagra a la izquierda mirando desde Cocina\./);
+  // Sus avisos: lo que estorba al abrirla, que sus botones resuelven.
+  assert.match(await h.page.textContent("#props"), /Avisos \(1\)Taburete queda donde abre la puerta del muro oeste de Cocina/);
+  await h.page.click('#props [data-door="cambia la bisagra"]');
+  await h.page.waitForTimeout(300);
+  assert.deepEqual(await h.selection(), { kind: "opening", roomId: "cocina", openingId: "door-west" });
+  assert.match(await h.page.textContent("#props"), /Sin avisos aquí\./);
+  let door = () => app.readWorld().rooms.find((r) => r.id === "cocina").openings.find((o) => o.id === "door-west");
+  assert.equal(door().hinge, "right");
+  assert.match(await planText(h), /<line class="plan-leaf" x1="4000" y1="600" x2="4800" y2="600"/);
+  // La bisagra pasó a donde el taburete no toca: el aviso se va.
+  assert.doesNotMatch(await planText(h), /plan-door plan-clash/);
+  await h.page.evaluate("window.__handy.select({ kind: 'room', roomId: 'cocina' })");
+  assert.doesNotMatch(await h.page.textContent("#props"), /queda donde abre/);
+  // Abrir al otro lado: hacia afuera, desde la cara de afuera del muro (x 3850), con la hoja hacia el oeste.
+  await clickPlan(h, 3925, 1000);
+  await h.page.click('#props [data-door="que abra para el otro lado"]');
+  await h.page.waitForTimeout(300);
+  assert.equal(door().swing, "out");
+  assert.match(await planText(h), /<line class="plan-leaf" x1="3850" y1="600" x2="3050" y2="600"/);
+  // Teclas: F cambia la bisagra y Mayús+F abre al otro lado (sin estar escribiendo en la barra).
+  await h.page.keyboard.press("Escape");
+  await h.page.keyboard.press("f");
+  await h.page.waitForTimeout(300);
+  assert.equal(door().hinge, "left");
+  await h.page.keyboard.press("Shift+F");
+  await h.page.waitForTimeout(300);
+  assert.equal(door().swing, "in");
+  // De vuelta hacia dentro con la bisagra al sur: el taburete vuelve a estorbar.
+  assert.match(await planText(h), /plan-door plan-clash/);
+  // Corrediza: sin arco; el botón dice Batiente y Abrir al otro lado no se puede.
+  const arcs = (await planText(h)).match(/class="plan-swing"/g).length;
+  assert.match(await h.say("que sea corrediza"), /Puerta del muro oeste: corrediza, la hoja corre hacia la izquierda mirando desde Cocina\./);
+  assert.equal(door().swing, "slide");
+  const svg = await planText(h);
+  assert.equal(svg.match(/class="plan-swing"/g).length, arcs - 1);
+  assert.match(svg, /class="plan-leaf plan-slide"/);
+  assert.doesNotMatch(svg, /plan-door plan-clash/);
+  assert.equal(await h.page.isDisabled('#props [data-door="que abra para el otro lado"]'), true);
+  assert.deepEqual(await h.page.evaluate("window.__handy.swingMarks()"), ["dormitorio:door-south"]);
+  assert.equal(await h.page.locator('#props [data-door="que gire"]').count(), 1);
+});
+
+test("herramienta Habitación: dibujada pegada al muro este de la Cocina comparte ese muro, encima de otra no se crea, y Deshacer la quita", async ({ h, app }) => {
+  await h.page.click("#tab-espacios");
+  await h.page.click('#plan-draw [data-tool="room"]');
+  assert.match(await h.page.getAttribute("#plan", "class"), /tool-room/);
+  // Encima de la Cocina: rojo con el motivo, y al soltar no se crea nada.
+  await dragPlan(h, [4500, 500], [6000, 2000], async () => {
+    const g = await ghost(h);
+    assert.equal(g.problem, "Se monta sobre Cocina.");
+    assert.equal(await h.page.locator("#plan #plan-ghost.plan-bad").count(), 1);
+  });
+  assert.equal(app.readWorld().rooms.length, 2);
+  // Desde la cara de afuera del muro este de la Cocina (x 6950; el imán la toma a 13 mm) hasta x 8500: comparte ese muro.
+  await dragPlan(h, [6963, 400], [8500, 2000], async () => {
+    const g = await ghost(h);
+    assert.deepEqual([g.rect, g.problem, g.contacts.map((c) => [c.roomId, c.side, c.shift])], [{ x0: 6950, z0: 400, x1: 8500, z1: 2000 }, undefined, [["cocina", "east", 400]]]);
+    assert.match(await h.page.textContent("#plan-live"), /^1\.550 x 1\.600 · comparte el muro oeste con Cocina$/);
+  });
+  const w = app.readWorld();
+  const made = w.rooms.find((r) => r.id === "habitacion-3");
+  assert.deepEqual({ name: made.name, origin: made.origin, width: made.width, depth: made.depth, t: made.wallThickness }, { name: "Habitación 3", origin: [6950, 400], width: 1550, depth: 1600, t: { north: 150, east: 150, south: 150, west: 0 } });
+  assert.deepEqual(await h.selection(), { kind: "room", roomId: "habitacion-3" });
+  assert.equal(await h.page.inputValue("#cmd-input"), "llámala ");
+  assert.match(await h.page.textContent("#toast"), /Habitación 3: 1550 x 1600 mm; comparte su muro oeste con Cocina\./);
+  assert.match(await h.say("llámala Estudio"), /Habitación 3 ahora se llama Estudio/);
+  // Una puerta en el muro compartido, puesta desde el Estudio, se ve desde las dos.
+  await h.page.keyboard.press("Escape");
+  await h.page.evaluate("window.__handy.select({ kind: 'wall', roomId: 'habitacion-3', wall: 'west' })");
+  assert.match(await h.say("puerta de 80 x 205 a 30 cm de la derecha"), /Puerta de 800 x 2050 mm en el muro oeste, a 500 mm de la izquierda/);
+  await h.page.evaluate("window.__handy.select({ kind: 'wall', roomId: 'cocina', wall: 'east' })");
+  // Desde la Cocina, la puerta va de 700 a 1500 de su muro este (400 + 1600 − 500 − 800 = 700).
+  assert.match(await h.page.textContent("#props"), /Compartido conEstudio/);
+  assert.match(await h.page.textContent("#props"), /Tramos libres0–700 · 1\.500–2\.400/);
+  assert.equal((await planText(h)).match(/class="plan-swing"/g).length, 2);
+  // Deshacer tres veces (la puerta, el nombre y la habitación): como estaba.
+  for (let i = 0; i < 3; i++) { await h.page.click("#undo"); await h.page.waitForTimeout(250); }
+  assert.equal(app.readWorld().rooms.length, 2);
+});
+
+test("herramientas Ventana y Paso con el teclado; Esc vuelve a Seleccionar; en 3D las herramientas no están", async ({ h, app }) => {
+  await h.page.click("#tab-espacios");
+  // Las teclas sirven cuando no se escribe en la barra.
+  await h.page.click("#plan-draw [data-tool=\"select\"]");
+  await h.page.keyboard.press("w");
+  assert.equal(await tool(h), "window");
+  // Muro sur del Dormitorio (z 3200…3300), en x 1500: 2100 desde la izquierda (el este), centrada: de 1500 a 2700, antepecho 1000.
+  await hoverPlan(h, 1500, 3230);
+  assert.match(await h.page.textContent("#plan-live"), /^Ventana 1\.200 · 1\.500 desde la izquierda · 900 hasta la derecha$/);
+  await clickPlan(h, 1500, 3230);
+  const win = app.readWorld().rooms[0].openings.find((o) => o.type === "window" && o.wall === "south");
+  assert.deepEqual({ offset: win.offset, width: win.width, height: win.height, sill: win.sill, hinge: win.hinge, swing: win.swing }, { offset: 1500, width: 1200, height: 1000, sill: 1000, hinge: undefined, swing: undefined });
+  await h.page.keyboard.press("a");
+  assert.equal(await tool(h), "pass");
+  // Muro este de la Cocina (x 6800…6950), en z 1200: centrado en 1200, de 750 a 1650.
+  await clickPlan(h, 6880, 1200);
+  const pass = app.readWorld().rooms[1].openings.find((o) => o.type === "pass" && o.wall === "east");
+  assert.deepEqual([pass.offset, pass.width, pass.height], [750, 900, 2100]);
+  assert.deepEqual(await h.selection(), { kind: "opening", roomId: "cocina", openingId: pass.id });
+  // Esc vuelve a Seleccionar.
+  await h.page.keyboard.press("Escape");
+  assert.equal(await tool(h), "select");
+  assert.equal(await h.page.getAttribute('#plan-draw [data-tool="select"]', "aria-pressed"), "true");
+  assert.doesNotMatch(await h.page.getAttribute("#plan", "class") ?? "", /tool-/);
+  // Con Seleccionar, un clic selecciona como siempre.
+  await clickPlan(h, 3925, 2000);
+  assert.deepEqual(await h.selection(), { kind: "wall", roomId: "cocina", wall: "west" });
+  // En 3D no hay herramientas: las teclas no hacen nada.
+  await h.page.click("#mode-3d");
+  assert.equal(await h.page.isVisible("#plan-draw"), false);
+  await h.page.click("#view canvas", { position: { x: 5, y: 5 } }).catch(() => {});
+  await h.page.keyboard.press("Escape");
+  await h.page.keyboard.press("p");
+  assert.equal(await tool(h), "select");
+  // Al volver al plano con una herramienta puesta y pasar a Muebles, vuelve a Seleccionar.
+  await h.page.click("#mode-plan");
+  await h.page.click('#plan-draw [data-tool="room"]');
+  await h.page.click("#tab-muebles");
+  assert.equal(await tool(h), "select");
 });
 
 // ---------------------------------------------------------------------------

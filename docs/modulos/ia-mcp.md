@@ -28,14 +28,16 @@ El mundo vive en `~/.handy/mundo.world.json` o donde indique `HANDY_WORLD`. La I
 | `world_create` | Crea el mundo. No sobrescribe uno existente sin `overwrite: true`. |
 | `world_describe` | Estado completo en texto: habitaciones, muros, aberturas, muebles y tramos libres. |
 | `world_add_room` | Habitación rectangular, suelta o pegada a otra con `attachTo` y `side` (comparten muro). |
-| `world_add_opening` | Puerta, ventana o paso en un muro. |
+| `world_add_opening` | Puerta, ventana o paso en un muro. Una puerta acepta `hinge` (`left` o `right`, mirando desde dentro de esa habitación) y `swing` (`in` hacia ella, `out` hacia la vecina o el exterior, `slide` corrediza). |
+| `world_update_opening` | Cambia una abertura existente: posición, medidas, antepecho y, en puertas, `hinge` y `swing`. Se cambia desde la habitación que la guarda. Responde cómo quedó la puerta y los avisos `door-swing` que queden. |
+| `world_draw_room` | Habitación por sus caras interiores en el plano de la casa (`x0`, `z0`, `x1`, `z1`), como al dibujarla en el visor: queda pegada a las que toque por fuera y comparte esos muros. Rechaza menos de 500 x 500 o montarse; con `check: true` solo dice qué saldría. |
 | `world_free_runs` | Tramos de muro donde cabe un mueble de cierta altura. |
 | `world_place_cabinet` | Coloca un gabinete contra un muro y devuelve los avisos que provoca. Con una sola puerta, `hingeSide` dice de qué lado van las bisagras (`left` por defecto). |
 | `world_place_frame` | Coloca una mesa o estantería de tubo cuadrado; devuelve barras de 6 m, peso y avisos. |
 | `world_update_item` | Cambia medidas, posición o partes de un mueble; valida que quepa. Si un calado del mesón ya no cabe con las medidas nuevas, lo quita y la respuesta lo dice. |
 | `world_command` | Aplica una orden corta en español sobre una selección, igual que la barra del visor. |
 | `world_remove_item` | Quita un mueble. |
-| `world_check` | Revisa todo: solapes, aberturas tapadas, colisiones al abrir, reglas constructivas. |
+| `world_check` | Revisa todo: solapes, aberturas tapadas, colisiones al abrir, lo que queda donde abre la hoja de una puerta de la casa (`door-swing`, con `doors`: la puerta o las dos puertas de las que habla), reglas constructivas. |
 | `world_quote` | Cotización de todo el mundo: muebles (tableros según plano de corte) y pisos. |
 | `world_cutplan` | Acomoda las piezas en tableros y escribe el despiece imprimible y el CSV. |
 | `world_assembly` | Pasos de armado de un mueble en tres niveles (`guided`, `normal`, `expert`), con acciones, medidas de cada herraje y comprobaciones; escribe el manual imprimible. |

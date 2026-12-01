@@ -35,7 +35,7 @@
   <div class="body">
     <aside id="tree" aria-label="Contenido del mundo"></aside>
     <section id="view" aria-label="Vista 3D">
-      <div id="plan" hidden role="img" aria-label="Plano de la casa visto desde arriba. Haz clic en un muro, una puerta o un mueble para seleccionarlo; arrastra un muro de la habitación seleccionada para correrlo."></div>
+      <div id="plan" hidden role="img" aria-label="Plano de la casa visto desde arriba. Haz clic en un muro, una puerta o un mueble para seleccionarlo; arrastra un muro de la habitación seleccionada para correrlo. Con las herramientas de arriba pones puertas, ventanas y pasos con un clic, o dibujas una habitación arrastrando."></div>
       <div id="plan-live" class="dim size" hidden></div>
       <div id="chips"><span class="chip" id="sel-chip">Nada seleccionado</span></div>
       <div id="plan-tools" hidden>
@@ -44,6 +44,13 @@
           <button type="button" id="mode-3d" aria-pressed="false">3D</button>
         </div>
         <button type="button" class="btn" id="download-plan" title="Baja el plano en SVG, para abrirlo o imprimirlo a escala">Descargar plano</button>
+      </div>
+      <div id="plan-draw" class="seg" role="group" aria-label="Herramientas del plano" hidden>
+        <button type="button" data-tool="select" aria-pressed="true" title="Seleccionar y arrastrar (V)">Seleccionar</button>
+        <button type="button" data-tool="door" aria-pressed="false" title="Puerta: clic sobre un muro (P)">Puerta</button>
+        <button type="button" data-tool="window" aria-pressed="false" title="Ventana: clic sobre un muro (W)">Ventana</button>
+        <button type="button" data-tool="pass" aria-pressed="false" title="Paso: clic sobre un muro (A)">Paso</button>
+        <button type="button" data-tool="room" aria-pressed="false" title="Habitación: arrastra un rectángulo (H)">Habitación</button>
       </div>
       <div id="sunbar" hidden>
         <div class="sun-row"><strong id="sun-label">Sol</strong><button type="button" class="btn" id="sun-close" aria-label="Ocultar el sol">×</button></div>

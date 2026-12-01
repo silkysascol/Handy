@@ -270,10 +270,11 @@ describe("mueble puente sobre la nevera", () => {
     const over = kitchen();
     addOpening(over.w, over.room.id, { wall: "north", type: "window", offset: 100, width: 500, height: 150, sill: 2200 });
     expect(spans(planKitchen(over.w, { ...over.o, appliances: FRIDGE }))).toEqual([[0, 750, 1800, 400]]);
-    // Puerta del muro vecino pegada a la esquina, con la nevera que ya estaba delante: el puente la taparía por arriba.
+    // Puerta del muro vecino pegada a la esquina, con la nevera que ya estaba delante: el puente la taparía por arriba. La puerta abre hacia afuera:
+    // si abriera hacia la cocina, la fila no entraría en su barrido y la nevera quedaría fuera de ella, sin puente que ensayar.
     const door = kitchen();
     fridge(door.w, 0);
-    addOpening(door.w, door.room.id, { wall: "west", type: "door", offset: 2100, width: 900, height: 2050 });
+    addOpening(door.w, door.room.id, { wall: "west", type: "door", offset: 2100, width: 900, height: 2050, swing: "out" });
     const b = buildKitchen(door.w, door.o);
     expect([spans(b.plan), bridgeNotes(b.plan)]).toEqual([[], ["Puente nevera: sin poner. Sobre Nevera, taparía una puerta."]]);
     // Otro mueble: una repisa que ya estaba sobre la nevera.

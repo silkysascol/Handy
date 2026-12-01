@@ -2,7 +2,7 @@ import type { AABB } from "./collision.js";
 import { panelBox, panelInstances } from "./collision.js";
 import { pointPosition } from "./electrical.js";
 import { COUNTERTOPS } from "./generators/cabinet.js";
-import { blockBox, roomArea, effectiveOpenings, itemModel, itemTransform, wallLength, WALL_NAMES, type Opening, type Room, type WallSide, type World } from "./world.js";
+import { blockBox, doorHinge, doorSwing, roomArea, effectiveOpenings, itemModel, itemTransform, wallLength, WALL_NAMES, type Opening, type Room, type WallSide, type World } from "./world.js";
 
 /**
  * Exporta el mundo a glTF 2.0 (un solo archivo .gltf con el buffer embebido) para abrirlo en Blender,
@@ -193,7 +193,9 @@ export function exportGltf(world: World): string {
     }
     const children = [walls, floor];
     if (itemNodes.length) children.push(add({ name: "Muebles", children: itemNodes }));
-    roomNodes.push(add({ name: room.name, children, extras: { handy: { roomId: room.id, widthMm: room.width, depthMm: room.depth, heightMm: room.height } } }));
+    // Las aberturas no son mallas (son huecos en los muros): van con la habitación, y las puertas con su bisagra y su sentido.
+    const openings = room.openings.map((o) => ({ id: o.id, type: o.type, wall: o.wall, offsetMm: o.offset, widthMm: o.width, heightMm: o.height, sillMm: o.sill, ...(o.type === "door" ? { hinge: doorHinge(o), swing: doorSwing(o) } : {}) }));
+    roomNodes.push(add({ name: room.name, children, extras: { handy: { roomId: room.id, widthMm: room.width, depthMm: room.depth, heightMm: room.height, ...(openings.length ? { openings } : {}) } } }));
   }
   const root = add({ name: `Handy · ${world.name}`, children: roomNodes });
 

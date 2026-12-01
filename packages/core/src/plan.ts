@@ -2,8 +2,8 @@ import type { Millimeters } from "./model/index.js";
 import type { Selection } from "./commands.js";
 import { pointPosition } from "./electrical.js";
 import {
-  blockBox, itemBox, openingsThrough, wallLength, wallNeighbors, WALL_NAMES,
-  type PointKind, type Room, type WallSide, type World,
+  blockBox, doorHinge, doorSwing, doorSweep, itemBox, neighborAcross, openingProblem, openingsThrough, slideRoom, swingConflicts, wallLength, wallNeighbors, WALL_NAMES,
+  type Opening, type PointKind, type Room, type WallSide, type World,
 } from "./world.js";
 
 /**
@@ -60,10 +60,16 @@ export interface PlanOpening {
   rect: PlanRect;
   /** Líneas finas: tres a lo largo en una ventana, dos de borde en un paso. */
   lines: [PlanPoint, PlanPoint][];
-  /** Puerta: hoja abierta a 90° hacia dentro de la habitación dueña, con la bisagra a su izquierda vista desde dentro. */
+  /** Puerta: hoja abierta a 90° hacia donde abre, desde la bisagra; en una corrediza, la hoja recorrida, pegada al muro. */
   leaf?: [PlanPoint, PlanPoint];
-  /** Puerta: arco que barre la hoja, de la hoja abierta a la puerta cerrada. */
+  /** Puerta que gira: arco que barre la hoja, de la hoja abierta a la puerta cerrada. Es el de `doorSweep`. */
   arc?: { center: PlanPoint; radius: number; from: PlanPoint; to: PlanPoint; sweep: 0 | 1 };
+  /** Puerta que gira: la habitación hacia donde abre (null: al exterior). */
+  into?: string | null;
+  /** Puerta corrediza: sin arco. */
+  slide?: boolean;
+  /** Algo queda donde abre (aviso door-swing): el barrido se pinta de color de aviso. */
+  clash?: boolean;
 }
 
 export interface PlanBlock { roomId: string; id: string; name: string; sel: Selection; rect: PlanRect; /** No llega al techo: un muro bajo, un poyo. */ low: boolean }
@@ -142,11 +148,6 @@ function openingSpan(room: Room, wall: WallSide, offset: number, width: number):
   }
 }
 
-/** Tramo de la cara interior de un muro a lo largo de su eje, en coordenadas del mundo. */
-function alongSpan(room: Room, wall: WallSide): [number, number] {
-  return wall === "north" || wall === "south" ? [room.origin[0], room.origin[0] + room.width] : [room.origin[1], room.origin[1] + room.depth];
-}
-
 /** Banda de un muro: los muros norte y sur cruzan las esquinas; este y oeste van entre ellos. */
 function wallBand(room: Room, wall: WallSide): PlanRect {
   const [ox, oz] = room.origin, t = room.wallThickness, W = room.width, D = room.depth;
@@ -198,8 +199,55 @@ function textSizeFor(span: number): number {
   return Math.min(300, Math.max(80, Math.round(span / 50 / 10) * 10));
 }
 
+/**
+ * Una abertura en el plano, vista desde la habitación que la guarda: su hueco de cara a cara del muro físico y, si es puerta, su hoja
+ * y su arco (los de `doorSweep`: la bisagra en la cara del lado hacia donde abre) o, si es corrediza, la hoja recta a trazos pegada al
+ * muro, del lado hacia donde corre. Sirve también para una abertura que todavía no está en el mundo (la del fantasma del visor).
+ */
+export function planOpening(world: World, room: Room, o: Pick<Opening, "id" | "type" | "wall" | "offset" | "width" | "height" | "sill" | "hinge" | "swing">): PlanOpening {
+  const [a, b] = openingSpan(room, o.wall, o.offset, o.width);
+  const [ox, oz] = room.origin;
+  // La vecina que está al otro lado de esta abertura (un muro puede dar a dos).
+  const n = neighborAcross(world, room, o.wall, a, b);
+  // El muro físico va de la cara de esta habitación a la de la vecina, si la hay.
+  const thick = room.wallThickness[o.wall] + (n ? n.room.wallThickness[n.wall] : 0);
+  const face = o.wall === "north" ? oz : o.wall === "south" ? oz + room.depth : o.wall === "west" ? ox : ox + room.width;
+  const out = o.wall === "north" || o.wall === "west" ? -1 : 1;
+  const alongX = o.wall === "north" || o.wall === "south";
+  const r = alongX ? rect(a, face, b, face + out * thick) : rect(face, a, face + out * thick, b);
+  const at = (u: number, p: number): PlanPoint => (alongX ? [u, face + out * p] : [face + out * p, u]);
+  const sel: Selection = { kind: "opening", roomId: room.id, openingId: o.id };
+  const op: PlanOpening = { roomId: room.id, id: o.id, type: o.type, wall: o.wall, sel, rect: r, lines: [] };
+  if (o.type === "window") op.lines = [0, 0.5, 1].map((f) => [at(a, thick * f), at(b, thick * f)] as [PlanPoint, PlanPoint]);
+  else if (o.type === "pass") op.lines = [[at(a, 0), at(a, thick)], [at(b, 0), at(b, thick)]];
+  else if (doorSwing(o) === "slide") {
+    // La hoja recorrida hacia el lado de la bisagra, pegada a la cara de la habitación que la guarda: un poco hacia dentro, a trazos.
+    const [ax, az] = ALONG[o.wall], [ix, iz] = INWARD[o.wall];
+    const left = doorHinge(o) === "left";
+    const end: PlanPoint = alongX ? [left === ax > 0 ? a : b, face] : [face, left === az > 0 ? a : b];
+    const k = left ? -1 : 1, gap = Math.min(60, Math.max(20, thick / 3));
+    const p0: PlanPoint = [end[0] + ix * gap, end[1] + iz * gap];
+    // Si del lado hacia donde corre no hay muro para toda la hoja, se dibuja solo hasta el extremo del muro (la respuesta lo dice).
+    const run = Math.max(0, Math.min(o.width, slideRoom(room, o)));
+    op.leaf = [p0, [p0[0] + k * ax * run, p0[1] + k * az * run]];
+    op.slide = true;
+  } else {
+    const s = doorSweep(world, room, { ...o, ownerRoomId: room.id })!;
+    const [cx, cz] = s.center, R = s.radius;
+    const open: PlanPoint = [cx + s.open[0] * R, cz + s.open[1] * R];
+    const shut: PlanPoint = [cx + s.shut[0] * R, cz + s.shut[1] * R];
+    op.leaf = [[cx, cz], open];
+    // De la hoja abierta a la cerrada: el sentido del giro en pantalla sale del producto cruz.
+    op.arc = { center: [cx, cz], radius: R, from: open, to: shut, sweep: s.open[0] * s.shut[1] - s.open[1] * s.shut[0] > 0 ? 1 : 0 };
+    op.into = s.into;
+  }
+  return op;
+}
+
 export function buildPlan(world: World): Plan {
   const walls: PlanWall[] = [], openings: PlanOpening[] = [], blocks: PlanBlock[] = [], items: PlanItem[] = [], points: PlanPointMark[] = [], dims: PlanDim[] = [];
+  // Las puertas que no abren enteras (aviso door-swing): su barrido se pinta de color de aviso.
+  const clashing = new Set(swingConflicts(world).flatMap((c) => [`${c.sweep.roomId}:${c.sweep.openingId}`, ...(c.other ? [`${c.other.roomId}:${c.other.openingId}`] : [])]));
   for (const room of world.rooms) {
     for (const wall of SIDES) {
       const t = room.wallThickness[wall];
@@ -226,30 +274,8 @@ export function buildPlan(world: World): Plan {
 
     // Cada abertura una vez, en la habitación que la guarda.
     for (const o of room.openings) {
-      const [a, b] = openingSpan(room, o.wall, o.offset, o.width);
-      const [ox, oz] = room.origin;
-      // La vecina que está al otro lado de esta abertura (un muro puede dar a dos).
-      const n = wallNeighbors(world, room, o.wall).find((x) => { const s = alongSpan(x.room, x.wall); return Math.min(s[1], b) - Math.max(s[0], a) > 0; });
-      // El muro físico va de la cara de esta habitación a la de la vecina, si la hay.
-      const thick = room.wallThickness[o.wall] + (n ? n.room.wallThickness[n.wall] : 0);
-      const face = o.wall === "north" ? oz : o.wall === "south" ? oz + room.depth : o.wall === "west" ? ox : ox + room.width;
-      const out = o.wall === "north" || o.wall === "west" ? -1 : 1;
-      const alongX = o.wall === "north" || o.wall === "south";
-      const r = alongX ? rect(a, face, b, face + out * thick) : rect(face, a, face + out * thick, b);
-      const at = (u: number, p: number): PlanPoint => (alongX ? [u, face + out * p] : [face + out * p, u]);
-      const sel: Selection = { kind: "opening", roomId: room.id, openingId: o.id };
-      const op: PlanOpening = { roomId: room.id, id: o.id, type: o.type, wall: o.wall, sel, rect: r, lines: [] };
-      if (o.type === "window") op.lines = [0, 0.5, 1].map((f) => [at(a, thick * f), at(b, thick * f)] as [PlanPoint, PlanPoint]);
-      else if (o.type === "pass") op.lines = [[at(a, 0), at(a, thick)], [at(b, 0), at(b, thick)]];
-      else {
-        const [ax, az] = ALONG[o.wall], [ix, iz] = INWARD[o.wall];
-        const hinge: PlanPoint = alongX ? [ax > 0 ? a : b, face] : [face, az > 0 ? a : b];
-        const open: PlanPoint = [hinge[0] + ix * o.width, hinge[1] + iz * o.width];
-        const shut: PlanPoint = [hinge[0] + ax * o.width, hinge[1] + az * o.width];
-        op.leaf = [hinge, open];
-        // De la hoja abierta a la cerrada: el sentido del giro en pantalla sale del producto cruz.
-        op.arc = { center: hinge, radius: o.width, from: open, to: shut, sweep: ix * az - iz * ax > 0 ? 1 : 0 };
-      }
+      const op = planOpening(world, room, o);
+      if (clashing.has(`${room.id}:${o.id}`)) op.clash = true;
       openings.push(op);
     }
 
@@ -361,7 +387,7 @@ export function buildPlan(world: World): Plan {
     ...points.map((p) => rect(p.at[0] - pointSize, p.at[1] - pointSize, p.at[0] + pointSize, p.at[1] + pointSize)),
     ...dims.flatMap((d) => [rect(d.from[0], d.from[1], d.to[0], d.to[1]), dimTextBox(d, textSize)]),
     ...rooms.map((r) => { const w = Math.max(r.label.lines[0].length, r.label.lines[1].length * 0.7) * CHAR * r.label.size, h = r.label.size * 2.1; return rect(r.label.at[0] - w / 2, r.label.at[1] - h / 2, r.label.at[0] + w / 2, r.label.at[1] + h / 2); }),
-    ...openings.flatMap((o) => (o.leaf ? [o.rect, rect(o.leaf[0][0], o.leaf[0][1], o.leaf[1][0], o.leaf[1][1]), rect(o.arc!.to[0], o.arc!.to[1], o.leaf[1][0], o.leaf[1][1])] : [o.rect])),
+    ...openings.flatMap((o) => (o.leaf ? [o.rect, rect(o.leaf[0][0], o.leaf[0][1], o.leaf[1][0], o.leaf[1][1]), ...(o.arc ? [rect(o.arc.to[0], o.arc.to[1], o.leaf[1][0], o.leaf[1][1])] : [])] : [o.rect])),
   ];
   const bounds = parts.length ? parts.reduce((e, r) => rect(Math.min(e.x0, r.x0), Math.min(e.z0, r.z0), Math.max(e.x1, r.x1), Math.max(e.z1, r.z1))) : rect(0, 0, 1000, 1000);
   const round = (r: PlanRect): PlanRect => ({ x0: Math.floor(r.x0), z0: Math.floor(r.z0), x1: Math.ceil(r.x1), z1: Math.ceil(r.z1) });
@@ -405,6 +431,110 @@ function dimTextBox(d: PlanDim, size: number): PlanRect {
   return d.vertical ? rect(d.text[0] - h / 2, d.text[1] - w / 2, d.text[0] + h / 2, d.text[1] + w / 2) : rect(d.text[0] - w / 2, d.text[1] - h / 2, d.text[0] + w / 2, d.text[1] + h / 2);
 }
 
+// ---------- Poner una abertura con un clic ----------
+
+/** Medidas por defecto de lo que se pone con un clic en el plano: ancho, alto y antepecho. */
+export const OPENING_DEFAULTS: Record<Opening["type"], { width: Millimeters; height: Millimeters; sill: Millimeters }> = {
+  door: { width: 800, height: 2050, sill: 0 },
+  window: { width: 1200, height: 1000, sill: 1000 },
+  pass: { width: 900, height: 2100, sill: 0 },
+};
+
+/** Lo que saldría de un clic en un punto del plano con la herramienta Puerta, Ventana o Paso. */
+export interface OpeningDraft {
+  /** La habitación dueña del muro (la de la banda) y el muro, visto desde ella. */
+  roomId: string;
+  wall: WallSide;
+  type: Opening["type"];
+  offset: Millimeters;
+  width: Millimeters;
+  height: Millimeters;
+  sill: Millimeters;
+  /** Puertas: la bisagra en el extremo más cercano a una esquina; hacia dentro si el puntero está del lado de la dueña, si no hacia afuera. */
+  hinge?: Opening["hinge"];
+  swing?: Opening["swing"];
+  /** Hacia qué habitación abre la puerta (null: al exterior). */
+  into?: string | null;
+  /** Largo del muro, para las cotas hasta sus extremos. */
+  length: Millimeters;
+  /** Por qué no se puede poner ahí; sin valor, se puede. */
+  problem?: string;
+}
+
+/**
+ * La abertura que pondría un clic en (x, z) del plano: sobre la banda de un muro (o a `pad` mm de ella), centrada en el puntero a lo largo
+ * del muro, con imán cada 10 mm y, a `snap` mm o menos, a los extremos del muro y a los bordes de las otras aberturas. Queda en la
+ * habitación dueña del muro, una sola vez. `null` si el punto no está sobre un muro.
+ */
+export function openingAt(world: World, x: number, z: number, type: Opening["type"], opts: { pad?: number; snap?: number; size?: Partial<{ width: number; height: number; sill: number }> } = {}): OpeningDraft | null {
+  const pad = opts.pad ?? 0, snap = opts.snap ?? 40;
+  let best: { room: Room; wall: WallSide; d: number } | undefined;
+  for (const room of world.rooms) for (const wall of SIDES) {
+    if (room.wallThickness[wall] <= 0) continue;
+    const b = wallBand(room, wall);
+    const d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1));
+    if (d > pad) continue;
+    // En una esquina caben dos bandas: gana la del muro que el puntero tiene de frente (dentro de su largo).
+    const [ox, oz] = room.origin, alongX = wall === "north" || wall === "south";
+    const beside = alongX ? Math.max(ox - x, 0, x - (ox + room.width)) : Math.max(oz - z, 0, z - (oz + room.depth));
+    const score = d * 10 + beside;
+    if (!best || score < best.d) best = { room, wall, d: score };
+  }
+  if (!best) return null;
+  const { room, wall } = best;
+  const [ox, oz] = room.origin;
+  const len = wallLength(room, wall);
+  const size = { ...OPENING_DEFAULTS[type], ...opts.size };
+  const along = wall === "north" ? x - ox : wall === "south" ? ox + room.width - x : wall === "east" ? z - oz : oz + room.depth - z;
+  const raw = along - size.width / 2;
+  const edges = [0, len - size.width, ...openingsThrough(world, room, wall).flatMap((o) => [o.offset + o.width, o.offset - size.width])];
+  const near = edges.map((c) => ({ c, d: Math.abs(c - raw) })).filter((e) => e.d <= snap).sort((a, b) => a.d - b.d)[0];
+  const offset = near ? near.c : Math.round(raw / 10) * 10;
+  const draft: OpeningDraft = { roomId: room.id, wall, type, offset, width: size.width, height: size.height, sill: size.sill, length: len };
+  if (type === "door") {
+    // Del lado del puntero: la mitad del muro físico más cercana a la dueña abre hacia ella; la otra, hacia la vecina o hacia afuera.
+    const [a, b] = openingSpan(room, wall, offset, size.width);
+    const n = neighborAcross(world, room, wall, a, b);
+    const thick = room.wallThickness[wall] + (n ? n.room.wallThickness[n.wall] : 0);
+    const face = wall === "north" ? oz : wall === "south" ? oz + room.depth : wall === "west" ? ox : ox + room.width;
+    const out = (wall === "north" || wall === "west" ? -1 : 1) * ((wall === "north" || wall === "south" ? z : x) - face);
+    draft.swing = out <= thick / 2 ? "in" : "out";
+    draft.hinge = offset <= len - offset - size.width ? "left" : "right";
+    // Hacia una vecina que cubre solo una punta de la puerta, la bisagra va en la punta que da a ella: si no, la hoja abierta quedaría fuera.
+    if (draft.swing === "out" && n) {
+      const nf = n.wall === "north" || n.wall === "south" ? [n.room.origin[0], n.room.origin[0] + n.room.width] : [n.room.origin[1], n.room.origin[1] + n.room.depth];
+      const alongX = wall === "north" || wall === "south";
+      const covered = (hinge: "left" | "right") => {
+        const s = doorSweep(world, room, { wall, type, offset, width: size.width, height: size.height, sill: size.sill, hinge, swing: "out" })!;
+        const u = alongX ? s.center[0] : s.center[1];
+        return u >= nf[0] - 0.5 && u <= nf[1] + 0.5;
+      };
+      const flip = draft.hinge === "left" ? "right" : "left";
+      if (!covered(draft.hinge) && covered(flip)) draft.hinge = flip;
+    }
+    draft.into = draft.swing === "in" ? room.id : n?.room.id ?? null;
+  }
+  const problem = openingProblem(world, room.id, { wall, type, offset, width: size.width, height: size.height, sill: size.sill, ...(draft.hinge ? { hinge: draft.hinge, swing: draft.swing } : {}) });
+  if (problem) draft.problem = problem;
+  return draft;
+}
+
+/**
+ * Imán para dibujar una habitación: cada coordenada se pega, a `tolerance` mm o menos, a las caras exteriores de los muros que hay
+ * (y a su prolongación); si no, va a la rejilla de 10 mm. Devuelve también a qué cara se pegó, para dibujar la guía.
+ */
+export function snapToFaces(world: World, x: number, z: number, tolerance = 40): { x: number; z: number; guideX?: number; guideZ?: number } {
+  const xs: number[] = [], zs: number[] = [];
+  for (const r of world.rooms) {
+    const [ox, oz] = r.origin, t = r.wallThickness;
+    xs.push(ox - t.west, ox + r.width + t.east);
+    zs.push(oz - t.north, oz + r.depth + t.south);
+  }
+  const pick = (v: number, lines: number[]) => lines.map((c) => ({ c, d: Math.abs(c - v) })).filter((e) => e.d <= tolerance).sort((a, b) => a.d - b.d)[0]?.c;
+  const gx = pick(x, xs), gz = pick(z, zs);
+  return { x: gx ?? Math.round(x / 10) * 10, z: gz ?? Math.round(z / 10) * 10, ...(gx !== undefined ? { guideX: gx } : {}), ...(gz !== undefined ? { guideZ: gz } : {}) };
+}
+
 // ---------- Dibujo ----------
 
 export interface PlanSvgOptions {
@@ -437,6 +567,9 @@ export const PLAN_STYLE = `.handy-plan{font-family:Inter,system-ui,-apple-system
 .handy-plan .plan-opening .plan-hole{fill:#ffffff;fill-opacity:0.01;stroke:none}
 .handy-plan .plan-door .plan-leaf{stroke:#2b2e31;stroke-width:22}
 .handy-plan .plan-door .plan-swing{fill:none;stroke:#6b7178;stroke-width:10;stroke-dasharray:40 30}
+.handy-plan .plan-door .plan-leaf.plan-slide{stroke-dasharray:60 40}
+.handy-plan .plan-door .plan-sweep{fill:#d97706;fill-opacity:0.18;stroke:none}
+.handy-plan .plan-door.plan-clash .plan-swing{stroke:#b45309;stroke-width:16;stroke-dasharray:none}
 .handy-plan .plan-window line{stroke:#1e7f86;stroke-width:12}
 .handy-plan .plan-pass line{stroke:#2b2e31;stroke-width:14}
 .handy-plan .plan-point circle,.handy-plan .plan-point rect,.handy-plan .plan-point path{fill:#ffffff;stroke:#2b2e31;stroke-width:12}
@@ -462,6 +595,16 @@ export const PLAN_STYLE = `.handy-plan{font-family:Inter,system-ui,-apple-system
 .handy-plan .plan-opening.plan-selected .plan-hole{fill:#C96F1E;fill-opacity:0.55}
 .handy-plan .plan-point.plan-selected circle,.handy-plan .plan-point.plan-selected rect,.handy-plan .plan-point.plan-selected path{fill:#C96F1E;stroke:#C96F1E}
 .handy-plan .plan-label text,.handy-plan .plan-dim text,.handy-plan .plan-item text{paint-order:stroke;stroke:#ffffff;stroke-opacity:0.85;stroke-linejoin:round}`;
+
+/** Lo de dentro de una abertura en el SVG: el hueco, sus líneas y, si es puerta, su hoja y su arco (con el barrido relleno si choca). */
+export function planOpeningMarkup(o: PlanOpening): string {
+  const rr = (q: PlanRect) => `<rect x="${n(q.x0)}" y="${n(q.z0)}" width="${n(q.x1 - q.x0)}" height="${n(q.z1 - q.z0)}" class="plan-hole"/>`;
+  const lines = o.lines.map(([p, q]) => `<line x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}"/>`).join("");
+  const leaf = o.leaf ? `<line class="plan-leaf${o.slide ? " plan-slide" : ""}" x1="${n(o.leaf[0][0])}" y1="${n(o.leaf[0][1])}" x2="${n(o.leaf[1][0])}" y2="${n(o.leaf[1][1])}"/>` : "";
+  const a = o.arc;
+  const arc = a ? `${o.clash ? `<path class="plan-sweep" d="M${n(a.center[0])} ${n(a.center[1])}L${n(a.from[0])} ${n(a.from[1])}A${n(a.radius)} ${n(a.radius)} 0 0 ${a.sweep} ${n(a.to[0])} ${n(a.to[1])}Z"/>` : ""}<path class="plan-swing" d="M${n(a.from[0])} ${n(a.from[1])}A${n(a.radius)} ${n(a.radius)} 0 0 ${a.sweep} ${n(a.to[0])} ${n(a.to[1])}"/>` : "";
+  return `${rr(o.rect)}${lines}${o.leaf && a ? `${leaf}${arc}` : leaf}`;
+}
 
 /** Escala de impresión que deja el plano en una hoja carta u A4 horizontal. */
 const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 500, 1000];
@@ -503,9 +646,7 @@ export function planSvg(world: World, opts: PlanSvgOptions = {}): string {
   out.push(`<g class="plan-walls">${plan.walls.map((w) => `<g class="${cls("plan-wall", w.sel, w.aliases)}"${selAttr(w.sel, w.aliases.length ? ` data-alias="${esc(JSON.stringify(w.aliases))}"` : "")}><title>${esc(world.rooms.find((x) => x.id === w.roomId)!.name)} · ${WALL_NAMES[w.wall]}</title>${w.rects.map((q) => r(q)).join("")}</g>`).join("")}</g>`);
   out.push(`<g class="plan-openings">${plan.openings.map((o) => {
     const what = o.type === "door" ? "Puerta" : o.type === "window" ? "Ventana" : "Paso";
-    const lines = o.lines.map(([p, q]) => `<line x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}"/>`).join("");
-    const door = o.leaf && o.arc ? `<line class="plan-leaf" x1="${n(o.leaf[0][0])}" y1="${n(o.leaf[0][1])}" x2="${n(o.leaf[1][0])}" y2="${n(o.leaf[1][1])}"/><path class="plan-swing" d="M${n(o.arc.from[0])} ${n(o.arc.from[1])}A${n(o.arc.radius)} ${n(o.arc.radius)} 0 0 ${o.arc.sweep} ${n(o.arc.to[0])} ${n(o.arc.to[1])}"/>` : "";
-    return `<g class="${cls(`plan-opening plan-${o.type}`, o.sel)}"${selAttr(o.sel)}><title>${what} · ${esc(world.rooms.find((x) => x.id === o.roomId)!.name)}</title>${r(o.rect, ` class="plan-hole"`)}${lines}${door}</g>`;
+    return `<g class="${cls(`plan-opening plan-${o.type}${o.clash ? " plan-clash" : ""}`, o.sel)}"${selAttr(o.sel)}><title>${what} · ${esc(world.rooms.find((x) => x.id === o.roomId)!.name)}</title>${planOpeningMarkup(o)}</g>`;
   }).join("")}</g>`);
   out.push(`<g class="plan-points">${plan.points.map((p) => `<g class="${cls(`plan-point plan-${p.kind}`, p.sel)}"${selAttr(p.sel)}><title>${esc(p.name)}</title>${pointSymbol(p, plan.pointSize)}</g>`).join("")}</g>`);
   if (opts.dims !== false) {

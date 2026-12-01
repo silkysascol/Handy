@@ -60,7 +60,7 @@ Abre http://localhost:5174. Verás tu mundo en 3D. Arriba, junto al nombre, est�
 | --- | --- |
 | un muro | `pon una puerta de 80 x 205 a 2 m de la pared izquierda` · `ventana de 120 x 100 centrada, antepecho 110` · `armario de 800 x 2000 x 500 a 60 cm de la derecha con 2 puertas y 3 repisas` · `closet de 180 x 220 x 60 con 2 divisiones, barra y 3 cajones` · `cajonera de 80 x 90 x 50` · `mesa de tubo de 120 x 75 x 60` · `estantería metálica de 100 x 200 x 40 con 5 niveles` · `cocina con nevera y lavavajillas` · `cocina con nevera, lavavajillas y tomas` · `cocina en L` · `cocina con isla` · `cocina con mesón de granito` · `grosor 20 cm` · `corre el muro 30 cm hacia afuera` · `achica 20 cm` |
 | un mueble | `ensancha 10 cm` · `muévelo 30 cm a la derecha` · `agrega una repisa` · `2 divisiones` · `3 cajones` · `con barra de colgar` · `sin tornillos a la vista` · `quítalo` |
-| una puerta o ventana | `muévela 20 cm a la derecha` · `90 x 210` · `céntrala` · `quítala` |
+| una puerta o ventana | `muévela 20 cm a la derecha` · `90 x 210` · `céntrala` · `quítala` · en una puerta: `que abra hacia afuera` · `bisagra a la derecha` · `cambia la bisagra` · `que sea corrediza` |
 | una habitación | `piso de porcelanato 60 x 60` · `piso de cerámica 45 x 45 trabado` · `junta 3` · `alto 2,6 m` · `llámala Estudio` |
 | nada | `cocina de 2,8 x 2,4 m` · `baño de 1,5 x 2,2 al este de la cocina` · `alcoba de 3,2 x 3 al sur de la sala desplazada 50 cm` |
 
@@ -85,6 +85,8 @@ pnpm check
 ```
 
 En **Espacios** ves la casa desde arriba: muros con su grosor, puertas con su barrido, ventanas, columnas, muebles, puntos, las medidas de cada muro y el nombre, los m² libres y el perímetro de cada habitación. Clic para seleccionar, la rueda acerca y aleja, y arrastrar en vacío mueve la vista. Arrastra un muro de la habitación seleccionada para **correrlo**: lo de la casa no se mueve, y si el muro es compartido la vecina se achica lo mismo. También con palabras ("corre el muro 30 cm hacia afuera", "que la habitación mida 4 m de ancho") o con las flechas. **Descargar plano** baja el SVG para abrirlo o imprimirlo a escala. Escribe "plano" o "vista 3d" para cambiar de vista.
+
+Con las herramientas del plano (**Puerta**, **Ventana**, **Paso**, teclas P, W y A) pones una abertura con un clic sobre el muro: se ve antes de ponerla, con sus medidas hasta las esquinas, y en rojo si no cabe. Una puerta abre hacia el lado del muro donde está el puntero; luego cambias su bisagra o la abres al otro lado con los botones del panel, con F y Mayús+F, o con palabras ("que abra hacia el baño", "bisagra a la derecha", "corrediza"). Si un mueble queda donde abre la hoja, Handy avisa y pinta el barrido. Con **Habitación** (H) arrastras un rectángulo para crear un cuarto: si lo apoyas en la cara de afuera de un muro, comparte ese muro con la habitación de al lado. Esc vuelve a Seleccionar.
 
 Las habitaciones no tienen que ser rectángulos limpios. Con la habitación seleccionada: "recorta la esquina noreste 2 x 1,5 m" la vuelve una L, y "columna de 30 x 30 a 2 m del muro oeste y 1 m del muro norte" o "buitrón de 60 x 40 en la esquina suroeste" ponen lo que estorba. El piso descuenta lo que ocupan y los muebles avisan si se meten en ellos.
 

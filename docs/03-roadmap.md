@@ -26,7 +26,7 @@ El centro de Handy es el duplicado virtual de los espacios del autor, sobre el q
 - [x] Herramientas MCP `world_*` para que la IA cree, consulte, coloque, revise, cotice y exporte.
 - [x] Intérprete de órdenes en español acotado a la selección (`runCommand`) y funciones para modificar habitaciones, aberturas y muebles con validación.
 - [x] Visor web: clic para seleccionar muro, abertura, mueble o habitación; barra de órdenes; precio en la esquina; avisos; deshacer; importar y exportar; tema claro y oscuro; actualización en vivo cuando la IA cambia el mundo.
-- [x] Pruebas de navegador en el repo (`pnpm e2e`): 46 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
+- [x] Pruebas de navegador en el repo (`pnpm e2e`): 50 casos de extremo a extremo con servidor y mundo temporales. `pnpm check` corre todo.
 - [x] Plano de corte real: piezas acomodadas en tableros con ancho de disco, refilado y veta; despiece imprimible y CSV para la tienda (botón Despiece, `world_cutplan`). La cotización usa esos tableros, no un porcentaje.
 - [x] Pisos: baldosas dibujadas en la habitación, piezas enteras y cortes, cajas según la tienda, pega por formato y material, boquilla, guardaescobas; sumado al precio del mundo (`world_floor_plan`).
 - [x] Más muebles con el mismo generador: divisiones verticales (cuerpos iguales), cajones con correderas (frente visible o interiores tras puertas), barra de colgar con maletero, puertas de 2 por cuerpo. Con eso salen closets, cajoneras y bibliotecas con divisiones. Reglas nuevas: barra larga, closet poco profundo, cajón ancho.
@@ -85,11 +85,12 @@ Ver `docs/modulos/metal.md`.
 - [x] Horno de torre: "cocina con nevera y horno de torre" pone junto a la nevera tres cajas apiladas con el horno a la altura de la vista, sin mesón ni alto encima. Si no cabe en ninguna punta, dice por qué y cómo pedir el horno bajo. Entra al precio y se va con el mismo "deshacer" (`world_kitchen` con `tower` en el horno).
 - [x] Costado de remate: si el lavavajillas no cabe junto al lavaplatos con un mueble al otro lado, va en la punta con un tablero de 18 mm que la cierra y sostiene el mesón. Lo demás de la cocina no se mueve. Entra al despiece y al precio con sus escuadras, su manual dice cómo se fija, y se va con el mismo "deshacer" (`world_kitchen`, `role: "panel"`).
 - [x] Plano 2D de la casa y mover muros: un solo dibujante en el motor (`buildPlan`, `planSvg`, `describePlan`) con muros de su grosor y esquinas cerradas, puertas con su barrido, ventanas, pasos, macizos, muebles, puntos, cotas y cada habitación como recinto con área libre y perímetro. En el visor (sección Espacios) se selecciona con clic, se acerca con la rueda y se baja en SVG a escala. `moveWall` corre un muro sin mover nada de la casa, también uno compartido con la vecina, y si algo deja de caber dice por qué y hasta dónde se puede: arrastrándolo en el plano, con flechas, o con "corre el muro 30 cm hacia afuera" (`world_plan`, `world_move_wall`).
+- [x] Puertas con lado y sentido y herramientas del plano: cada puerta guarda su bisagra y si abre hacia dentro, hacia afuera o es corrediza; el plano y el 3D dibujan su barrido y `world_check` avisa si algo queda donde abre (`door-swing`). En el plano se ponen puertas, ventanas y pasos con un clic y se dibujan habitaciones arrastrando, sueltas o pegadas a otras (`world_add_opening` con `hinge` y `swing`, `world_update_opening`, `world_draw_room`).
 - [ ] Asistente de decisiones: cajón vs tapa con pistón, 15 vs 18 mm, telescópica vs oculta, con precio y movimiento de cada opción.
 
 - [x] Menú de tres secciones: Espacios, Muebles, Objetos. Objetos aún no trae piezas: dice qué será.
 - [ ] Tema claro y oscuro con tokens CSS; sigue al sistema y se puede forzar.
-- [ ] Espacios: dibujar habitaciones y muros en el plano, puertas y ventanas con clic, lado y sentido de apertura de las puertas, recintos no rectangulares.
+- [ ] Espacios: recintos no rectangulares dibujados en el plano (L, T, U), editar recortes en el plano, muros interiores sueltos y trasladar una habitación entera.
 
 - [ ] Visor 3D (react-three-fiber), piezas desde `placement`, animación de apertura por pieza.
 - [ ] Precio total en la esquina del visor con resumen al pasar el mouse; paneles plegables estilo Blender.

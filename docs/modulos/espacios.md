@@ -223,7 +223,7 @@ En el visor, la sección **Espacios** muestra la casa vista desde arriba, con el
 Qué se ve:
 
 - **Muros** con su grosor. Los muros norte y sur cruzan las esquinas y los este y oeste van entre ellos, así las esquinas quedan cerradas aunque cada muro tenga otro grosor. Un muro compartido se dibuja una vez: de un lado mide 0 y lo pone la otra habitación.
-- **Puertas**: el hueco de lado a lado del muro, la hoja abierta a 90° y su barrido. Abre hacia dentro de la habitación que la guarda, con la bisagra en su extremo izquierdo visto desde dentro. **Ventanas**: el hueco con tres líneas finas. **Pasos**: el hueco con sus dos bordes.
+- **Puertas**: el hueco de lado a lado del muro, la hoja abierta a 90° y su barrido, según su bisagra y hacia dónde abre (ver "Puertas con lado y sentido"). Una corrediza lleva su hoja recta a trazos, pegada al muro del lado hacia donde corre, sin arco. Si algo queda donde abre la hoja, el barrido se pinta de color de aviso. **Ventanas**: el hueco con tres líneas finas. **Pasos**: el hueco con sus dos bordes.
 - **Macizos** como muro; un muro bajo, con otro trazo. **Muebles** con su huella y una línea gruesa en el frente; los colgados, a trazos; una isla o una mesa suelta, donde está. **Puntos** con un símbolo por tipo: toma, interruptor, datos, luz, agua, desagüe y gas.
 - **Cotas**: el largo por dentro de cada muro, por fuera, a 300 mm del muro. Como una habitación es un rectángulo, si por fuera de un muro hay otra habitación (un muro compartido o una vecina muy cerca), esa cota no se repite: ya está en el muro de enfrente. Si los dos lados están tapados, va por dentro, una vez.
 - **Recintos**: cada habitación con su nombre, sus m² libres y su perímetro, por ejemplo "Cocina · 11,91 m²" y debajo "perímetro 14,00 m". La etiqueta busca un sitio libre dentro del piso. El nombre de un mueble va donde no lo tapa un alto colgado encima (en un bajo, la franja de su frente) y lejos de los símbolos de los puntos; si no cabe, no se escribe.
@@ -242,6 +242,10 @@ En el plano:
 | Flechas con un muro seleccionado | Lo corren 10 mm (con Mayús, 100) hacia el lado de la flecha. |
 | Flechas con un mueble, una puerta o un punto de muro | Lo mueven a lo largo de su muro hacia donde apunta la flecha en la pantalla; un mueble suelto se aleja o se acerca a su muro. Lo que el plano no muestra, como subir o bajar, no se toca. Los macizos y las luces van al norte, sur, este u oeste. |
 | Arrastrar una puerta o ventana seleccionada | La mueve por su muro. |
+| Botones **Seleccionar**, **Puerta**, **Ventana**, **Paso**, **Habitación** (teclas V, P, W, A y H) | Escogen la herramienta. La activa se ve marcada y el puntero cambia. Esc vuelve a Seleccionar. Ver "Herramientas del plano". |
+| F y Mayús+F con una puerta seleccionada | F cambia la bisagra de lado; Mayús+F la abre al otro lado. |
+
+Las teclas de una letra funcionan cuando no estás escribiendo en la barra de órdenes. Un clic que selecciona deja la barra lista para escribir: Esc la suelta (si está vacía) y las teclas vuelven a servir.
 
 Con palabras, con el muro seleccionado: "corre el muro 30 cm hacia afuera", "agranda 30 cm", "empuja el muro 30 cm", "sácalo 30 cm", "corre el muro 20 cm hacia adentro", "achica 20 cm", "mete el muro 20 cm", "corre la pared 30 cm hacia afuera", "corre el muro 10 mm al este" y "que la habitación mida 4 m de ancho" (desde el muro este u oeste; el fondo, desde el norte o el sur). La medida solo cambia cuando la frase habla de la habitación: sin sujeto, con "la habitación", "el cuarto", "la pieza" o su nombre. "Que la puerta mida 90 cm de ancho" o "que el armario tenga 50 cm de fondo" siguen siendo de la puerta o del mueble, y "que la cocina tenga 60 cm de fondo" pide la cocina de muebles aunque la habitación se llame Cocina. "De largo" no corre nada: el largo de un muro cambia corriendo los muros de sus extremos, y la respuesta dice cuáles. "Agranda el cuarto 50 cm" corre el muro seleccionado, pero "mueve el cuarto 1 m al norte" no: trasladar una habitación entera aún no se puede. Con la habitación seleccionada, "llámala Estudio", "nombre Cocina" o "renómbrala Baño social" le cambian el nombre. "plano", "vista de planta" y "vista 2d" llevan al plano; "vista 3d", a la vista 3D.
 
@@ -255,11 +259,74 @@ Con palabras, con el muro seleccionado: "corre el muro 30 cm hacia afuera", "agr
 
 Límites de esta parte:
 
-- Las puertas abren hacia dentro de la habitación que las guarda, con la bisagra a la izquierda vista desde dentro: el modelo todavía no guarda el lado ni el sentido.
 - No se traslada una habitación entera: solo se corren sus muros.
 - En la sección Objetos el teclado no cambia la casa (Deshacer sí funciona).
-- Un muro que da a dos habitaciones no se corre todavía ("No se puede correr: el muro este de Cocina da a 2 habitaciones (Baño y Ropas)"), ni desde un lado ni desde el otro. En el plano sí lleva los huecos de las puertas de las dos, y cada una cuenta para la habitación.
+- Un muro que da a dos habitaciones no se corre todavía ("No se puede correr: el muro este de Cocina da a 2 habitaciones (Baño y Ropas)"), ni desde un lado ni desde el otro. En el plano sí lleva los huecos de las puertas de las dos, y cada una cuenta para la habitación. Fuera del plano, en cambio, ese muro solo ve las puertas guardadas en la primera de las dos: los tramos libres, el aviso de puerta tapada, la cocina automática y el panel del muro ("Compartido con") no cuentan las de la segunda. Pasa igual con una habitación pegada con `attachRoom` o dibujada en el plano bajo dos habitaciones: conviene guardar la puerta en la habitación del lado que solo da a una.
 - Un muro de grosor 0 que la vecina no cubre entero queda abierto en el plano, igual que en 3D.
 - Si dos habitaciones tienen cada una su propio muro en el lado que comparten, cada una dibuja su mitad.
-- No se dibujan habitaciones ni muros nuevos en el plano, ni se ponen puertas con un clic: se piden con palabras. Los recintos son los rectángulos de las habitaciones.
+- En el plano se dibujan habitaciones rectangulares, no recintos en L, T o U, ni muros interiores sueltos; los recortes (macizos) se piden con palabras. Los recintos son los rectángulos de las habitaciones.
 
+## Puertas con lado y sentido
+
+Cada puerta guarda dos cosas más, solo si se dicen:
+
+- **Bisagra** (`hinge`): `left` o `right`, mirando el muro desde dentro de la habitación que guarda la puerta. Sin valor, a la izquierda. En una corrediza dice hacia qué lado corre la hoja.
+- **Sentido** (`swing`): `in` abre hacia dentro de la habitación que la guarda; `out` hacia afuera, es decir, hacia la vecina si el muro es compartido o hacia el exterior; `slide` es corrediza, sin barrido. Sin valor, hacia dentro.
+
+Una casa de antes, sin estos campos, se ve, se revisa y se describe igual que siempre. Ventanas y pasos no tienen bisagra ni sentido: pedírselos es un error ("Solo las puertas tienen bisagra y sentido de giro: una ventana no abre.").
+
+Una puerta de un muro compartido se guarda una vez. Vista desde la vecina, todo va al revés: lo que para la dueña es "hacia dentro con la bisagra a la izquierda", para la vecina es "hacia afuera con la bisagra a la derecha". Así lo dan `effectiveOpenings` y `openingsThrough`, y el barrido es el mismo mirado desde cualquiera de las dos. Correr un muro conserva la bisagra y el sentido: la puerta se va con el muro.
+
+### Barrido y aviso `door-swing`
+
+El barrido de una puerta que gira (`doorSweep`) es el cuarto de círculo de radio igual a su ancho, con centro en la bisagra, en la cara del muro del lado hacia donde abre, dentro de la habitación hacia donde abre. Es el mismo arco que dibuja el plano. Una corrediza no barre. Una puerta que abre hacia afuera en un muro sin vecina abre al exterior y no se revisa.
+
+`checkWorld` avisa (`door-swing`, nivel aviso) una vez por cada par. El aviso trae en `doors` la puerta o las dos puertas de las que habla (la habitación que la guarda y su id): con una puerta seleccionada, el panel muestra sus avisos.
+
+- Un mueble, un electrodoméstico o un macizo de esa habitación que queda dentro del barrido, en planta, y por debajo de lo alto de la puerta (lo colgado por encima de la puerta no cuenta): "Bajo 2 queda donde abre la puerta del muro este de Cocina: la puerta no abre entera. Cambia el lado de la bisagra, que abra hacia afuera, hazla corrediza o mueve el mueble."
+- Dos puertas cuyos barridos se cruzan en la misma habitación: "La puerta del muro este y la del muro sur de Cocina chocan al abrir." Dos puertas lado a lado que solo se tocan en una línea no chocan.
+
+Es solo un aviso: no impide poner muebles ni correr muros. La cocina automática sí lo respeta: su fila, sus altos, la nevera y la torre no se ponen donde barre una puerta (en la franja de 618 mm de los bajos, o de 368 de los altos, junto a su muro), y la isla guarda 900 mm o el ancho de la hoja frente a cada puerta. En la cocina en L, si una puerta barre la esquina donde iría el esquinero, la L no se arma en esa esquina y lo dice ("…el esquinero quedaría donde abre una puerta"); si no se pidió esquina, prueba la otra. `freeWallRuns` lo descuenta solo si se le pide con `swingDepth`; la descripción del mundo sigue dando los tramos de siempre.
+
+### Con palabras
+
+Con una **puerta** seleccionada:
+
+| Dices | Pasa |
+| --- | --- |
+| "que abra hacia afuera", "ábrela hacia fuera", "que la puerta abra para afuera" | Abre hacia la vecina o hacia el exterior. |
+| "que abra hacia adentro", "para dentro", "hacia la cocina" (la dueña) | Abre hacia dentro de la habitación que la guarda. |
+| "que abra hacia el baño" (el nombre de una de las dos) | Abre hacia esa habitación. Gana el nombre exacto, y si no, el más largo dicho: con Sala y Sala de estar, "hacia la sala de estar" es la segunda. Si las dos coinciden igual, pregunta. |
+| "que abra para el otro lado" | Cambia el sentido. A una corrediza le dice que primero gire. |
+| "bisagra a la derecha", "bisagra derecha", "bisagra del lado izquierdo", "la bisagra va a la derecha", "cambia la bisagra", "cambia el lado", "voltéala" | La bisagra, mirando desde la habitación que la guarda. |
+| "corrediza", "que sea corrediza", "puerta corredera" | Corrediza. Si hacia su lado no hay muro para toda la hoja, la respuesta lo dice y el plano dibuja la hoja solo hasta el extremo del muro. |
+| "batiente", "que gire" | Vuelve a girar, hacia dentro. |
+
+La respuesta dice cómo quedó: "Puerta del muro este: abre hacia Baño, bisagra a la derecha mirando desde Cocina." Con una medida o un sitio en la misma frase ("hazla corrediza de 90 x 210") hace las dos cosas; si una no se puede, no cambia nada. Con una ventana o un paso, esas frases responden que solo las puertas abren. Con un mueble seleccionado, "bisagra" y "puertas" siguen siendo del mueble.
+
+Al crear, con un muro seleccionado: "puerta de 80 x 205 a 1 m de la izquierda que abra hacia afuera", "... con bisagra a la derecha", "puerta corrediza de 90 x 210 centrada". "Que abra hacia la cocina" no pide la cocina de muebles.
+
+## Herramientas del plano
+
+En Espacios, con el plano, la barra de herramientas tiene **Seleccionar** (V, la de siempre), **Puerta** (P), **Ventana** (W), **Paso** (A) y **Habitación** (H). Solo existen en el plano: en 3D, en Muebles y en Objetos no hacen nada, y al salir del plano se vuelve a Seleccionar.
+
+**Puerta, Ventana y Paso.** Al pasar sobre un muro se ve una abertura fantasma de la medida por defecto (puerta 800 x 2050, ventana 1200 x 1000 con antepecho 1000, paso 900 x 2100), centrada en el puntero a lo largo del muro, con imán cada 10 mm y a los extremos del muro y a los bordes de las otras aberturas, y las cotas hasta los dos extremos del muro. Una puerta fantasma muestra su arco: abre hacia la habitación del lado del muro donde está el puntero (la mitad del muro más cercana a ella), con la bisagra en el extremo más cercano a una esquina. Si abre hacia una vecina que solo cubre una punta de la puerta (el muro sigue más allá de ella), la bisagra va en esa punta, para que la hoja abierta quede dentro de la vecina. Un clic la pone en la habitación dueña del muro (la que tiene el grosor; del otro lado abre "hacia afuera"), una sola vez, queda seleccionada y es una sola entrada de Deshacer. La herramienta sigue puesta para poner otra; Esc la suelta. Arrastrar mueve la vista.
+
+Donde no cabe, el fantasma se ve rojo con el motivo en una línea y el clic no hace nada: se sale del muro, el muro es más corto, supera el alto de la habitación, o se monta sobre otra abertura del mismo muro, de cualquiera de los dos lados (en altura también: una ventana alta sobre una puerta sí cabe). Lo dice `openingProblem`; `openingAt` calcula el fantasma. Con palabras o por MCP, `addOpening` sigue sin rechazar montarse, como antes.
+
+Una puerta seleccionada trae en el panel **Cambiar bisagra**, **Abrir al otro lado** y **Corrediza** (o **Batiente** si ya lo es). Son las mismas órdenes de arriba. Sus avisos `door-swing` salen en el mismo panel: al cambiar la bisagra se ve si se fueron.
+
+Ver todo deja la casa por debajo de la barra de herramientas del plano, del precio y de Plano/3D: ningún muro queda tapado.
+
+**Habitación.** Arrastrar dibuja un rectángulo (las caras de dentro de la habitación nueva) con su ancho y fondo en vivo, con imán cada 10 mm y a las caras exteriores de los muros que hay y a su prolongación, para alinear. Si un lado cae sobre la cara exterior de un muro de otra habitación, la nueva queda pegada: comparten ese muro como con `attachRoom` (su lado mide 0), con el desplazamiento que corresponda. Si cae sobre varias, queda pegada a todas: cada lado con la suya. Lo que no puede ser se ve rojo con el motivo y al soltar no se crea nada: menos de 500 x 500 por dentro, o montarse sobre otra habitación o sus muros. Al soltar se crea "Habitación N" con muros de 150 y el alto de la habitación a la que queda pegada (o 2400), queda seleccionada y la barra de órdenes sugiere "llámala …". Es una sola entrada de Deshacer.
+
+Si el muro de la otra no cubre todo el lado (la nueva es más larga), ese tramo queda sin muro, como pasa con `attachRoom`, y la respuesta lo dice: "Ojo: 850 mm de su muro oeste quedan sin muro, porque el de la otra habitación no llega hasta allá."
+
+En el motor: `previewRoom(world, rect)` dice qué saldría (con quién comparte, desplazamientos, tramos sin muro y el motivo si no se puede), `roomProblem` solo el motivo, y `drawRoom` la crea. `snapToFaces` es el imán. El MCP lo expone como `world_draw_room`.
+
+Límites de las puertas y las herramientas:
+
+- Una puerta que abre hacia afuera por un muro sin vecina abre al exterior, aunque haya otra habitación cerca detrás (por ejemplo a 50 mm): solo cuenta una vecina pegada.
+- Una puerta de un muro compartido puede pasar más allá de la vecina (el muro de la dueña sigue). Ese trozo del vano da al muro de la vecina; no se avisa.
+- Una corrediza no revisa si su hoja pasa sobre otra abertura del mismo muro; solo si tiene muro para correr.
+- Si una habitación dibujada queda bajo dos habitaciones por el mismo lado, comparte muro con las dos, pero fuera del plano ese muro solo ve las puertas de la primera (ver los límites de "Plano 2D y mover muros").

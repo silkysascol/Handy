@@ -655,4 +655,53 @@ describe("Handy MCP server", () => {
     expect((await call("world_plan")).text).toContain("Cocina abierta: 4,20 x 3,00 m por dentro");
     await client.close();
   });
+  it("puertas con lado y sentido, y dibujar habitaciones: la IA pone la bisagra, ve el aviso door-swing y dibuja un cuarto pegado", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "handy-"));
+    const store = new WorldStore(join(dir, "casa.world.json"));
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const server = createHandyServer(undefined, store);
+    await server.connect(serverT);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientT);
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args });
+      return { text: (r.content as Array<{ text: string }>)[0].text, isError: r.isError, data: r.structuredContent as Record<string, any> };
+    };
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["world_update_opening", "world_draw_room"]));
+
+    await call("world_create", { name: "Casa" });
+    await call("world_add_room", { name: "Cocina", width: 4000, depth: 3000 });
+    await call("world_add_room", { name: "Baño", width: 1500, depth: 2200, attachTo: "cocina", side: "east" });
+    const door = await call("world_add_opening", { roomId: "cocina", wall: "east", type: "door", offset: 500, width: 800, height: 2050, hinge: "right" });
+    expect(door.text).toBe("Abertura door-east agregada en el muro este. Puerta del muro este: abre hacia Cocina, bisagra a la derecha mirando desde Cocina.");
+    expect(door.data.opening).toMatchObject({ hinge: "right" });
+    expect(door.data.opening.swing).toBeUndefined();
+    expect((await call("world_add_opening", { roomId: "cocina", wall: "north", type: "window", offset: 500, width: 800, height: 1000, swing: "out" })).text).toBe("Solo las puertas tienen bisagra y sentido de giro: una ventana no abre.");
+
+    // Un bajo en la esquina noreste: queda donde abre la puerta.
+    await call("world_place_cabinet", { roomId: "cocina", wall: "north", offset: 3200, name: "Bajo 2", width: 800, height: 900, depth: 600, doors: 2 });
+    const check = await call("world_check");
+    expect(check.text).toContain("[warning] Bajo 2 queda donde abre la puerta del muro este de Cocina: la puerta no abre entera. Cambia el lado de la bisagra, que abra hacia afuera, hazla corrediza o mueve el mueble.");
+    const out = await call("world_update_opening", { roomId: "cocina", openingId: "door-east", swing: "out" });
+    expect(out.isError, out.text).toBeFalsy();
+    expect(out.text).toBe("Puerta del muro este: abre hacia Baño, bisagra a la derecha mirando desde Cocina.");
+    expect(out.data.issues).toEqual([]);
+    expect((await call("world_update_opening", { roomId: "cocina", openingId: "door-east", swing: "slide" })).text).toBe("Puerta del muro este: corrediza, la hoja corre hacia la derecha mirando desde Cocina.");
+    expect((await call("world_update_opening", { roomId: "bano", openingId: "door-east", swing: "in" })).text).toBe('No existe la abertura "door-east" en Baño. Si es de una vecina, cámbiala desde la habitación que la guarda.');
+    expect((await call("world_check")).text).not.toContain("donde abre");
+    expect((await call("world_describe")).text).toContain("puerta 800x2050 en 500–1300, corrediza, corre hacia la derecha");
+
+    // Dibujar: primero se pregunta, luego se crea; pegada a la Cocina y al Baño.
+    const ask = await call("world_draw_room", { x0: 4150, z0: 2350, x1: 6000, z1: 4000, check: true });
+    expect(ask.text).toBe("Se puede: 1850 x 1650 mm, compartiendo su muro norte con Baño (su muro sur, desplazada 0) y su muro oeste con Cocina (su muro este, desplazada 2350).");
+    expect((await call("world_describe")).data.world.rooms).toHaveLength(2);
+    const drawn = await call("world_draw_room", { x0: 4150, z0: 2350, x1: 6000, z1: 4000, name: "Estudio" });
+    expect(drawn.text).toBe("Estudio: 1850 x 1650 mm; comparte su muro norte con Baño y su muro oeste con Cocina. Ojo: 200 mm de su muro norte y 850 mm de su muro oeste quedan sin muro, porque el de la otra habitación no llega hasta allá.");
+    expect(drawn.data.room).toMatchObject({ id: "estudio", origin: [4150, 2350], wallThickness: { north: 0, west: 0, east: 150, south: 150 } });
+    const over = await call("world_draw_room", { x0: 3000, z0: 1000, x1: 5000, z1: 2000 });
+    expect([over.isError, over.text]).toEqual([true, "Se monta sobre Cocina."]);
+    expect((await call("world_plan")).text).toContain("Estudio: 1,85 x 1,65 m por dentro, 3,05 m² libres, perímetro 7,00 m; sin puertas, ventanas ni pasos; da al norte con Baño por el muro norte y al oeste con Cocina por el muro oeste.");
+    await client.close();
+  });
 });

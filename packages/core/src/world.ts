@@ -29,6 +29,28 @@ export interface Opening {
   height: Millimeters;
   /** Altura del antepecho (ventanas). 0 para puertas. */
   sill: Millimeters;
+  /**
+   * Solo puertas: dónde va la bisagra, mirando el muro desde dentro de la habitación que guarda la puerta.
+   * Sin valor, a la izquierda. En una corrediza dice hacia qué lado corre la hoja.
+   */
+  hinge?: DoorHinge;
+  /** Solo puertas: hacia dentro de la habitación que la guarda, hacia afuera (la vecina o el exterior) o corrediza. Sin valor, hacia dentro. */
+  swing?: DoorSwing;
+}
+
+export type DoorHinge = "left" | "right";
+export type DoorSwing = "in" | "out" | "slide";
+export const doorHinge = (o: Pick<Opening, "hinge">): DoorHinge => o.hinge ?? "left";
+export const doorSwing = (o: Pick<Opening, "swing">): DoorSwing => o.swing ?? "in";
+const FLIP_HINGE: Record<DoorHinge, DoorHinge> = { left: "right", right: "left" };
+const FLIP_SWING: Record<DoorSwing, DoorSwing> = { in: "out", out: "in", slide: "slide" };
+
+/** Por qué una abertura no puede llevar esa bisagra o ese sentido, o `undefined` si puede. */
+function doorSideProblem(o: Pick<Opening, "type" | "hinge" | "swing">): string | undefined {
+  if ((o.hinge !== undefined || o.swing !== undefined) && o.type !== "door") return `Solo las puertas tienen bisagra y sentido de giro: ${o.type === "window" ? "una ventana" : "un paso"} no abre.`;
+  if (o.hinge !== undefined && o.hinge !== "left" && o.hinge !== "right") return `La bisagra va a la izquierda (left) o a la derecha (right), no "${String(o.hinge)}".`;
+  if (o.swing !== undefined && o.swing !== "in" && o.swing !== "out" && o.swing !== "slide") return `La puerta abre hacia dentro (in), hacia afuera (out) o es corrediza (slide), no "${String(o.swing)}".`;
+  return undefined;
 }
 
 /**
@@ -245,9 +267,234 @@ function openingsFrom(room: Room, wall: WallSide, adj: { room: Room; wall: WallS
     const here = reversedHere ? mineStart + len - (absFrom + o.width) : absFrom - mineStart;
     const from = Math.max(0, here), to = Math.min(len, here + o.width);
     if (to - from < 100) continue;
-    out.push({ ...o, wall, offset: Math.round(from), width: Math.round(to - from), ownerRoomId: adj.room.id });
+    // Una puerta vista desde la vecina: la bisagra queda al otro lado y lo que para la dueña es "hacia dentro" aquí es "hacia afuera".
+    const side = o.type === "door" ? { hinge: FLIP_HINGE[doorHinge(o)], swing: FLIP_SWING[doorSwing(o)] } : {};
+    out.push({ ...o, ...side, wall, offset: Math.round(from), width: Math.round(to - from), ownerRoomId: adj.room.id });
   }
   return out;
+}
+
+// ---------- Puertas: hacia dónde abren y qué barren ----------
+
+/** Hacia dónde crece la medida "desde la izquierda" de cada muro, mirándolo desde dentro, y hacia dónde queda el interior. */
+const ALONG_DIR: Record<WallSide, [number, number]> = { north: [1, 0], south: [-1, 0], east: [0, 1], west: [0, -1] };
+const INWARD_DIR: Record<WallSide, [number, number]> = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] };
+
+/** Tramo que ocupa una abertura a lo largo del eje del muro, en coordenadas del mundo (x en norte y sur, z en este y oeste). */
+export function openingAxisSpan(room: Room, wall: WallSide, offset: number, width: number): [number, number] {
+  const [ox, oz] = room.origin;
+  switch (wall) {
+    case "north": return [ox + offset, ox + offset + width];
+    case "south": return [ox + room.width - offset - width, ox + room.width - offset];
+    case "east": return [oz + offset, oz + offset + width];
+    case "west": return [oz + room.depth - offset - width, oz + room.depth - offset];
+  }
+}
+
+/** La vecina que está al otro lado de un tramo del muro (un muro puede dar a dos): la primera cuya cara se cruza con él. */
+export function neighborAcross(world: World, room: Room, wall: WallSide, a: number, b: number): { room: Room; wall: WallSide } | undefined {
+  return wallNeighbors(world, room, wall).find((x) => { const f = wallFace(x.room, x.wall); return Math.min(f.to, b) - Math.max(f.from, a) > 0; });
+}
+
+/** Lo que barre la hoja de una puerta que gira: un cuarto de círculo en planta, en la habitación hacia donde abre. */
+export interface DoorSweep {
+  /** La habitación que guarda la puerta, la puerta y su muro visto desde ella. */
+  roomId: string;
+  openingId: string;
+  wall: WallSide;
+  /** Hacia qué habitación abre; null si abre al exterior. */
+  into: string | null;
+  /** El muro de la puerta visto desde la habitación hacia donde abre. */
+  intoWall: WallSide;
+  /** La bisagra, en la cara del muro del lado hacia donde abre: [x, z] del mundo. */
+  center: [number, number];
+  /** El ancho de la puerta. */
+  radius: number;
+  /** Hacia dónde queda la hoja abierta (hacia dentro de `into`) y la cerrada (de la bisagra al otro marco), como vectores unitarios. */
+  open: [number, number];
+  shut: [number, number];
+  /** Alto de la hoja: lo que está más arriba no estorba. */
+  top: number;
+}
+
+type DoorLike = Pick<Opening, "wall" | "type" | "offset" | "width" | "height" | "sill" | "hinge" | "swing"> & { id?: string; ownerRoomId?: string };
+
+/**
+ * El barrido de una puerta mirada desde `room`, con su bisagra y su sentido vistos desde ahí (los de `effectiveOpenings`). Una puerta
+ * de la vecina (`ownerRoomId`) da el mismo barrido que mirada desde su dueña. `null` si no gira: corrediza, ventana o paso.
+ */
+export function doorSweep(world: World, room: Room, o: DoorLike): DoorSweep | null {
+  if (o.type !== "door" || doorSwing(o) === "slide") return null;
+  const [a, b] = openingAxisSpan(room, o.wall, o.offset, o.width);
+  const owner = o.ownerRoomId && o.ownerRoomId !== room.id ? world.rooms.find((r) => r.id === o.ownerRoomId) : undefined;
+  const other = owner ? { room: owner, wall: OPPOSITE[o.wall] } : neighborAcross(world, room, o.wall, a, b);
+  const alongX = o.wall === "north" || o.wall === "south";
+  const [ax, az] = ALONG_DIR[o.wall], [ix, iz] = INWARD_DIR[o.wall];
+  const left = doorHinge(o) === "left";
+  const u = left === ((alongX ? ax : az) > 0) ? a : b;
+  const shut: [number, number] = left ? [ax, az] : [-ax, -az];
+  const face = wallFace(room, o.wall).at;
+  let at: number, open: [number, number], into: string | null, intoWall: WallSide;
+  if (doorSwing(o) === "in") { at = face; open = [ix, iz]; into = room.id; intoWall = o.wall; }
+  else {
+    const thick = room.wallThickness[o.wall] + (other ? other.room.wallThickness[other.wall] : 0);
+    at = other ? wallFace(other.room, other.wall).at : face - (alongX ? iz : ix) * thick;
+    open = [-ix, -iz]; into = other?.room.id ?? null; intoWall = other?.wall ?? OPPOSITE[o.wall];
+  }
+  // Sin ceros negativos: el mismo barrido visto desde las dos habitaciones es idéntico.
+  const z = (v: [number, number]): [number, number] => [v[0] + 0, v[1] + 0];
+  return {
+    roomId: owner?.id ?? room.id, openingId: o.id ?? "", wall: owner ? OPPOSITE[o.wall] : o.wall, into, intoWall,
+    center: z(alongX ? [u, at] : [at, u]), radius: o.width, open: z(open), shut: z(shut), top: o.sill + o.height,
+  };
+}
+
+/** El barrido de cada puerta que gira, una vez, desde la habitación que la guarda. */
+export function doorSweeps(world: World): DoorSweep[] {
+  return world.rooms.flatMap((r) => r.openings.map((o) => doorSweep(world, r, { ...o, ownerRoomId: r.id })).filter((s): s is DoorSweep => !!s));
+}
+
+/** Caja del barrido en planta: [x0, z0, x1, z1]. */
+export function sweepBounds(s: DoorSweep): [number, number, number, number] {
+  const [cx, cz] = s.center, fx = cx + (s.open[0] + s.shut[0]) * s.radius, fz = cz + (s.open[1] + s.shut[1]) * s.radius;
+  return [Math.min(cx, fx), Math.min(cz, fz), Math.max(cx, fx), Math.max(cz, fz)];
+}
+
+/** Cuánto se mete una huella rectangular en planta ([x0, z0, x1, z1]) en el barrido: el radio menos la distancia de la bisagra a ella; 0 si no lo toca. */
+export function sweepReach(s: DoorSweep, r: [number, number, number, number]): number {
+  const q = sweepBounds(s);
+  const x0 = Math.max(r[0], q[0]), z0 = Math.max(r[1], q[1]), x1 = Math.min(r[2], q[2]), z1 = Math.min(r[3], q[3]);
+  if (x1 - x0 <= 0.5 || z1 - z0 <= 0.5) return 0;
+  const dx = Math.max(x0 - s.center[0], 0, s.center[0] - x1), dz = Math.max(z0 - s.center[1], 0, s.center[1] - z1);
+  const reach = s.radius - Math.hypot(dx, dz);
+  return reach > 0.5 ? reach : 0;
+}
+
+/** El barrido como polígono (la bisagra y el arco en `n` tramos), de la hoja abierta a la cerrada. */
+export function sweepPolygon(s: DoorSweep, n = 24): [number, number][] {
+  const pts: [number, number][] = [[s.center[0], s.center[1]]];
+  for (let k = 0; k <= n; k++) {
+    const t = (Math.PI / 2) * (k / n), c = Math.cos(t), si = Math.sin(t);
+    pts.push([s.center[0] + s.radius * (s.open[0] * c + s.shut[0] * si), s.center[1] + s.radius * (s.open[1] * c + s.shut[1] * si)]);
+  }
+  return pts;
+}
+
+/** Área en mm² de lo que dos barridos tienen en común (recorte de polígonos convexos). */
+export function sweepsOverlap(a: DoorSweep, b: DoorSweep): number {
+  const ba = sweepBounds(a), bb = sweepBounds(b);
+  if (Math.min(ba[2], bb[2]) - Math.max(ba[0], bb[0]) <= 0.5 || Math.min(ba[3], bb[3]) - Math.max(ba[1], bb[1]) <= 0.5) return 0;
+  let poly = sweepPolygon(a);
+  const clip = sweepPolygon(b);
+  // El polígono de recorte en sentido antihorario (área con signo positiva) para que "dentro" sea a la izquierda de cada lado.
+  const signed = (p: [number, number][]) => p.reduce((acc, [x, z], i) => { const [x2, z2] = p[(i + 1) % p.length]; return acc + x * z2 - x2 * z; }, 0) / 2;
+  if (signed(clip) < 0) clip.reverse();
+  for (let i = 0; i < clip.length && poly.length; i++) {
+    const [px, pz] = clip[i], [qx, qz] = clip[(i + 1) % clip.length];
+    const side = (p: [number, number]) => (qx - px) * (p[1] - pz) - (qz - pz) * (p[0] - px);
+    const next: [number, number][] = [];
+    for (let j = 0; j < poly.length; j++) {
+      const cur = poly[j], prev = poly[(j + poly.length - 1) % poly.length];
+      const sc = side(cur), sp = side(prev);
+      const cut = (): [number, number] => { const t = sp / (sp - sc); return [prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t]; };
+      if (sc >= 0) { if (sp < 0) next.push(cut()); next.push(cur); }
+      else if (sp >= 0) next.push(cut());
+    }
+    poly = next;
+  }
+  return poly.length < 3 ? 0 : Math.abs(signed(poly));
+}
+
+/** Lo que estorba al abrir una puerta: un mueble, un electrodoméstico o un macizo en su barrido, por debajo de lo alto de la hoja, o el barrido de otra puerta. */
+export interface SwingConflict {
+  /** La habitación donde pasa: hacia donde abre la puerta. */
+  roomId: string;
+  sweep: DoorSweep;
+  item?: PlacedItem;
+  block?: Block;
+  /** La otra puerta, cuando dos barridos se cruzan. */
+  other?: DoorSweep;
+}
+
+/** Todos los estorbos al abrir puertas, habitación por habitación, en el orden del mundo. Una puerta al exterior no se revisa. */
+export function swingConflicts(world: World): SwingConflict[] {
+  const sweeps = doorSweeps(world), out: SwingConflict[] = [];
+  for (const room of world.rooms) {
+    const here = sweeps.filter((s) => s.into === room.id);
+    if (!here.length) continue;
+    const items = world.items.filter((i) => i.roomId === room.id);
+    for (const s of here) {
+      for (const item of items) {
+        const b = itemBox(room, item);
+        if (b.min[1] >= s.top - 0.5) continue;
+        if (sweepReach(s, [b.min[0], b.min[2], b.max[0], b.max[2]]) > 0) out.push({ roomId: room.id, sweep: s, item });
+      }
+      for (const block of room.blocks ?? []) {
+        const b = blockBox(room, block);
+        if (sweepReach(s, [b.min[0], b.min[2], b.max[0], b.max[2]]) > 0) out.push({ roomId: room.id, sweep: s, block });
+      }
+    }
+    // Dos hojas que se cruzan al abrir: con 1 cm² en común ya chocan.
+    for (let a = 0; a < here.length; a++) for (let c = a + 1; c < here.length; c++) {
+      if (sweepsOverlap(here[a], here[c]) > 100) out.push({ roomId: room.id, sweep: here[a], other: here[c] });
+    }
+  }
+  return out;
+}
+
+/** "la puerta del muro este de Cocina": la puerta nombrada desde la habitación hacia donde abre. */
+function swingDoorName(room: Room, s: DoorSweep): string {
+  return `la puerta del ${WALL_NAMES[s.intoWall]} de ${room.name}`;
+}
+
+/**
+ * Para la descripción del mundo: hacia dónde abre una puerta y su bisagra, vistas desde `room`. Solo si se dijo (la puerta guardada trae
+ * bisagra o sentido): un mundo de antes se describe igual que siempre.
+ */
+function doorSideNote(world: World, room: Room, o: EffectiveOpening): string {
+  if (o.type !== "door") return "";
+  const stored = getRoom(world, o.ownerRoomId).openings.find((x) => x.id === o.id);
+  if (!stored || (stored.hinge === undefined && stored.swing === undefined)) return "";
+  const side = doorHinge(o) === "left" ? "izquierda" : "derecha";
+  if (doorSwing(o) === "slide") return `, corrediza, corre hacia la ${side}`;
+  const s = doorSweep(world, room, o);
+  return `, abre hacia ${s?.into ? getRoom(world, s.into).name : "afuera"}, bisagra a la ${side}`;
+}
+
+/** Cómo queda una puerta, en una frase: "Puerta del muro este: abre hacia Baño, bisagra a la derecha mirando desde Cocina." */
+export function describeDoor(world: World, roomId: string, openingId: string): string {
+  const room = getRoom(world, roomId);
+  const o = room.openings.find((x) => x.id === openingId);
+  if (!o) throw new Error(`No existe la abertura "${openingId}" en ${room.name}.`);
+  const what = o.type === "window" ? "Ventana" : o.type === "door" ? "Puerta" : "Paso";
+  if (o.type !== "door") return `${what} del ${WALL_NAMES[o.wall]}: no abre, es un hueco${o.type === "window" ? " con vidrio" : ""}.`;
+  return `Puerta del ${WALL_NAMES[o.wall]}: ${doorSideText(world, room, o)}.${slideNote(room, o)}`;
+}
+
+/** Cuánto muro hay del lado hacia donde corre una puerta corrediza, desde su marco hasta el extremo del muro. */
+export function slideRoom(room: Room, o: Pick<Opening, "wall" | "offset" | "width" | "hinge">): number {
+  return doorHinge(o) === "left" ? o.offset : wallLength(room, o.wall) - o.offset - o.width;
+}
+
+/**
+ * Si una corrediza no tiene muro para correr entera hacia su lado, lo dice en una frase (con un espacio delante), y qué hacer;
+ * si cabe, nada.
+ */
+export function slideNote(room: Room, o: Opening): string {
+  if (o.type !== "door" || doorSwing(o) !== "slide") return "";
+  const here = slideRoom(room, o);
+  if (here >= o.width) return "";
+  const side = doorHinge(o) === "left" ? "izquierda" : "derecha", there = doorHinge(o) === "left" ? "derecha" : "izquierda";
+  const flip = slideRoom(room, { ...o, hinge: doorHinge(o) === "left" ? "right" : "left" }) >= o.width;
+  return ` Ojo: a la ${side} solo hay ${here} mm de muro y la hoja mide ${o.width}.${flip ? ` Di "cambia la bisagra" para que corra hacia la ${there}.` : ""}`;
+}
+
+/** "abre hacia Baño, bisagra a la derecha mirando desde Cocina"; "corrediza, la hoja corre hacia la izquierda mirando desde Cocina". */
+export function doorSideText(world: World, room: Room, o: Opening): string {
+  const side = doorHinge(o) === "left" ? "izquierda" : "derecha";
+  if (doorSwing(o) === "slide") return `corrediza, la hoja corre hacia la ${side} mirando desde ${room.name}`;
+  const s = doorSweep(world, room, { ...o, ownerRoomId: room.id })!;
+  return `abre hacia ${s.into ? getRoom(world, s.into).name : "afuera"}, bisagra a la ${side} mirando desde ${room.name}`;
 }
 
 export interface AttachInput extends Omit<RoomInput, "origin"> {
@@ -276,19 +523,186 @@ export function attachRoom(world: World, input: AttachInput): Room {
   return addRoom(world, { ...rest, origin, wallThickness: { north: thick("north"), east: thick("east"), south: thick("south"), west: thick("west"), [OPPOSITE[side]]: 0 } });
 }
 
+// ---------- Dibujar una habitación ----------
+
+/** Rectángulo de caras interiores en el plano de la casa, en mm: x de oeste a este, z de norte a sur. */
+export interface RoomRect { x0: Millimeters; z0: Millimeters; x1: Millimeters; z1: Millimeters }
+
+export interface DrawRoomOptions {
+  name?: string;
+  /** Alto: el de la habitación a la que queda pegada, o 2400 si queda suelta. */
+  height?: Millimeters;
+  /** Grosor de los muros propios. Por defecto 150. */
+  wallThickness?: Millimeters;
+}
+
+/** Con quién comparte muro una habitación dibujada, como lo diría `attachRoom`: la otra, su lado y el desplazamiento a lo largo de su muro. */
+export interface RoomContact {
+  /** Muro de la habitación nueva, que mide 0 porque es el de la otra. */
+  wall: WallSide;
+  roomId: string;
+  roomName: string;
+  /** El muro de la otra habitación: el lado donde queda la nueva. */
+  side: WallSide;
+  /** Desplazamiento a lo largo de ese muro, desde su extremo oeste o norte, entre las caras interiores. */
+  shift: Millimeters;
+}
+
+export interface RoomDraft {
+  rect: RoomRect;
+  width: Millimeters;
+  depth: Millimeters;
+  height: Millimeters;
+  wallThickness: Record<WallSide, Millimeters>;
+  contacts: RoomContact[];
+  /** Tramos de un muro compartido que el muro de la otra no cubre: quedan sin muro, como con `attachRoom`. */
+  bare: { wall: WallSide; length: Millimeters }[];
+  /** Por qué no se puede crear; sin valor, se puede. */
+  problem?: string;
+}
+
+const footprintOf = (o: [number, number], W: number, D: number, t: Record<WallSide, number>): [number, number, number, number] => [o[0] - t.west, o[1] - t.north, o[0] + W + t.east, o[1] + D + t.south];
+
+/**
+ * Lo que saldría de dibujar una habitación con esas caras interiores, sin crearla: si un lado cae sobre la cara exterior de un muro
+ * de otra habitación (a 5 mm o menos, con al menos 100 mm en común), queda pegada y comparte ese muro como con `attachRoom`:
+ * su lado mide 0. Puede quedar pegada a varias, una por lado o más. `problem` dice por qué no se puede: menos de 500 x 500 por dentro,
+ * o se monta sobre otra habitación o sus muros.
+ */
+export function previewRoom(world: World, rect: RoomRect, opts: DrawRoomOptions = {}): RoomDraft {
+  const r: RoomRect = { x0: Math.round(Math.min(rect.x0, rect.x1)), z0: Math.round(Math.min(rect.z0, rect.z1)), x1: Math.round(Math.max(rect.x0, rect.x1)), z1: Math.round(Math.max(rect.z0, rect.z1)) };
+  const T = Math.round(opts.wallThickness ?? 150);
+  const contacts: RoomContact[] = [];
+  // Cada lado se pega a la cara exterior de un muro con grosor de otra habitación; si cae a 5 mm o menos, se ajusta a ella.
+  for (const wall of ["north", "east", "south", "west"] as WallSide[]) {
+    const alongX = wall === "north" || wall === "south";
+    for (const other of world.rooms) {
+      const side = OPPOSITE[wall], t = other.wallThickness[side];
+      if (t <= 0) continue;
+      const f = wallFace(other, side), outer = f.at + (side === "north" || side === "west" ? -t : t);
+      const mine = wall === "north" ? r.z0 : wall === "south" ? r.z1 : wall === "west" ? r.x0 : r.x1;
+      if (Math.abs(mine - outer) > 5) continue;
+      const [from, to] = alongX ? [r.x0, r.x1] : [r.z0, r.z1];
+      if (Math.min(to, f.to) - Math.max(from, f.from) < 100) continue;
+      if (wall === "north") r.z0 = outer; else if (wall === "south") r.z1 = outer; else if (wall === "west") r.x0 = outer; else r.x1 = outer;
+      contacts.push({ wall, roomId: other.id, roomName: other.name, side, shift: 0 });
+    }
+  }
+  // El desplazamiento se mide con el rectángulo ya ajustado por todos sus lados: el de attachRoom para la misma habitación.
+  for (const c of contacts) {
+    const f = wallFace(getRoom(world, c.roomId), c.side);
+    c.shift = (c.wall === "north" || c.wall === "south" ? r.x0 : r.z0) - f.from;
+  }
+  const width = r.x1 - r.x0, depth = r.z1 - r.z0;
+  const wallThickness: Record<WallSide, number> = { north: T, east: T, south: T, west: T };
+  for (const c of contacts) wallThickness[c.wall] = 0;
+  const height = Math.round(opts.height ?? (contacts.length ? getRoom(world, contacts[0].roomId).height : 2400));
+  const draft: RoomDraft = { rect: r, width, depth, height, wallThickness, contacts, bare: [] };
+  if (width < 500 || depth < 500) return { ...draft, problem: `Una habitación mide al menos 500 x 500 mm por dentro; esta mediría ${Math.max(0, width)} x ${Math.max(0, depth)}.` };
+  if (height < 1800) return { ...draft, problem: "El alto debe ser de al menos 1800 mm." };
+  // Que no se monte: su huella (con sus muros) no puede pisar la de otra habitación (con los suyos).
+  const mine = footprintOf([r.x0, r.z0], width, depth, wallThickness);
+  for (const other of world.rooms) {
+    const theirs = footprintOf(other.origin, other.width, other.depth, other.wallThickness);
+    const ox = Math.min(mine[2], theirs[2]) - Math.max(mine[0], theirs[0]), oz = Math.min(mine[3], theirs[3]) - Math.max(mine[1], theirs[1]);
+    if (ox <= 0 || oz <= 0) continue;
+    const [ix, iz] = other.origin;
+    const inside = Math.min(mine[2], ix + other.width) - Math.max(mine[0], ix) > 0 && Math.min(mine[3], iz + other.depth) - Math.max(mine[1], iz) > 0;
+    return { ...draft, problem: inside ? `Se monta sobre ${other.name}.` : `Se monta sobre los muros de ${other.name}.` };
+  }
+  // Lo que el muro de la otra no cubre de un lado compartido queda sin muro: se avisa, como pasa con attachRoom.
+  for (const wall of [...new Set(contacts.map((c) => c.wall))]) {
+    const alongX = wall === "north" || wall === "south";
+    const [from, to] = alongX ? [r.x0, r.x1] : [r.z0, r.z1];
+    const covers = contacts.filter((c) => c.wall === wall).map((c) => { const o = getRoom(world, c.roomId), fp = footprintOf(o.origin, o.width, o.depth, o.wallThickness); return alongX ? [fp[0], fp[2]] : [fp[1], fp[3]]; }).sort((a, b) => a[0] - b[0]);
+    let covered = 0, cursor = from;
+    for (const [a, b] of covers) { const s0 = Math.max(a, cursor), e = Math.min(b, to); if (e > s0) { covered += e - s0; cursor = e; } }
+    if (to - from - covered > 0) draft.bare.push({ wall, length: Math.round(to - from - covered) });
+  }
+  return draft;
+}
+
+/** Por qué no se puede dibujar una habitación con esas caras interiores, o `undefined` si se puede. */
+export function roomProblem(world: World, rect: RoomRect, opts: DrawRoomOptions = {}): string | undefined {
+  return previewRoom(world, rect, opts).problem;
+}
+
+/** Nombre libre para una habitación nueva: "Habitación 3", o el siguiente número que no esté usado. */
+export function nextRoomName(world: World): string {
+  for (let n = world.rooms.length + 1; ; n++) {
+    const name = `Habitación ${n}`;
+    if (!world.rooms.some((r) => r.name.toLowerCase() === name.toLowerCase())) return name;
+  }
+}
+
+/**
+ * Crea una habitación con esas caras interiores: suelta, o pegada a las que toque por fuera (comparte su muro como con `attachRoom`,
+ * con su lado en 0). Si no se puede, lanza un error con el motivo y no cambia nada.
+ */
+export function drawRoom(world: World, rect: RoomRect, opts: DrawRoomOptions = {}): { room: Room; draft: RoomDraft } {
+  const draft = previewRoom(world, rect, opts);
+  if (draft.problem) throw new Error(draft.problem);
+  const room = addRoom(world, { name: opts.name?.trim() || nextRoomName(world), width: draft.width, depth: draft.depth, height: draft.height, origin: [draft.rect.x0, draft.rect.z0], wallThickness: draft.wallThickness });
+  return { room, draft };
+}
+
+/** "Habitación 3: 1850 x 1650 mm; comparte su muro oeste con Cocina y su muro norte con Baño." */
+export function describeDrawnRoom(room: Room, draft: RoomDraft): string {
+  const shares = draft.contacts.map((c) => `su ${WALL_NAMES[c.wall]} con ${c.roomName}`);
+  const bare = draft.bare.map((b) => `${b.length} mm de su ${WALL_NAMES[b.wall]}`);
+  return `${room.name}: ${room.width} x ${room.depth} mm${shares.length ? `; comparte ${shares.join(" y ")}` : ", suelta"}.${bare.length ? ` Ojo: ${bare.join(" y ")} ${bare.length > 1 || draft.bare[0].length !== 1 ? "quedan" : "queda"} sin muro, porque el de la otra habitación no llega hasta allá.` : ""}`;
+}
+
 export function getRoom(world: World, roomId: string): Room {
   const room = world.rooms.find((r) => r.id === roomId);
   if (!room) throw new Error(`No existe la habitación "${roomId}". Disponibles: ${world.rooms.map((r) => r.id).join(", ") || "ninguna"}.`);
   return room;
 }
 
-export function addOpening(world: World, roomId: string, input: Omit<Opening, "id" | "sill"> & { sill?: Millimeters }): Opening {
+export type OpeningInput = Omit<Opening, "id" | "sill"> & { sill?: Millimeters };
+
+/** La primera abertura del mismo muro (propia o de una vecina, del otro lado) sobre la que se montaría esta: se cruzan a lo largo y en altura. */
+function openingOverlap(world: World, room: Room, input: OpeningInput, except?: string): EffectiveOpening | undefined {
+  const sill = input.sill ?? (input.type === "window" ? 1000 : 0);
+  return openingsThrough(world, room, input.wall).find((o) => !(o.ownerRoomId === room.id && o.id === except)
+    && Math.min(o.offset + o.width, input.offset + input.width) - Math.max(o.offset, input.offset) > 0
+    && Math.min(o.sill + o.height, sill + input.height) - Math.max(o.sill, sill) > 0);
+}
+
+/**
+ * Por qué una abertura no se puede poner así, o `undefined` si se puede: se sale del muro, el muro es más corto,
+ * supera el alto de la habitación, se monta sobre otra abertura del mismo muro (de cualquiera de los dos lados),
+ * o pide bisagra o sentido sin ser puerta. `except`: una abertura de la habitación que no cuenta (la que se mueve).
+ */
+export function openingProblem(world: World, roomId: string, input: OpeningInput, except?: string): string | undefined {
+  const room = world.rooms.find((r) => r.id === roomId);
+  if (!room) return `No existe la habitación "${roomId}".`;
+  if (!WALL_NAMES[input.wall]) return `No existe el muro "${input.wall}": usa north, east, south o west.`;
+  const side = doorSideProblem(input);
+  if (side) return side;
+  const what = input.type === "window" ? "una ventana" : input.type === "door" ? "una puerta" : "un paso";
+  const len = wallLength(room, input.wall);
+  if (!(input.width > 0) || !(input.height > 0)) return "El ancho y el alto deben ser mayores que 0.";
+  if (input.width > len) return `El ${WALL_NAMES[input.wall]} mide ${len} mm: no cabe ${what} de ${input.width}.`;
+  if (input.offset < 0 || input.offset + input.width > len) return `Se sale del ${WALL_NAMES[input.wall]}: iría de ${input.offset} a ${input.offset + input.width} mm y el muro mide ${len}.`;
+  const sill = input.sill ?? (input.type === "window" ? 1000 : 0);
+  if (sill < 0 || sill + input.height > room.height) return `Supera el alto de ${room.name}, que mide ${room.height} mm.`;
+  const over = openingOverlap(world, room, input, except);
+  if (over) return `Se monta sobre ${OPENING_WORD(over)} que va de ${over.offset} a ${over.offset + over.width} mm en ese muro${over.ownerRoomId !== room.id ? ` (es de ${getRoom(world, over.ownerRoomId).name})` : ""}.`;
+  return undefined;
+}
+
+export function addOpening(world: World, roomId: string, input: OpeningInput): Opening {
   const room = getRoom(world, roomId);
   const len = wallLength(room, input.wall);
   if (input.offset < 0 || input.offset + input.width > len) throw new Error(`La abertura no cabe en el ${WALL_NAMES[input.wall]} (largo ${len} mm).`);
   const sill = input.sill ?? (input.type === "window" ? 1000 : 0);
   if (sill + input.height > room.height) throw new Error("La abertura supera la altura de la habitación.");
-  const opening: Opening = { ...input, sill, id: uniqueId(`${input.type}-${input.wall}`, room.openings.map((o) => o.id)) };
+  const side = doorSideProblem(input);
+  if (side) throw new Error(side);
+  // Montarse sobre otra abertura no se rechaza aquí, como antes: lo cuida `openingProblem` donde se pone con un clic.
+  const { hinge, swing, ...rest } = input;
+  const opening: Opening = { ...rest, sill, id: uniqueId(`${input.type}-${input.wall}`, room.openings.map((o) => o.id)), ...(hinge !== undefined ? { hinge } : {}), ...(swing !== undefined ? { swing } : {}) };
   room.openings.push(opening);
   return opening;
 }
@@ -579,7 +993,12 @@ export function updateOpening(world: World, roomId: string, openingId: string, p
   const len = wallLength(room, next.wall);
   if (next.offset < 0 || next.offset + next.width > len) throw new Error(`No cabe: ocuparía de ${next.offset} a ${next.offset + next.width} mm y el ${WALL_NAMES[next.wall]} mide ${len} mm.`);
   if (next.sill < 0 || next.sill + next.height > room.height) throw new Error("La abertura supera la altura de la habitación.");
+  const side = doorSideProblem(next);
+  if (side) throw new Error(side);
   Object.assign(opening, next);
+  // Sin valor vuelve a lo de siempre: bisagra a la izquierda, hacia dentro.
+  if (opening.hinge === undefined) delete opening.hinge;
+  if (opening.swing === undefined) delete opening.swing;
   return opening;
 }
 
@@ -923,11 +1342,13 @@ export function distanceToWall(room: Room, wall: WallSide, box: AABB): number {
  * Tramos libres de cada muro para un mueble que ocupa desde `elevation` hasta `elevation + height`:
  * descuenta puertas y pasos, ventanas que el mueble taparía, y muebles ya colocados junto a ese muro.
  */
-export function freeWallRuns(world: World, roomId: string, opts: { height?: Millimeters; elevation?: Millimeters; minLength?: Millimeters } = {}): WallRun[] {
+export function freeWallRuns(world: World, roomId: string, opts: { height?: Millimeters; elevation?: Millimeters; minLength?: Millimeters; swingDepth?: Millimeters } = {}): WallRun[] {
   const room = getRoom(world, roomId);
   const elevation = opts.elevation ?? 0;
   const top = elevation + (opts.height ?? 900);
   const runs: WallRun[] = [];
+  // Con `swingDepth` (el fondo del mueble que se piensa poner), lo que barre una puerta en esa franja junto al muro tampoco está libre.
+  const sweeps = opts.swingDepth ? doorSweeps(world).filter((s) => s.into === room.id && s.top > elevation) : [];
   for (const wall of ["north", "east", "south", "west"] as WallSide[]) {
     const len = wallLength(room, wall);
     const blocked: [number, number][] = [];
@@ -938,6 +1359,10 @@ export function freeWallRuns(world: World, roomId: string, opts: { height?: Mill
     for (const b of room.blocks ?? []) {
       const span = blockOnWall(room, b, wall);
       if (span && (b.height ?? room.height) > elevation) blocked.push(span);
+    }
+    for (const sw of sweeps) {
+      const span = sweepOnWall(room, wall, sw, opts.swingDepth!);
+      if (span) blocked.push(span);
     }
     for (const item of world.items) {
       if (item.roomId !== room.id) continue;
@@ -957,6 +1382,29 @@ export function freeWallRuns(world: World, roomId: string, opts: { height?: Mill
   return runs.filter((r) => r.length >= (opts.minLength ?? 1));
 }
 
+/** Tramo de un muro (en su medida "desde la izquierda") que barre una puerta dentro de la franja de `depth` mm junto a él; `null` si no la toca. */
+export function sweepOnWall(room: Room, wall: WallSide, s: DoorSweep, depth: Millimeters): [number, number] | null {
+  const [ox, oz] = room.origin, alongX = wall === "north" || wall === "south";
+  const strip: [number, number, number, number] =
+    wall === "north" ? [ox, oz, ox + room.width, oz + depth] : wall === "south" ? [ox, oz + room.depth - depth, ox + room.width, oz + room.depth]
+      : wall === "west" ? [ox, oz, ox + depth, oz + room.depth] : [ox + room.width - depth, oz, ox + room.width, oz + room.depth];
+  const q = sweepBounds(s);
+  // Eje a lo largo del muro (u) y eje hacia dentro (v), en coordenadas del mundo.
+  const [su0, sv0, su1, sv1] = alongX ? strip : [strip[1], strip[0], strip[3], strip[2]];
+  const [qu0, qv0, qu1, qv1] = alongX ? q : [q[1], q[0], q[3], q[2]];
+  const [cu, cv] = alongX ? s.center : [s.center[1], s.center[0]];
+  const v0 = Math.max(sv0, qv0), v1 = Math.min(sv1, qv1);
+  if (v1 - v0 <= 0.5) return null;
+  const dv = Math.max(v0 - cv, 0, cv - v1);
+  if (dv >= s.radius - 0.5) return null;
+  const reach = Math.sqrt(s.radius * s.radius - dv * dv);
+  const u0 = Math.max(su0, qu0, cu - reach), u1 = Math.min(su1, qu1, cu + reach);
+  if (u1 - u0 <= 0.5) return null;
+  const box: AABB = alongX ? { min: [u0, 0, v0], max: [u1, 0, v1] } : { min: [v0, 0, u0], max: [v1, 0, u1] };
+  const [a, b] = spanOnWall(room, wall, box);
+  return [Math.floor(a), Math.ceil(b)];
+}
+
 // ---------- Revisión del mundo ----------
 
 export interface WorldIssue {
@@ -964,6 +1412,8 @@ export interface WorldIssue {
   code: string;
   itemId?: string;
   roomId?: string;
+  /** En `door-swing`: la puerta o las puertas de las que habla, cada una con la habitación que la guarda. */
+  doors?: { roomId: string; openingId: string }[];
   message: string;
 }
 
@@ -984,6 +1434,7 @@ export function housed(a: PlacedItem, c: PlacedItem): boolean {
 
 export function checkWorld(world: World): WorldIssue[] {
   const issues: WorldIssue[] = [];
+  const conflicts = swingConflicts(world);
   for (const room of world.rooms) {
     const items = world.items.filter((i) => i.roomId === room.id);
     const walls = wallBoxes(room);
@@ -1070,6 +1521,15 @@ export function checkWorld(world: World): WorldIssue[] {
         issues.push({ level: i.level, code: i.code, itemId: item.id, roomId: room.id, message: `${item.name}: ${i.message}` });
       }
     }
+
+    // Lo que queda donde abre una puerta: un aviso por cada par mueble-puerta, macizo-puerta o puerta-puerta.
+    for (const c of conflicts.filter((x) => x.roomId === room.id)) {
+      const door = swingDoorName(room, c.sweep);
+      const doors = [c.sweep, ...(c.other ? [c.other] : [])].map((s) => ({ roomId: s.roomId, openingId: s.openingId }));
+      if (c.item) issues.push({ level: "warning", code: "door-swing", itemId: c.item.id, roomId: room.id, doors, message: `${c.item.name} queda donde abre ${door}: la puerta no abre entera. Cambia el lado de la bisagra, que abra hacia afuera, hazla corrediza o mueve ${c.item.kind === "appliance" ? "el electrodoméstico" : "el mueble"}.` });
+      else if (c.block) issues.push({ level: "warning", code: "door-swing", roomId: room.id, doors, message: `${c.block.name} queda donde abre ${door}: la puerta no abre entera. Cambia el lado de la bisagra, que abra hacia afuera o hazla corrediza.` });
+      else if (c.other) issues.push({ level: "warning", code: "door-swing", roomId: room.id, doors, message: c.sweep.intoWall === c.other.intoWall ? `Dos puertas del ${WALL_NAMES[c.sweep.intoWall]} de ${room.name} chocan al abrir.` : `La puerta del ${WALL_NAMES[c.sweep.intoWall]} y la del ${WALL_NAMES[c.other.intoWall]} de ${room.name} chocan al abrir.` });
+    }
   }
   return issues;
 }
@@ -1105,7 +1565,7 @@ export function describeWorld(world: World): string {
   for (const room of world.rooms) {
     lines.push(`\n## ${room.name} (id: ${room.id}) · ${room.width} x ${room.depth} x ${room.height} alto · ${m2(room.width, room.depth)} m²`);
     for (const wall of ["north", "east", "south", "west"] as WallSide[]) {
-      const ops = effectiveOpenings(world, room, wall).map((o) => `${o.type === "door" ? "puerta" : o.type === "window" ? "ventana" : "paso"} ${o.width}x${o.height} en ${o.offset}–${o.offset + o.width}${o.sill ? `, antepecho ${o.sill}` : ""}${o.ownerRoomId !== room.id ? ` (id ${o.id}, guardada en ${o.ownerRoomId})` : ""}`);
+      const ops = effectiveOpenings(world, room, wall).map((o) => `${o.type === "door" ? "puerta" : o.type === "window" ? "ventana" : "paso"} ${o.width}x${o.height} en ${o.offset}–${o.offset + o.width}${o.sill ? `, antepecho ${o.sill}` : ""}${o.ownerRoomId !== room.id ? ` (id ${o.id}, guardada en ${o.ownerRoomId})` : ""}${doorSideNote(world, room, o)}`);
       const adj = adjacentWall(world, room, wall);
       lines.push(`- ${WALL_NAMES[wall]} (${wall}): largo ${wallLength(room, wall)}, grosor ${room.wallThickness[wall]}${adj ? `, compartido con ${adj.room.name} (su ${WALL_NAMES[adj.wall]})` : ""}${ops.length ? `; ${ops.join("; ")}` : ""}`);
     }

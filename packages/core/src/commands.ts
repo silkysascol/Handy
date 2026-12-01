@@ -8,8 +8,8 @@ import { buildKitchen, describeKitchen, KITCHEN_OUTLET_HINT, planKitchen, type K
 import { APPLIANCES } from "./appliances.js";
 import { addFixture, FIXTURES, addPoint, isWetRoom, POINT_HEIGHT, removePoint, spreadOutlets, updatePoint } from "./electrical.js";
 import {
-  addBlock, addOpening, addRoom, attachRoom, describeWallMove, frontDepth, moveWall, OPPOSITE, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, updateItem, updateOpening, updateRoom,
-  wallLength, WALL_NAMES, type PlacedItem, type WallSide, type World,
+  addBlock, addOpening, addRoom, attachRoom, describeDoor, describeWallMove, doorHinge, doorSideText, doorSwing, frontDepth, moveWall, neighborAcross, openingAxisSpan, OPPOSITE, removeBlock, updateBlock, getRoom, itemModel, placeCabinet, removeItem, removeOpening, roomSpan, rotateItem, slideNote, updateItem, updateOpening, updateRoom,
+  wallLength, WALL_NAMES, type DoorHinge, type DoorSwing, type Opening, type PlacedItem, type Room, type WallSide, type World,
 } from "./world.js";
 
 /**
@@ -199,6 +199,9 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
   // Correr el muro: va primero, pero solo con una frase completa de ese tipo, para no robarle frases a otras órdenes.
   const moved = walls ? wallMoveCommand(world, sel, t) : null;
   if (moved) return moved;
+  // "puerta de 80 x 205 que abra hacia la cocina": hacia dónde abre y la bisagra se apartan antes, para que "cocina" no pida la cocina.
+  const doorAsk = DOOR_LEAD.test(t) && !FURNITURE.test(t) ? doorWords(t) : undefined;
+  if (doorAsk?.said) t = doorAsk.rest;
   const room = getRoom(world, sel.roomId);
   const len = wallLength(room, sel.wall);
   const anchor = parseAnchor(t);
@@ -287,9 +290,17 @@ function wallCommand(world: World, sel: Extract<Selection, { kind: "wall" }>, t:
     const height = dims?.[1] ?? lengthAfter(t, "alto|altura") ?? def[1];
     const sill = type === "window" ? lengthAfter(t, "antepecho|alfeizar") ?? fromFloor(t) ?? 1000 : 0;
     const offset = offsetFor(anchor, len, width);
-    const o = addOpening(world, room.id, { wall: sel.wall, type, offset, width, height, sill });
+    // Con la puerta: hacia dónde abre y de qué lado va la bisagra, si se dijo ("que abra hacia afuera", "con bisagra a la derecha", "corrediza").
+    let side: Pick<Opening, "hinge" | "swing"> = {};
+    if (type === "door" && doorAsk?.said) {
+      const read = doorSideFrom(world, room, { wall: sel.wall, offset, width }, doorAsk, {});
+      if (typeof read === "string") return fail(read);
+      side = read;
+    }
+    const o = addOpening(world, room.id, { wall: sel.wall, type, offset, width, height, sill, ...side });
     const what = type === "window" ? "Ventana" : type === "door" ? "Puerta" : "Paso";
-    return { ok: true, understood: true, select: { kind: "opening", roomId: room.id, openingId: o.id }, message: `${what} de ${width} x ${height} mm en el ${WALL_NAMES[sel.wall]}, ${describeAnchor(anchor, offset)}${sill ? `, antepecho ${sill} mm` : ""}.` };
+    const how = type === "door" && doorAsk?.said ? ` ${cap(doorSideText(world, room, o))}.${slideNote(room, o)}` : "";
+    return { ok: true, understood: true, select: { kind: "opening", roomId: room.id, openingId: o.id }, message: `${what} de ${width} x ${height} mm en el ${WALL_NAMES[sel.wall]}, ${describeAnchor(anchor, offset)}${sill ? `, antepecho ${sill} mm` : ""}.${how}` };
   }
 
   const thickness = lengthAfter(t, "grosor|espesor");
@@ -1153,6 +1164,93 @@ function blockCommand(world: World, sel: Extract<Selection, { kind: "block" }>, 
   return unknown('En una columna o esquina cerrada puedes: "muévela 20 cm al este", "a 1 m del muro norte", "40 x 60", "alto 1 m", "hasta el techo", "quítala".');
 }
 
+// ---------- Puertas: bisagra y sentido ----------
+
+/** La frase empieza pidiendo una puerta: "puerta de 80 x 205…", "pon una puerta…", "agrega otra puerta corrediza…". */
+const DOOR_LEAD = /^(?:(?:pon|ponme|agrega|anade|crea|haz|hazme|quiero|necesito|abre|abreme)(?:me)? )?(?:(?:una|la|otra|nueva) )?puerta\b/;
+
+/** Lo que una frase dice de la bisagra y del sentido de una puerta, y la frase sin esas palabras. */
+interface DoorWords {
+  hinge?: DoorHinge | "flip";
+  swing?: DoorSwing | "flip";
+  /** "que abra hacia el baño": el nombre de una habitación, tal como se escribió (sin tildes). */
+  toward?: string;
+  /** "hacia la cocina", sin el verbo: solo vale si nombra una de las dos habitaciones. */
+  bare?: boolean;
+  said: boolean;
+  rest: string;
+}
+
+function doorWords(t: string): DoorWords {
+  const out: DoorWords = { said: false, rest: t };
+  const cut = (re: RegExp) => { out.rest = out.rest.replace(re, " ").replace(/\s+/g, " ").trim(); };
+  // La bisagra: con su lado ("bisagra a la derecha", "con bisagra a la izquierda", "la bisagra al otro lado") o con un verbo que la cambia
+  // ("cambia la bisagra", "pásale la bisagra de lado"). "bisagra" sola no dice nada.
+  // También "bisagra derecha", "bisagra del lado derecho", "la bisagra va a la derecha", "que la bisagra quede a la izquierda".
+  const hingeSide = /\b(?:(?:con|y|la|de|cambia(?:le)?|cambiar|pasa(?:le)?|pon(?:le)?|mueve(?:le)?)(?: (?:la|el|las|los|de))? )?bisagras?(?: (?:va|vaya|queda|quede|este|esta))?(?: (?:de|del) lado)?(?: (?:a la|al|hacia la|del lado|en la|por la|a|al lado|para la|para el))? (derech[ao]|izquierd[ao]|otro lado)\b/;
+  const hingeVerb = /\b(?:que )?(?:cambia(?:le)?|cambiar|pasa(?:le)?|voltea(?:le)?|invierte)(?: (?:de lado|el lado))? (?:la |las |de )?bisagras?(?: de lado)?\b/;
+  const h = out.rest.match(hingeSide);
+  if (h) {
+    out.hinge = h[1].startsWith("derech") ? "right" : h[1].startsWith("izquierd") ? "left" : "flip";
+    cut(hingeSide);
+  } else if (hingeVerb.test(out.rest)) {
+    out.hinge = "flip";
+    cut(hingeVerb);
+  } else if (/\b(?:cambia(?:le)?|cambiar|cambiale) (?:el|de) lado\b|\bvoltea(?:la|r|rla)?\b/.test(out.rest)) {
+    out.hinge = "flip";
+    cut(/\b(?:(?:que )?(?:cambia(?:le)?|cambiar|cambiale) (?:el|de) lado|voltea(?:la|r|rla)?)\b/);
+  }
+  const slide = /\b(?:(?:que sea|hazla|ponla|haz que sea|volver|vuelve) )?(?:de correr|corredizas?|correderas?)\b/;
+  const turn = /\b(?:(?:que sea|hazla|ponla) )?batiente\b|\bque (?:vuelva a )?gire\b|\bque abra girando\b/;
+  const verb = String.raw`(?:(?:que )?(?:abra|abre|abran|abrir|abrela|abrirla|que se abra|se abra)\s?)?`;
+  const outward = new RegExp(String.raw`\b${verb}(?:hacia|para|pa) ?(?:a ?fuera|fuera|el exterior|la calle)\b`);
+  const inward = new RegExp(String.raw`\b${verb}(?:hacia|para|pa) ?(?:a ?dentro|dentro|el interior)\b`);
+  const flip = new RegExp(String.raw`\b${verb}(?:hacia|para|al|del|por) (?:el )?otro lado\b|\b${verb}al reves\b|\b(?:invierte|cambia|cambiale) el sentido\b`);
+  // "que abra hacia el baño", o "hacia la cocina" sola. Sin el verbo, el nombre tiene que ser el de una habitación (lo mira doorSideFrom).
+  const toward = /(?:\b(?:que )?(?:abra|abre|abran|abrir|abrela|abrirla|se abra)\s(?:hacia|para|a)|^(hacia)) (?:el |la |los |las |mi )?([a-z0-9][a-z0-9 ]*?)\s*$/;
+  if (slide.test(out.rest)) { out.swing = "slide"; cut(slide); }
+  else if (turn.test(out.rest)) { out.swing = "in"; cut(turn); }
+  else if (outward.test(out.rest)) { out.swing = "out"; cut(outward); }
+  else if (inward.test(out.rest)) { out.swing = "in"; cut(inward); }
+  else if (flip.test(out.rest)) { out.swing = "flip"; cut(flip); }
+  else {
+    const m = out.rest.match(toward);
+    if (m) { out.toward = m[2].trim(); out.bare = !!m[1]; cut(toward); }
+  }
+  // "la bisagra al otro lado" ya se leyó como bisagra; "que sea" o "que" sueltos que queden no dicen nada.
+  out.rest = out.rest.replace(/\b(?:que sea|que|y)\s*$/, "").trim();
+  out.said = out.hinge !== undefined || out.swing !== undefined || out.toward !== undefined;
+  return out;
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * La bisagra y el sentido que quedan en una puerta de `room` (la que la guarda) en el tramo dado, según lo que se dijo, partiendo de `now`.
+ * Nombrar una habitación la deja abriendo hacia ella: la dueña es "in"; la del otro lado, "out". Devuelve el motivo si no se puede.
+ */
+function doorSideFrom(world: World, room: Room, at: { wall: WallSide; offset: number; width: number }, said: DoorWords, now: Pick<Opening, "hinge" | "swing">): Pick<Opening, "hinge" | "swing"> | string {
+  const out: Pick<Opening, "hinge" | "swing"> = {};
+  if (said.hinge) out.hinge = said.hinge === "flip" ? (doorHinge(now) === "left" ? "right" : "left") : said.hinge;
+  if (said.swing === "flip") {
+    if (doorSwing(now) === "slide") return 'Es corrediza: no abre hacia ningún lado. Di "que gire" para que vuelva a abrir girando.';
+    out.swing = doorSwing(now) === "in" ? "out" : "in";
+  } else if (said.swing) out.swing = said.swing;
+  if (said.toward) {
+    const [a, b] = openingAxisSpan(room, at.wall, at.offset, at.width);
+    const other = neighborAcross(world, room, at.wall, a, b)?.room;
+    // La que mejor coincide: el nombre exacto; si no, el nombre más largo dicho en la frase; si no, la frase dentro del nombre.
+    // Así "hacia la sala de estar" no se queda en "Sala". Si las dos coinciden igual, se pregunta.
+    const name = said.toward;
+    const fit = (r?: Room) => { if (!r) return 0; const n = norm(r.name); return n === name ? 10000 : name.includes(n) ? 1000 + n.length : n.includes(name) ? 1 : 0; };
+    const mine = fit(room), theirs = fit(other);
+    if (mine > theirs) out.swing = "in";
+    else if (theirs > mine) out.swing = "out";
+    else return `Esa puerta da a ${room.name}${other ? ` y a ${other.name}` : " y al exterior"}: di "que abra hacia ${other ? other.name : "afuera"}" o "que abra hacia ${room.name}".`;
+  }
+  return out;
+}
+
 function openingCommand(world: World, sel: Extract<Selection, { kind: "opening" }>, t: string): CommandResult {
   const room = getRoom(world, sel.roomId);
   const o = room.openings.find((x) => x.id === sel.openingId);
@@ -1163,6 +1261,30 @@ function openingCommand(world: World, sel: Extract<Selection, { kind: "opening" 
   const done = (message: string): CommandResult => ({ ok: true, understood: true, select: sel, message });
 
   if (DELETE.test(t)) { removeOpening(world, room.id, o.id); return { ok: true, understood: true, select: { kind: "wall", roomId: room.id, wall: o.wall }, message: `${what} quitada del ${WALL_NAMES[o.wall]}.` }; }
+  // Bisagra y sentido: "que abra hacia afuera", "bisagra a la derecha", "cambia la bisagra", "corrediza", "que gire".
+  const door = doorWords(t);
+  // "hacia el …" sin el verbo y sin nombrar una habitación de la casa no es de la puerta: sigue su camino.
+  const bareMiss = door.bare && !door.hinge && !door.swing && !world.rooms.some((r) => norm(r.name) === door.toward || norm(r.name).includes(door.toward!) || door.toward!.includes(norm(r.name)));
+  // "que la puerta abra hacia afuera", "quiero que abra hacia afuera": lo que sobra no dice nada más.
+  const alone = !door.rest.replace(/\b(?:la|el|puerta|por favor|que|quiero|quisiera|necesito)\b/g, "").trim();
+  if (door.said && !bareMiss && (alone || o.type === "door")) {
+    if (o.type !== "door") return fail(`Solo las puertas abren: ${o.type === "window" ? "una ventana" : "un paso"} no tiene bisagra ni sentido de giro.`);
+    if (alone) {
+      const side = doorSideFrom(world, room, o, door, o);
+      if (typeof side === "string") return fail(side);
+      updateOpening(world, room.id, o.id, side);
+      return done(describeDoor(world, room.id, o.id));
+    }
+    // "hazla corrediza de 90 x 210": primero lo demás (la medida, el sitio) y luego el lado; si una parte no se puede, no cambia nada.
+    const before = { ...o };
+    const res = openingCommand(world, sel, door.rest);
+    if (!res.ok) return res;
+    const now = room.openings.find((x) => x.id === o.id)!;
+    const side = doorSideFrom(world, room, now, door, now);
+    if (typeof side === "string") { Object.assign(now, before); return fail(side); }
+    updateOpening(world, room.id, o.id, side);
+    return done(`${res.message} ${describeDoor(world, room.id, o.id)}`);
+  }
   const sill = lengthAfter(t, "antepecho|alfeizar");
   if (sill !== undefined) { updateOpening(world, room.id, o.id, { sill }); return done(`${what}: antepecho ${sill} mm.`); }
   const dims = parseDims(t);
@@ -1180,7 +1302,7 @@ function openingCommand(world: World, sel: Extract<Selection, { kind: "opening" 
     return done(`${what}: ancho ${width} mm.`);
   }
   if (L !== undefined && /alto|altura/.test(t)) { updateOpening(world, room.id, o.id, { height: L }); return done(`${what}: alto ${L} mm.`); }
-  return unknown('En una puerta o ventana puedes: "a 1,5 m de la derecha", "muévela 20 cm a la izquierda", "90 x 210", "ancho 90", "antepecho 110", "céntrala", "quítala".');
+  return unknown(o.type === "door" ? 'En una puerta puedes: "que abra hacia afuera", "bisagra a la derecha", "cambia la bisagra", "corrediza", "a 1,5 m de la derecha", "muévela 20 cm a la izquierda", "90 x 210", "céntrala", "quítala".' : 'En una puerta o ventana puedes: "a 1,5 m de la derecha", "muévela 20 cm a la izquierda", "90 x 210", "ancho 90", "antepecho 110", "céntrala", "quítala".');
 }
 
 /** "llámala Estudio", "nombre Cocina", "renómbrala Baño social": el resto de la frase, tal como se escribió, es el nombre. */
